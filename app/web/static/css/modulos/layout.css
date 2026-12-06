@@ -1,0 +1,575 @@
+/*
+  Disposición principal: barra lateral fija/colapsable en escritorio, cajón móvil,
+  barra superior limpia, stepper de 5 pasos y contenedor SPA.
+*/
+
+.icono {
+  flex: none;
+}
+
+.boton--menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+}
+
+.encabezado__pista-movil {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ marco principal */
+
+.marco-app {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.marco-app__principal {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  inline-size: 100%;
+  flex: 1 1 auto;
+}
+
+.velo-menu {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 42, 51, 0.4);
+  z-index: 40;
+}
+
+.velo-menu[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ barra lateral (móvil: cajón; escritorio: fija) */
+
+.barra-lateral {
+  display: none;
+  flex-direction: column;
+  gap: 1rem;
+  background: #f8fbfd;
+  border-top: 1px solid var(--borde);
+  border-radius: 14px 14px 0 0;
+  padding: 1rem 0.9rem 1.25rem;
+  position: fixed;
+  inset-block-start: auto;
+  inset-block-end: 0;
+  inset-inline: 0;
+  inline-size: 100%;
+  max-block-size: 74dvh;
+  overflow-y: auto;
+  z-index: 45;
+  box-shadow: 0 -10px 32px rgba(17, 26, 34, 0.2);
+}
+
+.barra-lateral.barra-lateral--abierta {
+  display: flex;
+}
+
+.barra-lateral__cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--borde);
+}
+
+.barra-lateral__colapsar {
+  display: none;
+  padding: 0.35rem 0.45rem;
+  min-block-size: 2rem;
+}
+
+.barra-lateral__seccion {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-inline-size: 0;
+}
+
+.barra-lateral__seccion--accesos {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--borde);
+}
+
+.barra-lateral__acceso {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  background: var(--superficie);
+}
+
+.barra-lateral__rotulo {
+  margin: 0;
+  padding-inline: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+}
+
+.barra-lateral__pie {
+  margin-top: auto;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--borde);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.barra-lateral__utilidades {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.barra-lateral__util-btn {
+  justify-content: flex-start;
+  inline-size: 100%;
+  text-align: start;
+}
+
+/* ------------------------------------------------------------------ navegación / stepper */
+
+.nav-vistas {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+
+.nav-vista {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.52rem 0.65rem;
+  border-radius: 9px;
+  text-decoration: none;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--tinta-suave);
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  min-inline-size: 0;
+}
+
+.nav-vista:hover:not([aria-disabled="true"]) {
+  background: var(--superficie-alterna);
+  color: var(--tinta);
+  border-color: var(--borde);
+}
+
+.nav-vista:focus-visible {
+  outline: 3px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.nav-vista__paso {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.55rem;
+  block-size: 1.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  color: var(--tinta-suave);
+  flex: none;
+}
+
+.nav-vista__texto {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.nav-vista--activo {
+  background: #e3f0f5;
+  color: var(--acento-fuerte);
+  border-color: #b9d7e3;
+}
+
+.nav-vista--activo .nav-vista__paso {
+  background: var(--acento-fuerte);
+  border-color: var(--acento-fuerte);
+  color: #ffffff;
+}
+
+.nav-vista[aria-disabled="true"] {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.menu-insignia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.55rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  color: var(--tinta);
+  flex: none;
+}
+
+.menu-insignia[hidden] {
+  display: none;
+}
+
+.menu-insignia--alta {
+  background: var(--alta-fondo);
+  border-color: #e9b9b9;
+  color: var(--alta);
+}
+
+.menu-insignia--media {
+  background: var(--media-fondo);
+  border-color: #e9d4a8;
+  color: var(--media);
+}
+
+/* ------------------------------------------------------------------ barra superior limpia */
+
+.barra-superior {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+  box-shadow: 0 1px 6px rgba(31, 42, 51, 0.04);
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.barra-superior__fila-principal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem clamp(0.85rem, 2vw, 1.5rem);
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.barra-superior__marca {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.marca-enlace {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+  color: var(--tinta);
+  line-height: 1.2;
+}
+
+.marca-enlace__entidad {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--acento-fuerte);
+}
+
+.marca-enlace__titulo {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.barra-superior__utilidades {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-inline-start: auto;
+  min-inline-size: 0;
+}
+
+.contrato-pildora {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  font-size: 0.84rem;
+  max-inline-size: 18rem;
+  min-inline-size: 0;
+}
+
+.contrato-pildora__etiqueta {
+  color: var(--tinta-suave);
+  flex-shrink: 0;
+}
+
+.contrato-pildora__nombre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tinta);
+}
+
+.buscador-rapido {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.buscador-rapido input[type="search"] {
+  inline-size: clamp(9.5rem, 16vw, 15rem);
+  padding: 0.38rem 0.65rem;
+  font-size: 0.86rem;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--fondo);
+  color: var(--tinta);
+}
+
+.buscador-rapido input[type="search"]::placeholder {
+  color: var(--tinta-suave);
+  opacity: 1;
+}
+
+.buscador-rapido .menu-buscador__resultados {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  inline-size: min(22rem, 90vw);
+  max-block-size: 60vh;
+  overflow-y: auto;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  z-index: 40;
+  padding: 0.4rem;
+}
+
+.barra-superior__botones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.punto-estado {
+  display: inline-block;
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  background: var(--informativa);
+  flex: none;
+}
+
+.punto-estado--alerta {
+  background: var(--media);
+}
+
+.punto-estado--error {
+  background: var(--alta);
+}
+
+.menu-aviso {
+  margin: 0;
+  padding: 0.5rem clamp(0.85rem, 2vw, 1.5rem);
+  border-top: 1px solid #b7d6e2;
+  background: #edf6fa;
+  color: var(--acento-fuerte);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ estado sistema (modal) */
+
+.estado {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7.8rem, 100%), 1fr));
+  gap: 0.45rem;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.estado__dato {
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  min-inline-size: 0;
+}
+
+.estado dt {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--tinta-suave);
+}
+
+.estado dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.86rem;
+  line-height: 1.3;
+}
+
+/* ------------------------------------------------------------------ contenedor SPA y vistas */
+
+.disposicion-spa {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: clamp(1rem, 2vw, 1.6rem);
+  flex: 1 1 auto;
+}
+
+.contenido-spa {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.vista {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.vista__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--borde);
+}
+
+.vista__cabecera h1 {
+  margin: 0.12rem 0 0.3rem;
+  font-size: clamp(1.48rem, 1.25rem + 0.9vw, 1.95rem);
+  line-height: 1.2;
+}
+
+.vista__ceja {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--acento-fuerte);
+}
+
+.vista-vacia {
+  text-align: start;
+  padding: 1.5rem;
+}
+
+/* ------------------------------------------------------------------ escritorio (>= 58rem = 928px) */
+
+@media (min-width: 58rem) {
+  .marco-app {
+    display: grid;
+    grid-template-columns: var(--ancho-sidebar) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .marco-app.marco-app--sidebar-colapsada {
+    grid-template-columns: var(--ancho-sidebar-colapsada) minmax(0, 1fr);
+  }
+
+  .barra-lateral {
+    display: flex;
+    position: sticky;
+    top: 0;
+    inset-block-end: auto;
+    inset-inline: auto;
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    inline-size: 100%;
+    border-top: none;
+    border-inline-end: 1px solid var(--borde);
+    border-radius: 0;
+    padding: 1rem 0.8rem;
+    box-shadow: none;
+    z-index: 25;
+  }
+
+  .barra-lateral__colapsar {
+    display: inline-flex;
+  }
+
+  .boton--menu,
+  .marca-enlace--movil {
+    display: none;
+  }
+
+  /* Estado colapsado en escritorio */
+  .marco-app--sidebar-colapsada .barra-lateral {
+    padding-inline: 0.5rem;
+    align-items: center;
+  }
+
+  .marco-app--sidebar-colapsada .barra-lateral__cabeza {
+    justify-content: center;
+    inline-size: 100%;
+  }
+
+  .marco-app--sidebar-colapsada .barra-lateral__cabeza .marca-enlace,
+  .marco-app--sidebar-colapsada .barra-lateral__rotulo,
+  .marco-app--sidebar-colapsada .nav-vista__texto,
+  .marco-app--sidebar-colapsada .menu-insignia,
+  .marco-app--sidebar-colapsada .barra-lateral__util-texto {
+    display: none;
+  }
+
+  .marco-app--sidebar-colapsada .barra-lateral__colapsar .icono {
+    transform: rotate(180deg);
+  }
+
+  .marco-app--sidebar-colapsada .nav-vista,
+  .marco-app--sidebar-colapsada .barra-lateral__util-btn {
+    justify-content: center;
+    padding-inline: 0.4rem;
+  }
+}
+
+@media (max-width: 57.99rem) {
+  .barra-superior__utilidades {
+    inline-size: 100%;
+    margin-inline-start: 0;
+    justify-content: space-between;
+  }
+}

@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titulo_pagina }}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --fondo: #f4f7f9;
+      --superficie: #ffffff;
+      --superficie-alterna: #eef3f6;
+      --borde: #cbd7df;
+      --tinta: #1f2a33;
+      --tinta-suave: #4d5d6b;
+      --acento: #1f6f8b;
+      --acento-fuerte: #15536a;
+      --recibido: #2f6b4f;
+      --recibido-fondo: #ecf6f0;
+      --parcial: #8a5a12;
+      --parcial-fondo: #fdf4e3;
+      --pendiente: #4d5d6b;
+      --pendiente-fondo: #eef3f6;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--tinta);
+      background: var(--fondo);
+      line-height: 1.5;
+    }
+
+    .barra-acciones {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--superficie);
+      border-bottom: 1px solid var(--borde);
+      padding: 0.75rem 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .barra-acciones__grupo {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+
+    .barra-acciones label,
+    .barra-acciones select {
+      font: inherit;
+      font-size: 0.92rem;
+    }
+
+    .barra-acciones select {
+      padding: 0.42rem 0.65rem;
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      background: var(--superficie-alterna);
+      color: var(--tinta);
+    }
+
+    .chk-fotos {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      cursor: pointer;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.5rem 0.95rem;
+      border-radius: 8px;
+      border: 1px solid var(--borde);
+      background: var(--superficie-alterna);
+      color: var(--tinta);
+      font: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn--principal {
+      background: var(--acento);
+      border-color: var(--acento);
+      color: #ffffff;
+    }
+
+    .btn--principal:hover {
+      background: var(--acento-fuerte);
+    }
+
+    .hoja {
+      max-inline-size: 62rem;
+      margin: 1rem auto 2rem;
+      background: var(--superficie);
+      border: 1px solid var(--borde);
+      border-radius: 10px;
+      padding: 1.5rem 1.75rem;
+    }
+
+    .membrete {
+      border-bottom: 2px solid var(--acento);
+      padding-bottom: 0.85rem;
+      margin-bottom: 1rem;
+    }
+
+    .membrete__ceja {
+      margin: 0;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--acento-fuerte);
+    }
+
+    .membrete h1 {
+      margin: 0.2rem 0 0.35rem;
+      font-size: 1.38rem;
+      line-height: 1.25;
+    }
+
+    .membrete__sub {
+      margin: 0;
+      color: var(--tinta-suave);
+      font-size: 0.92rem;
+    }
+
+    .ficha {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      gap: 0.65rem 1.2rem;
+      background: var(--superficie-alterna);
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+      font-size: 0.92rem;
+    }
+
+    .ficha__dato strong {
+      display: block;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: var(--tinta-suave);
+    }
+
+    .resumen-banda {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.1rem;
+    }
+
+    .resumen-cifra {
+      flex: 1 1 8rem;
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      padding: 0.55rem 0.8rem;
+      background: var(--superficie);
+    }
+
+    .resumen-cifra span {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--tinta-suave);
+    }
+
+    .resumen-cifra strong {
+      font-size: 1.15rem;
+    }
+
+    h2 {
+      margin: 1.35rem 0 0.6rem;
+      font-size: 1.06rem;
+      color: var(--acento-fuerte);
+    }
+
+    .tabla-envoltura {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+
+    th,
+    td {
+      border: 1px solid var(--borde);
+      padding: 0.48rem 0.55rem;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: break-word;
+      hyphens: none;
+    }
+
+    th {
+      background: var(--superficie-alterna);
+      font-weight: 700;
+    }
+
+    .num {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .insignia {
+      display: inline-block;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .insignia--recibido {
+      background: var(--recibido-fondo);
+      color: var(--recibido);
+    }
+
+    .insignia--parcial {
+      background: var(--parcial-fondo);
+      color: var(--parcial);
+    }
+
+    .insignia--pendiente {
+      background: var(--pendiente-fondo);
+      color: var(--pendiente);
+    }
+
+    .bloque-foto-elemento {
+      margin-top: 0.9rem;
+      padding: 0.75rem 0.9rem;
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      break-inside: avoid;
+    }
+
+    .bloque-foto-elemento h3 {
+      margin: 0 0 0.6rem;
+      font-size: 0.96rem;
+    }
+
+    .rejilla-fotos {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+      gap: 0.75rem;
+    }
+
+    .tarjeta-foto {
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      padding: 0.45rem;
+      background: var(--superficie);
+      break-inside: avoid;
+    }
+
+    .tarjeta-foto img {
+      width: 100%;
+      height: 155px;
+      object-fit: cover;
+      border-radius: 6px;
+      display: block;
+    }
+
+    .tarjeta-foto figcaption {
+      margin-top: 0.35rem;
+      font-size: 0.78rem;
+      color: var(--tinta-suave);
+    }
+
+    .firmas {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 1.6rem;
+      break-inside: avoid;
+    }
+
+    .firma-caja {
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      padding: 0.75rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      min-height: 9.5rem;
+    }
+
+    .firma-caja__imagen {
+      max-width: 100%;
+      max-height: 82px;
+      object-fit: contain;
+      margin: 0 auto 0.4rem;
+      display: block;
+    }
+
+    .firma-caja__espacio {
+      height: 70px;
+    }
+
+    .firma-caja__linea {
+      border-top: 1px solid var(--tinta);
+      padding-top: 0.35rem;
+      font-size: 0.84rem;
+    }
+
+    .firma-caja__rol {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--tinta-suave);
+    }
+
+    .oculto {
+      display: none !important;
+    }
+
+    @media (max-width: 44rem) {
+      .hoja {
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        padding: 1rem;
+      }
+
+      .firmas {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+
+      .no-imprimir {
+        display: none !important;
+      }
+
+      .hoja {
+        max-inline-size: none;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+      }
+
+      .tabla-envoltura {
+        overflow: visible;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="barra-acciones no-imprimir">
+    <div class="barra-acciones__grupo">
+      <label for="selector-alcance">Alcance del reporte:</label>
+      <select id="selector-alcance">
+        <option value="" {% if not recibida_id %}selected{% endif %}>Reporte acumulado total</option>
+        {% for rec in recibidas_disponibles %}
+        <option value="{{ rec.identificador }}" {% if recibida_id == rec.identificador %}selected{% endif %}>
+          Recibida #{{ rec.numero }} ({{ rec.estado_etiqueta }}){% if rec.fecha_corta %} · {{ rec.fecha_corta }}{% endif %}
+        </option>
+        {% endfor %}
+      </select>
+
+      <label class="chk-fotos">
+        <input type="checkbox" id="chk-incluir-fotos" {% if incluir_fotos %}checked{% endif %}>
+        <span>Incluir registro fotográfico</span>
+      </label>
+    </div>
+
+    <div class="barra-acciones__grupo">
+      <button type="button" class="btn btn--principal" id="btn-imprimir-reporte">
+        Imprimir o guardar como PDF
+      </button>
+      <button type="button" class="btn" id="btn-cerrar-reporte">Volver</button>
+    </div>
+  </div>
+
+  <main class="hoja">
+    <header class="membrete">
+      <p class="membrete__ceja">SENA · Centro de Gestión Agroempresarial del Oriente</p>
+      <h1>{{ titulo_reporte }}</h1>
+      <p class="membrete__sub">{{ subtitulo_reporte }}</p>
+    </header>
+
+    <section class="ficha" aria-label="Datos del contrato y de la recepción">
+      <div class="ficha__dato">
+        <strong>Contrato / Proceso</strong>
+        <span>{{ contrato }} ({{ numero_proceso }})</span>
+      </div>
+      <div class="ficha__dato">
+        <strong>Contratista</strong>
+        <span>{{ contratista }}</span>
+      </div>
+      <div class="ficha__dato">
+        <strong>Objeto</strong>
+        <span>{{ objeto }}</span>
+      </div>
+      {% if recibida_actual %}
+      <div class="ficha__dato">
+        <strong>Recibida #{{ recibida_actual.numero }} ({{ recibida_actual.estado_etiqueta }})</strong>
+        <span>{{ recibida_actual.fecha_texto }}</span>
+      </div>
+      <div class="ficha__dato">
+        <strong>Quien recibe</strong>
+        <span>{{ recibida_actual.recibido_por }}</span>
+      </div>
+      <div class="ficha__dato">
+        <strong>Quien entrega / Remisión</strong>
+        <span>{{ recibida_actual.entrega_remision }}</span>
+      </div>
+      {% if recibida_actual.observacion %}
+      <div class="ficha__dato">
+        <strong>Observación de la recibida</strong>
+        <span>{{ recibida_actual.observacion }}</span>
+      </div>
+      {% endif %}
+      {% endif %}
+    </section>
+
+    <section class="resumen-banda" aria-label="Resumen numérico">
+      <div class="resumen-cifra">
+        <span>Elementos del contrato</span>
+        <strong>{{ resumen.total }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Recibidos completos</span>
+        <strong>{{ resumen.recibidos }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Parciales</span>
+        <strong>{{ resumen.parciales }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Pendientes</span>
+        <strong>{{ resumen.pendientes }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Avance acumulado</span>
+        <strong>{{ resumen.porcentaje }} %</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Soportes en este reporte</span>
+        <strong>{{ total_fotos_reporte }}</strong>
+      </div>
+    </section>
+
+    {% if mostrar_historial and historial_recibidas %}
+    <h2>1. Historial de recibidas registradas</h2>
+    <div class="tabla-envoltura">
+      <table>
+        <thead>
+          <tr>
+            <th>Recibida</th>
+            <th>Estado</th>
+            <th>Fecha</th>
+            <th>Quien recibe</th>
+            <th>Remisión / Entrega</th>
+            <th class="num">Ítems</th>
+            <th class="num">Fotos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in historial_recibidas %}
+          <tr>
+            <td><strong>#{{ rec.numero }}</strong></td>
+            <td>{{ rec.estado_etiqueta }}</td>
+            <td>{{ rec.fecha_texto }}</td>
+            <td>{{ rec.recibido_por }}</td>
+            <td>{{ rec.entrega_remision }}</td>
+            <td class="num">{{ rec.total_partidas }}</td>
+            <td class="num">{{ rec.total_fotos }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <h2>{{ seccion_tabla_numero }}. Detalle de elementos</h2>
+    <div class="tabla-envoltura">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Elemento</th>
+            <th>Unidad</th>
+            <th class="num">Contratado</th>
+            {% if recibida_actual %}
+            <th class="num">En esta recibida</th>
+            {% endif %}
+            <th class="num">Acumulado</th>
+            <th class="num">Pendiente</th>
+            <th>Estado</th>
+            <th>Verificación y notas</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in filas %}
+          <tr>
+            <td>{{ fila.numero }}</td>
+            <td>{{ fila.descripcion }}</td>
+            <td>{{ fila.unidad }}</td>
+            <td class="num">{{ fila.contratado }}</td>
+            {% if recibida_actual %}
+            <td class="num"><strong>{{ fila.en_esta_recibida }}</strong></td>
+            {% endif %}
+            <td class="num">{{ fila.acumulado }}</td>
+            <td class="num">{{ fila.pendiente }}</td>
+            <td><span class="insignia insignia--{{ fila.estado_clave }}">{{ fila.estado }}</span></td>
+            <td>{{ fila.detalle }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <section id="seccion-fotos-reporte" class="reporte-fotos {% if not incluir_fotos %}oculto{% endif %}">
+      <h2>{{ seccion_fotos_numero }}. Registro fotográfico y soportes</h2>
+      {% if bloques_fotos %}
+        {% for bloque in bloques_fotos %}
+        <article class="bloque-foto-elemento">
+          <h3>Elemento {{ bloque.numero }}: {{ bloque.descripcion }}</h3>
+          <div class="rejilla-fotos">
+            {% for foto in bloque.fotos %}
+            <figure class="tarjeta-foto">
+              {% if foto.es_imagen %}
+              <img src="{{ foto.url }}" alt="Evidencia de {{ bloque.descripcion }}">
+              {% else %}
+              <p><a href="{{ foto.url }}" target="_blank" rel="noopener">{{ foto.nombre }}</a></p>
+              {% endif %}
+              <figcaption>
+                {{ foto.autor }} · {{ foto.fecha }} · Huella {{ foto.huella }}
+                {% if foto.nota %}<br>{{ foto.nota }}{% endif %}
+              </figcaption>
+            </figure>
+            {% endfor %}
+          </div>
+        </article>
+        {% endfor %}
+      {% else %}
+        <p>No hay fotografías registradas para el alcance seleccionado.</p>
+      {% endif %}
+    </section>
+
+    <section class="firmas" aria-label="Firmas de recepción">
+      <div class="firma-caja">
+        {% if url_firma_entrega %}
+        <img class="firma-caja__imagen" src="{{ url_firma_entrega }}" alt="Firma de quien entrega">
+        {% else %}
+        <div class="firma-caja__espacio" aria-hidden="true"></div>
+        {% endif %}
+        <div class="firma-caja__linea">
+          <strong>{{ nombre_firma_entrega }}</strong>
+          <span class="firma-caja__rol">Quien entrega</span>
+        </div>
+      </div>
+
+      <div class="firma-caja">
+        {% if url_firma_recibe %}
+        <img class="firma-caja__imagen" src="{{ url_firma_recibe }}" alt="Firma de quien recibe">
+        {% else %}
+        <div class="firma-caja__espacio" aria-hidden="true"></div>
+        {% endif %}
+        <div class="firma-caja__linea">
+          <strong>{{ nombre_firma_recibe }}</strong>
+          <span class="firma-caja__rol">Quien recibe en sitio</span>
+        </div>
+      </div>
+
+      <div class="firma-caja">
+        <div class="firma-caja__espacio" aria-hidden="true"></div>
+        <div class="firma-caja__linea">
+          <strong>{{ nombre_supervisor }}</strong>
+          <span class="firma-caja__rol">Supervisor del contrato</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const base = {{ url_base_reporte | tojson }};
+      const selector = document.getElementById("selector-alcance");
+      const chkFotos = document.getElementById("chk-incluir-fotos");
+      const seccionFotos = document.getElementById("seccion-fotos-reporte");
+      const btnImprimir = document.getElementById("btn-imprimir-reporte");
+      const btnCerrar = document.getElementById("btn-cerrar-reporte");
+
+      if (selector) {
+        selector.addEventListener("change", function () {
+          const params = new URLSearchParams();
+          if (selector.value) params.set("recibida_id", selector.value);
+          if (chkFotos && !chkFotos.checked) params.set("incluir_fotos", "false");
+          const qs = params.toString();
+          window.location.href = qs ? `${base}?${qs}` : base;
+        });
+      }
+
+      if (chkFotos && seccionFotos) {
+        chkFotos.addEventListener("change", function () {
+          seccionFotos.classList.toggle("oculto", !chkFotos.checked);
+        });
+      }
+
+      if (btnImprimir) {
+        btnImprimir.addEventListener("click", function () {
+          window.print();
+        });
+      }
+
+      if (btnCerrar) {
+        btnCerrar.addEventListener("click", function () {
+          if (window.opener || window.history.length <= 1) {
+            window.close();
+          }
+          window.history.back();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

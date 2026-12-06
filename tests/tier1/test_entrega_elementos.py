@@ -1,0 +1,507 @@
+"""Tier 1 — Dominio puro de verificación de entrega de elementos del contrato."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from app.dominio.entrega_elementos import (
+    actualizar_datos_recibida,
+    agregar_elemento_manual,
+    agregar_evidencia_elemento,
+    anular_recibida,
+    asegurar_recibida_en_curso,
+    configurar_enlace_publico,
+    editar_elemento_manual,
+    eliminar_elemento_manual,
+    eliminar_evidencia_elemento,
+    finalizar_recibida,
+    reabrir_recibida,
+    recalcular_elementos_desde_recibidas,
+    recibida_en_curso,
+    registrar_partida_recibida,
+    registrar_verificacion_elemento,
+    resumen_entrega,
+    sincronizar_elementos_desde_expediente,
+)
+from app.dominio.modelos import (
+    DetalleJustificacionModificacion,
+    EstadoElementoEntrega,
+    EstadoRecibidaEntrega,
+    EvidenciaEntrega,
+    Expediente,
+    InformeSupervision,
+    ItemModificacion,
+    ItemPrecio,
+    PartidaRecibida,
+    RecibidaEntrega,
+    VerificacionEntrega,
+)
+
+pytestmark = pytest.mark.tier1
+
+AHORA = datetime(2026, 12, 5, 13, 0, tzinfo=timezone.utc)
+
+
+def _expediente_base() -> Expediente:
+    return Expediente(
+        numero_proceso="MC-RS-CGAO-032-2026",
+        items=(
+            ItemPrecio(numero=1, descripcion="Balón de voleibol profesional", unidad="UND", cantidad=Decimal("6")),
+            ItemPrecio(numero=0, descripcion="Malla de voleibol", unidad="UND", cantidad=Decimal("0")),
+            ItemPrecio(numero=3, descripcion="   ", unidad="UND", cantidad=Decimal("2")),
+            ItemPrecio(numero=1, descripcion="Balón de voleibol profesional", unidad="UND", cantidad=Decimal("6")),
+        ),
+    )
+
+
+def test_sincroniza_desde_expediente_y_adicion_preservando_estado() -> None:
+    informe = InformeSupervision(
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            items=(
+                ItemModificacion(
+                    numero=1,
+                    descripcion="Balón de voleibol profesional",
+                    unidad="UND",
+                    cantidad_inicial=Decimal("6"),
+                    cantidad_modificada=Decimal("8"),
+                ),
+                ItemModificacion(
+                    numero=2,
+                    descripcion="Conos de entrenamiento",
+                    unidad="SET",
+                    cantidad_inicial=Decimal("0"),
+                    cantidad_modificada=Decimal("4"),
+                ),
+                ItemModificacion(
+                    numero=3,
+                    descripcion="Malla sin cambio",
+                    unidad="UND",
+                    cantidad_inicial=Decimal("2"),
+                    cantidad_modificada=Decimal("2"),
+                ),
+                ItemModificacion(
+                    numero=4,
+                    descripcion="   ",
+                    unidad="UND",
+                    cantidad_inicial=Decimal("0"),
+                    cantidad_modificada=Decimal("1"),
+                ),
+            ),
+        )
+    )
+    inicial = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), informe, ahora=AHORA
+    )
+    assert len(inicial.elementos) == 4
+    assert inicial.elementos[0].cantidad_contratada == Decimal("6")
+    assert inicial.elementos[1].cantidad_contratada == Decimal("1")  # fallback cantidad <= 0
+    assert inicial.elementos[2].origen_item == "adicion"
+    assert "(adición)" in inicial.elementos[2].descripcion
+    assert inicial.elementos[2].cantidad_contratada == Decimal("2")
+    assert inicial.elementos[3].descripcion == "Conos de entrenamiento"
+    assert inicial.elementos[3].cantidad_contratada == Decimal("4")
+
+    con_manual = agregar_elemento_manual(
+        inicial,
+        identificador="m-1",
+        descripcion="Acta física de entrega",
+        unidad="DOC",
+        cantidad_contratada=Decimal("1"),
+        ahora=AHORA,
+    )
+    verificada = registrar_verificacion_elemento(
+        con_manual,
+        inicial.elementos[0].identificador,
+        estado=EstadoElementoEntrega.RECIBIDO,
+        verificador="Ana Pérez",
+        ahora=AHORA,
+    )
+
+    resincronizada = sincronizar_elementos_desde_expediente(
+        verificada, _expediente_base(), informe, ahora=AHORA
+    )
+    assert len(resincronizada.elementos) == 5
+    assert resincronizada.elementos[0].estado is EstadoElementoEntrega.RECIBIDO
+    assert resincronizada.elementos[0].verificado_por == "Ana Pérez"
+    assert resincronizada.elementos[-1].origen_item == "manual"
+    assert resincronizada.elementos[-1].numero == 5
+
+
+def test_crud_elementos_manuales_y_validaciones() -> None:
+    base = sincronizar_elementos_desde_expediente(VerificacionEntrega(), _expediente_base())
+    with pytest.raises(ValueError):
+        agregar_elemento_manual(base, identificador="m-x", descripcion="   ")
+    with pytest.raises(ValueError):
+        agregar_elemento_manual(
+            base, identificador="m-x", descripcion="Silla", cantidad_contratada=Decimal("0")
+        )
+
+    con_manual = agregar_elemento_manual(
+        base,
+        identificador="m-1",
+        descripcion="Silla ergonómica",
+        unidad="UND",
+        cantidad_contratada=Decimal("2"),
+    )
+    with pytest.raises(ValueError):
+        editar_elemento_manual(con_manual, "m-1", descripcion=" ")
+    with pytest.raises(ValueError):
+        editar_elemento_manual(
+            con_manual, "m-1", descripcion="Silla", cantidad_contratada=Decimal("-1")
+        )
+    with pytest.raises(ValueError):
+        editar_elemento_manual(
+            con_manual, base.elementos[0].identificador, descripcion="Editado"
+        )
+    with pytest.raises(KeyError):
+        editar_elemento_manual(con_manual, "inexistente", descripcion="Editado")
+
+    editada = editar_elemento_manual(
+        con_manual,
+        "m-1",
+        descripcion="Silla ergonómica negra",
+        unidad="PZA",
+        cantidad_contratada=Decimal("3"),
+        ahora=AHORA,
+    )
+    assert editada.elementos[-1].descripcion == "Silla ergonómica negra"
+    assert editada.elementos[-1].cantidad_contratada == Decimal("3")
+
+    with pytest.raises(ValueError):
+        eliminar_elemento_manual(editada, base.elementos[0].identificador)
+    with pytest.raises(KeyError):
+        eliminar_elemento_manual(editada, "inexistente")
+
+    sin_manual, retirado = eliminar_elemento_manual(editada, "m-1", ahora=AHORA)
+    assert retirado.identificador == "m-1"
+    assert len(sin_manual.elementos) == len(base.elementos)
+
+
+def test_verificacion_estados_cantidades_evidencias_y_cierre() -> None:
+    verif = sincronizar_elementos_desde_expediente(VerificacionEntrega(), _expediente_base(), ahora=AHORA)
+    elem_id = verif.elementos[0].identificador
+
+    with pytest.raises(ValueError):
+        registrar_verificacion_elemento(verif, elem_id, cantidad_recibida=Decimal("-1"))
+    with pytest.raises(KeyError):
+        registrar_verificacion_elemento(verif, "no-existe", estado=EstadoElementoEntrega.RECIBIDO)
+
+    # Inferencia automática por cantidad: parcial -> recibido -> pendiente
+    parcial = registrar_verificacion_elemento(
+        verif,
+        elem_id,
+        cantidad_recibida=Decimal("3"),
+        observacion="Llegó la mitad",
+        verificador="Carlos",
+        ahora=AHORA,
+        via_publica=True,
+    )
+    assert parcial.elementos[0].estado is EstadoElementoEntrega.PARCIAL
+    assert parcial.elementos[0].via_publica is True
+
+    completo = registrar_verificacion_elemento(
+        parcial,
+        elem_id,
+        cantidad_recibida=Decimal("6"),
+        verificador="Carlos",
+        ahora=AHORA,
+    )
+    assert completo.elementos[0].estado is EstadoElementoEntrega.RECIBIDO
+
+    pendiente_por_cant = registrar_verificacion_elemento(
+        completo, elem_id, cantidad_recibida=Decimal("0"), ahora=AHORA
+    )
+    assert pendiente_por_cant.elementos[0].estado is EstadoElementoEntrega.PENDIENTE
+    assert pendiente_por_cant.elementos[0].cantidad_recibida is None
+
+    # Estado explícito PARCIAL y PENDIENTE
+    parcial_explicito = registrar_verificacion_elemento(
+        pendiente_por_cant,
+        elem_id,
+        estado=EstadoElementoEntrega.PARCIAL,
+        verificador="Supervisor",
+        ahora=AHORA,
+    )
+    assert parcial_explicito.elementos[0].cantidad_recibida == Decimal("0")
+
+    pendiente_explicito = registrar_verificacion_elemento(
+        parcial_explicito,
+        elem_id,
+        estado=EstadoElementoEntrega.PENDIENTE,
+        ahora=AHORA,
+    )
+    assert pendiente_explicito.elementos[0].estado is EstadoElementoEntrega.PENDIENTE
+
+    # Evidencias
+    ev = EvidenciaEntrega(
+        identificador="ev-1", archivo="foto1.jpg", tipo_mime="image/jpeg", recibida_id="rec-1"
+    )
+    with pytest.raises(KeyError):
+        agregar_evidencia_elemento(pendiente_explicito, "no-existe", ev)
+
+    con_ev = agregar_evidencia_elemento(pendiente_explicito, elem_id, ev, ahora=AHORA)
+    con_ev = agregar_evidencia_elemento(
+        con_ev,
+        elem_id,
+        EvidenciaEntrega(
+            identificador="ev-2", archivo="foto2.jpg", tipo_mime="image/jpeg", recibida_id="rec-2"
+        ),
+    )
+    assert resumen_entrega(con_ev)["total_evidencias"] == 2
+
+    with pytest.raises(KeyError):
+        eliminar_evidencia_elemento(con_ev, "no-existe", "ev-1")
+    with pytest.raises(KeyError):
+        eliminar_evidencia_elemento(con_ev, elem_id, "ev-inexistente")
+    with pytest.raises(ValueError):
+        eliminar_evidencia_elemento(con_ev, elem_id, "ev-2", solo_recibida_id="rec-1")
+
+    sin_una, eliminada = eliminar_evidencia_elemento(
+        con_ev, elem_id, "ev-1", solo_recibida_id="rec-1", ahora=AHORA
+    )
+    assert eliminada.identificador == "ev-1"
+    assert len(sin_una.elementos[0].evidencias) == 1
+
+    # Enlace público y cierre
+    with pytest.raises(ValueError):
+        configurar_enlace_publico(sin_una, activo=True, token="")
+
+    publica = configurar_enlace_publico(
+        sin_una, activo=True, token="tok-abc", cerrada=True, responsable="Supervisor", ahora=AHORA
+    )
+    assert publica.enlace_publico_activo is True
+    assert publica.cerrada is True
+    assert publica.cerrada_por == "Supervisor"
+
+    with pytest.raises(ValueError):
+        registrar_verificacion_elemento(publica, elem_id, estado=EstadoElementoEntrega.RECIBIDO)
+    with pytest.raises(ValueError):
+        agregar_evidencia_elemento(publica, elem_id, ev)
+    with pytest.raises(ValueError):
+        eliminar_evidencia_elemento(publica, elem_id, "ev-2")
+
+    reabierta = configurar_enlace_publico(publica, cerrada=False, ahora=AHORA)
+    assert reabierta.cerrada is False
+    assert reabierta.cerrada_por == ""
+
+    desactivada = configurar_enlace_publico(reabierta, activo=False, ahora=AHORA)
+    assert desactivada.enlace_publico_activo is False
+
+    assert resumen_entrega(VerificacionEntrega())["porcentaje"] == 0
+
+
+def test_recibidas_parciales_multiples_consolidacion_legado_y_anulacion() -> None:
+    base = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), ahora=AHORA
+    )
+    elem1 = base.elementos[0].identificador  # contratado 6
+    elem2 = base.elementos[1].identificador  # contratado 1
+
+    # Recalcular sin recibidas no altera el estado
+    assert recalcular_elementos_desde_recibidas(base) == base
+
+    # Validaciones de entrada para abrir y registrar partidas
+    with pytest.raises(ValueError):
+        asegurar_recibida_en_curso(base, recibida_id="  ")
+    with pytest.raises(ValueError):
+        registrar_partida_recibida(base, elem1, cantidad=Decimal("-1"))
+    with pytest.raises(KeyError):
+        registrar_partida_recibida(base, "inexistente", cantidad=Decimal("1"))
+    with pytest.raises(ValueError):
+        finalizar_recibida(base)
+
+    # Recibida #1 parcial: 2 de 6 del elemento 1
+    r1 = registrar_partida_recibida(
+        base,
+        elem1,
+        cantidad=Decimal("2"),
+        observacion="Primera entrega parcial",
+        verificador="Laura Almacén",
+        via_publica=True,
+        recibida_id="rec-1",
+        ahora=AHORA,
+    )
+    assert recibida_en_curso(r1) is not None
+    assert r1.elementos[0].estado is EstadoElementoEntrega.PARCIAL
+    assert r1.elementos[0].cantidad_recibida == Decimal("2")
+    assert resumen_entrega(r1)["tiene_recibida_en_curso"] == 1
+
+    # Actualizar datos en la misma recibida en curso (sin cambiar y cambiando)
+    mismo, actual = asegurar_recibida_en_curso(r1, recibida_id="rec-otro")
+    assert mismo == r1
+    assert actual.identificador == "rec-1"
+
+    con_datos, _ = asegurar_recibida_en_curso(
+        r1,
+        recibida_id="rec-1",
+        entregado_por="Pedro Transportador",
+        numero_remision="REM-100",
+        observacion="Caja sellada",
+        ahora=AHORA,
+    )
+    assert con_datos.recibidas[0].numero_remision == "REM-100"
+
+    # Retirar partida con cantidad 0 deja la recibida vacía y no permite finalizar
+    vacia = registrar_partida_recibida(con_datos, elem1, cantidad=Decimal("0"), ahora=AHORA)
+    assert vacia.elementos[0].estado is EstadoElementoEntrega.PENDIENTE
+    with pytest.raises(ValueError):
+        finalizar_recibida(vacia)
+
+    # Registrar partida 2 + excedente rechazado y luego permitido
+    con_2 = registrar_partida_recibida(
+        vacia,
+        elem1,
+        cantidad=Decimal("2"),
+        observacion="Dos unidades",
+        verificador="Laura Almacén",
+        ahora=AHORA,
+    )
+    with pytest.raises(ValueError):
+        registrar_partida_recibida(con_2, elem1, cantidad=Decimal("7"), ahora=AHORA)
+    con_excedente = registrar_partida_recibida(
+        con_2,
+        elem1,
+        cantidad=Decimal("7"),
+        permitir_excedente=True,
+        ahora=AHORA,
+    )
+    assert con_excedente.elementos[0].estado is EstadoElementoEntrega.RECIBIDO
+
+    # Corregir de vuelta a 2 y finalizar Recibida #1
+    corregida = registrar_partida_recibida(con_excedente, elem1, cantidad=Decimal("2"), ahora=AHORA)
+    con_firma = actualizar_datos_recibida(
+        corregida,
+        "rec-1",
+        firma_recibe_archivo="firma_r1.png",
+        solo_en_curso=True,
+        ahora=AHORA,
+    )
+    fin_r1 = finalizar_recibida(
+        con_firma,
+        "rec-1",
+        entregado_por="Pedro Gómez",
+        firma_entrega_archivo="firma_e1.png",
+        ahora=AHORA,
+    )
+    assert fin_r1.recibidas[0].estado is EstadoRecibidaEntrega.FINALIZADA
+    assert resumen_entrega(fin_r1)["total_recibidas"] == 1
+    assert resumen_entrega(fin_r1)["tiene_recibida_en_curso"] == 0
+
+    with pytest.raises(KeyError):
+        actualizar_datos_recibida(fin_r1, "rec-no-existe", observacion="x")
+    with pytest.raises(ValueError):
+        actualizar_datos_recibida(fin_r1, "rec-1", observacion="x", solo_en_curso=True)
+
+    # Recibida #2: excedente acumulado (2 + 5 = 7 > 6) exige confirmación; 4 completa los 6
+    with pytest.raises(ValueError):
+        registrar_partida_recibida(
+            fin_r1, elem1, cantidad=Decimal("5"), recibida_id="rec-2", ahora=AHORA
+        )
+    r2 = registrar_partida_recibida(
+        fin_r1,
+        elem1,
+        cantidad=Decimal("4"),
+        verificador="Supervisor",
+        recibida_id="rec-2",
+        ahora=AHORA,
+    )
+    assert r2.elementos[0].estado is EstadoElementoEntrega.RECIBIDO
+    assert r2.elementos[0].cantidad_recibida == Decimal("6")
+
+    # No se puede finalizar una recibida que no es la en curso ni reabrir mientras hay otra en curso
+    with pytest.raises(KeyError):
+        finalizar_recibida(r2, "rec-1")
+    with pytest.raises(ValueError):
+        reabrir_recibida(r2, "rec-1")
+
+    # Finalizar solo con evidencia fotográfica (sin nuevas partidas de cantidad)
+    r2_sin_partida = registrar_partida_recibida(r2, elem1, cantidad=Decimal("0"), ahora=AHORA)
+    r2_con_foto = agregar_evidencia_elemento(
+        r2_sin_partida,
+        elem2,
+        EvidenciaEntrega(identificador="ev-r2", archivo="r2.jpg", recibida_id="rec-2"),
+        ahora=AHORA,
+    )
+    fin_r2_foto = finalizar_recibida(r2_con_foto, ahora=AHORA)
+    assert fin_r2_foto.recibidas[1].estado is EstadoRecibidaEntrega.FINALIZADA
+
+    # Reabrir Recibida #2 (ya en curso retorna igual), agregar partida y finalizar
+    reabierta_r2 = reabrir_recibida(fin_r2_foto, "rec-2", ahora=AHORA)
+    assert reabrir_recibida(reabierta_r2, "rec-2") == reabierta_r2
+    r2_completa = registrar_partida_recibida(
+        reabierta_r2, elem1, cantidad=Decimal("4"), verificador="Supervisor", ahora=AHORA
+    )
+    fin_r2 = finalizar_recibida(r2_completa, ahora=AHORA)
+    assert fin_r2.elementos[0].cantidad_recibida == Decimal("6")
+
+    # Anular Recibida #2 recalcula a solo 2 recibidos
+    anulada_r2 = anular_recibida(
+        fin_r2, "rec-2", motivo="Error de conteo", responsable="Supervisor", ahora=AHORA
+    )
+    assert anulada_r2.elementos[0].cantidad_recibida == Decimal("2")
+    assert anulada_r2.elementos[0].estado is EstadoElementoEntrega.PARCIAL
+    with pytest.raises(ValueError):
+        anular_recibida(anulada_r2, "rec-2")
+    with pytest.raises(ValueError):
+        reabrir_recibida(anulada_r2, "rec-2")
+    with pytest.raises(ValueError):
+        actualizar_datos_recibida(anulada_r2, "rec-2", observacion="x")
+    with pytest.raises(KeyError):
+        reabrir_recibida(anulada_r2, "rec-no")
+    with pytest.raises(KeyError):
+        anular_recibida(anulada_r2, "rec-no")
+
+    # Consolidación automática de datos legados (sin recibidas previas)
+    legado = registrar_verificacion_elemento(
+        base, elem1, cantidad_recibida=Decimal("3"), verificador="Ana", ahora=AHORA
+    )
+    con_nueva = registrar_partida_recibida(
+        legado,
+        elem2,
+        cantidad=Decimal("1"),
+        verificador="Luis",
+        recibida_id="rec-new",
+        ahora=AHORA,
+    )
+    assert len(con_nueva.recibidas) == 2
+    assert con_nueva.recibidas[0].numero == 1
+    assert con_nueva.recibidas[0].estado is EstadoRecibidaEntrega.FINALIZADA
+    assert con_nueva.recibidas[0].partidas[0].cantidad == Decimal("3")
+    assert con_nueva.recibidas[1].numero == 2
+    assert con_nueva.recibidas[1].estado is EstadoRecibidaEntrega.EN_CURSO
+
+    # Cobertura de ramas en verificación cerrada
+    cerrada = configurar_enlace_publico(con_nueva, cerrada=True, responsable="Sup", ahora=AHORA)
+    with pytest.raises(ValueError):
+        asegurar_recibida_en_curso(cerrada, recibida_id="rec-x")
+    with pytest.raises(ValueError):
+        actualizar_datos_recibida(cerrada, "rec-new", observacion="x")
+    with pytest.raises(ValueError):
+        registrar_partida_recibida(cerrada, elem1, cantidad=Decimal("1"))
+    with pytest.raises(ValueError):
+        finalizar_recibida(cerrada)
+    with pytest.raises(ValueError):
+        reabrir_recibida(cerrada, "rec-new")
+    with pytest.raises(ValueError):
+        anular_recibida(cerrada, "rec-new")
+
+    # Cobertura de rama cuando una partida de recibida previa quedó en 0 o elemento ya no existe
+    manual_rec = VerificacionEntrega(
+        elementos=base.elementos,
+        recibidas=(
+            RecibidaEntrega(
+                identificador="rec-mix",
+                numero=1,
+                partidas=(
+                    PartidaRecibida(elemento_id=elem1, cantidad=Decimal("0")),
+                    PartidaRecibida(elemento_id="otro-id", cantidad=Decimal("2")),
+                ),
+            ),
+        ),
+    )
+    recalc = recalcular_elementos_desde_recibidas(manual_rec)
+    assert recalc.elementos[0].estado is EstadoElementoEntrega.PENDIENTE

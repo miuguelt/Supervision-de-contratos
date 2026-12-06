@@ -1,0 +1,31 @@
+[project]
+name = "supervision-contratos-cgao"
+version = "0.1.0"
+description = "Analizador de expedientes contractuales y generador del informe de supervision GCCON-F-031 del Centro de Gestion Agroempresarial del Oriente"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Las pruebas marcadas ``red`` salen a internet y no se recogen en una ejecución normal.
+# Se corren a propósito con ``python -m pytest -m red``, que sobreescribe este filtro.
+addopts = "-q --strict-markers -m 'not red'"
+markers = [
+    "tier1: dominio puro, exige 100 % de funciones y ramas",
+    "tier2: servicios y persistencia contra PostgreSQL local",
+    "tier3: adaptadores de infraestructura con dobles tipados",
+    "tier4: interfaz web con arnes observable",
+    "red: requiere acceso a internet, excluida de la integracion continua",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+omit = ["app/web/*"]
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    '\.\.\.',
+]

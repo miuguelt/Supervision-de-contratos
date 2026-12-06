@@ -1,0 +1,2410 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supervisión de contratos — Centro de Gestión Agroempresarial del Oriente</title>
+  <link rel="stylesheet" href="/estaticos/css/estilos.css">
+</head>
+<body>
+<a class="salto-contenido" href="#contenido">Ir al contenido</a>
+
+<div class="marco-app" id="marco-app">
+  <aside class="barra-lateral" id="barra-lateral" aria-label="Navegación principal y herramientas">
+    <div class="barra-lateral__cabeza">
+      <a href="#/dashboard" class="marca-enlace" data-vista-destino="vista-dashboard">
+        <span class="marca-enlace__entidad">SENA · CGAO</span>
+        <strong class="marca-enlace__titulo">Supervisión de contratos</strong>
+      </a>
+      <button type="button" class="boton boton--compacto barra-lateral__colapsar" id="boton-colapsar-sidebar"
+              aria-expanded="true" aria-controls="barra-lateral"
+              aria-label="Contraer o expandir menú lateral" title="Contraer o expandir menú lateral">
+        <svg class="icono" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="barra-lateral__seccion">
+      <p class="barra-lateral__rotulo">Flujo de supervisión</p>
+      <nav class="nav-vistas" id="nav-vistas" aria-label="Navegación principal">
+        <a class="nav-vista nav-vista--activo" href="#/dashboard" data-vista-destino="vista-dashboard" aria-current="page">
+          <span class="nav-vista__paso" aria-hidden="true">0</span>
+          <span class="nav-vista__texto">Dashboard</span>
+        </a>
+        <a class="nav-vista" href="#/cargar" data-vista-destino="vista-cargar">
+          <span class="nav-vista__paso" aria-hidden="true">1</span>
+          <span class="nav-vista__texto">1. Cargar</span>
+          <span class="menu-insignia" id="menu-conteo-documentos">0</span>
+        </a>
+        <a class="nav-vista" href="#/analizar" data-vista-destino="vista-analizar">
+          <span class="nav-vista__paso" aria-hidden="true">2</span>
+          <span class="nav-vista__texto">2. Analizar</span>
+          <span class="menu-insignia menu-insignia--alta" id="menu-conteo-altos" hidden>0</span>
+        </a>
+        <a class="nav-vista" href="#/hallazgos" data-vista-destino="vista-hallazgos" id="menu-enlace-hallazgos" aria-disabled="true">
+          <span class="nav-vista__paso" aria-hidden="true">3</span>
+          <span class="nav-vista__texto">3. Hallazgos</span>
+          <span class="menu-insignia" id="menu-conteo-hallazgos" hidden>0</span>
+        </a>
+        <a class="nav-vista" href="#/informe" data-vista-destino="vista-informe" id="menu-enlace-informe" aria-disabled="true">
+          <span class="nav-vista__paso" aria-hidden="true">4</span>
+          <span class="nav-vista__texto">4. Informe</span>
+          <span class="menu-insignia menu-insignia--media" id="menu-conteo-pendientes" hidden>0</span>
+        </a>
+        <a class="nav-vista" href="#/entrega" data-vista-destino="vista-entrega" id="menu-enlace-entrega" aria-disabled="true">
+          <span class="nav-vista__paso" aria-hidden="true">5</span>
+          <span class="nav-vista__texto">5. Entrega</span>
+          <span class="menu-insignia" id="menu-conteo-entrega" hidden>0/0</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="barra-lateral__seccion barra-lateral__seccion--accesos" aria-label="Herramientas del contrato">
+      <p class="barra-lateral__rotulo">Herramientas del contrato</p>
+      <div class="barra-lateral__utilidades">
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
+                id="acceso-sidebar-modificacion" data-acceso-bloque="bloque-modificacion">
+          <span class="barra-lateral__util-texto">Adiciones y Sec. 7</span>
+          <span class="menu-insignia" id="sidebar-estado-modificacion" hidden>Activa</span>
+        </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
+                id="acceso-sidebar-visor">
+          <span class="barra-lateral__util-texto">Centro documental</span>
+        </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
+                id="acceso-sidebar-garantias" data-acceso-bloque="bloque-garantias">
+          <span class="barra-lateral__util-texto">Pólizas y garantías</span>
+        </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
+                id="acceso-sidebar-obligaciones" data-acceso-bloque="bloque-ejecucion">
+          <span class="barra-lateral__util-texto">Obligaciones</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="barra-lateral__pie" aria-label="Herramientas del sistema">
+      <p class="barra-lateral__rotulo">Soporte y copias</p>
+      <div class="barra-lateral__utilidades">
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn" id="boton-abrir-sistema" aria-haspopup="dialog" aria-controls="modal-sistema">
+          <span class="punto-estado" id="punto-estado-sistema" aria-hidden="true"></span>
+          <span class="barra-lateral__util-texto">Sistema</span>
+        </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn" id="boton-abrir-respaldos" aria-haspopup="dialog" aria-controls="modal-respaldos">
+          <span class="barra-lateral__util-texto">Respaldos</span>
+        </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn" id="boton-abrir-guia" aria-haspopup="dialog" aria-controls="modal-guia">
+          <span class="barra-lateral__util-texto">Guía y ejemplos</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="velo-menu" id="velo-menu" hidden></div>
+
+  <div class="marco-app__principal">
+    <header class="barra-superior" id="barra-superior">
+      <div class="barra-superior__fila-principal">
+        <div class="barra-superior__marca">
+          <button type="button" class="boton boton--menu" id="boton-menu-movil"
+                  aria-expanded="false" aria-controls="barra-lateral"
+                  aria-label="Abrir o cerrar la navegación">
+            <svg class="icono" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span>Menú</span>
+          </button>
+          <a href="#/dashboard" class="marca-enlace marca-enlace--movil" data-vista-destino="vista-dashboard">
+            <span class="marca-enlace__entidad">SENA · CGAO</span>
+            <strong class="marca-enlace__titulo">Supervisión de contratos</strong>
+          </a>
+        </div>
+
+        <div class="barra-superior__utilidades">
+          <div class="contrato-pildora" id="contrato-activo" aria-live="polite">
+            <span class="contrato-pildora__etiqueta">Activo:</span>
+            <strong class="contrato-pildora__nombre" id="contrato-activo-nombre">Sin contrato</strong>
+            <span class="contrato-pildora__detalle" id="contrato-activo-detalle" hidden></span>
+            <span class="encabezado__pista-movil" id="movil-contrato-pista" hidden>Sin contrato activo</span>
+          </div>
+
+          <div class="buscador-rapido" role="search" aria-label="Buscar sección o campo">
+            <input type="search" id="buscador-navegacion" autocomplete="off"
+                   aria-controls="resultados-buscador-navegacion" aria-expanded="false"
+                   placeholder="Ir rápido a…">
+            <button type="button" class="boton boton--compacto" id="limpiar-buscador-navegacion"
+                    hidden aria-label="Limpiar búsqueda rápida">×</button>
+            <div class="menu-buscador__resultados" id="resultados-buscador-navegacion" hidden aria-live="polite"></div>
+          </div>
+
+          <div class="barra-superior__botones">
+            <button type="button" class="boton boton--compacto" id="boton-abrir-acceso"
+                    aria-haspopup="dialog" aria-controls="modal-acceso">
+              Iniciar sesión / Crear cuenta
+            </button>
+            <div class="usuario-barra" id="usuario-barra" hidden>
+              <span class="usuario-barra__identidad" id="usuario-barra-nombre"></span>
+              <span class="usuario-barra__rol" id="usuario-barra-rol"></span>
+              <button type="button" class="boton boton--compacto" id="boton-gestionar-usuarios"
+                      hidden aria-haspopup="dialog" aria-controls="modal-usuarios">
+                Usuarios
+              </button>
+              <button type="button" class="boton boton--compacto" id="boton-cerrar-sesion">
+                Salir
+              </button>
+            </div>
+            <button type="button" class="boton boton--principal boton--compacto" id="boton-nuevo-contrato">
+              + Nuevo
+            </button>
+          </div>
+        </div>
+      </div>
+      <p class="menu-aviso" id="menu-estado-aviso" role="status" aria-live="polite" hidden></p>
+    </header>
+
+    <div class="disposicion-spa">
+      <main id="contenido" class="contenido-spa">
+
+    <!-- ==================== VISTA 0: DASHBOARD ==================== -->
+    <section class="vista vista--activa" id="vista-dashboard" aria-labelledby="titulo-dashboard">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Centro de control</p>
+          <h1 id="titulo-dashboard">Dashboard de contratos</h1>
+          <p class="prosa">
+            Selecciona un contrato para consultar el avance de sus etapas y bloques del informe,
+            o inicia un expediente nuevo desde aquí.
+          </p>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" id="boton-nuevo-contrato-dash">
+            + Nuevo contrato
+          </button>
+          <button type="button" class="boton" id="boton-abrir-guia-dash">
+            Ejemplos y guía SECOP II
+          </button>
+        </div>
+      </div>
+
+      <div class="dashboard-grid">
+        <!-- MAESTRO: LISTA DE CONTRATOS -->
+        <section class="dashboard-maestro tarjeta" aria-labelledby="titulo-historico" id="seccion-contratos">
+          <div class="tarjeta__cabeza">
+            <div class="tarjeta__titulo-grupo">
+              <h2 id="titulo-historico">Mis contratos</h2>
+              <span class="tarjeta__insignia" id="insignia-contratos">0 contratos</span>
+            </div>
+            <button type="button" class="boton boton--compacto" id="boton-abrir-respaldos-dash">
+              Limpieza y copias
+            </button>
+          </div>
+
+          <div class="panel-filtros-contratos" role="search" aria-label="Buscar y filtrar contratos">
+            <div class="barra-busqueda">
+              <label class="campo barra-busqueda__campo" for="buscar-contratos">
+                <span>Buscar contrato</span>
+                <input type="search" id="buscar-contratos"
+                       placeholder="Proceso, objeto o contratista…">
+              </label>
+              <button type="button" class="boton boton--compacto" id="boton-limpiar-busqueda">Limpiar</button>
+            </div>
+            <div class="barra-contratos-filtros">
+              <label class="campo" for="filtro-estado-contratos">
+                <span>Estado</span>
+                <select id="filtro-estado-contratos" aria-label="Filtrar contratos por estado">
+                  <option value="todos">Todos los estados</option>
+                  <option value="analizados">Analizados y con informe</option>
+                  <option value="cargados">Pendientes de análisis</option>
+                  <option value="sin_carpeta">Sin carpeta en disco</option>
+                </select>
+              </label>
+              <label class="campo" for="orden-contratos">
+                <span>Ordenar</span>
+                <select id="orden-contratos" aria-label="Ordenar contratos">
+                  <option value="recientes">Más recientes</option>
+                  <option value="antiguos">Más antiguos</option>
+                  <option value="proceso">Proceso (A–Z)</option>
+                  <option value="valor">Mayor valor</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="barra-lote-contratos" aria-label="Selección múltiple">
+            <label class="campo-seleccion-todos">
+              <input type="checkbox" id="seleccionar-todos-contratos"
+                     aria-label="Seleccionar todos los contratos visibles">
+              <span id="resumen-lista-contratos">Mostrando 0 de 0</span>
+            </label>
+            <button type="button" class="boton boton--compacto boton--peligro" id="boton-eliminar-seleccionados" disabled>
+              Eliminar seleccionados
+            </button>
+          </div>
+
+          <p class="aviso" id="aviso-contratos" role="status" aria-live="polite"></p>
+          <input type="file" id="archivos-contrato-directo" multiple
+                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg" hidden
+                 aria-label="Seleccionar archivos adicionales para el contrato seleccionado">
+
+          <div class="tabla-contenedor tabla-contenedor--maestro">
+            <table class="tabla tabla--contratos">
+              <caption>Contratos guardados</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="columna-seleccion"><span class="salto-contenido">Seleccionar</span></th>
+                  <th scope="col">Proceso y objeto</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="historico"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- DETALLE: AVANCE DEL CONTRATO SELECCIONADO -->
+        <section class="dashboard-detalle" aria-label="Avance del contrato seleccionado">
+          <div class="tarjeta dashboard-vacio" id="dashboard-vacio">
+            <h2>Selecciona un contrato para ver su avance</h2>
+            <p class="prosa">
+              Haz clic en cualquier contrato de la lista izquierda para revisar el progreso de sus
+              documentos, análisis, hallazgos y los 10 bloques del informe GCCON-F-031, o crea uno nuevo.
+            </p>
+            <div class="acciones">
+              <button type="button" class="boton boton--principal" id="boton-vacio-nuevo">
+                + Agregar nuevo contrato
+              </button>
+              <button type="button" class="boton" id="boton-vacio-ejemplo">
+                Cargar ejemplo de práctica
+              </button>
+            </div>
+          </div>
+
+          <div id="dashboard-activo" hidden>
+            <section class="tarjeta dashboard-ficha" id="panel-resumen" aria-labelledby="titulo-panel-resumen">
+              <div class="dashboard-ficha__cabeza">
+                <div>
+                  <p class="panel-resumen__ceja">Contrato seleccionado</p>
+                  <h2 id="titulo-panel-resumen">Estado del expediente</h2>
+                  <p class="prosa" id="resumen-estado">Sin expediente activo.</p>
+                </div>
+                <div class="acciones">
+                  <button type="button" class="boton boton--compacto" id="dash-btn-agregar-soportes">
+                    + Agregar soportes
+                  </button>
+                  <a class="boton boton--principal boton--compacto" id="resumen-accion-siguiente" href="#/cargar"
+                     data-vista-destino="vista-cargar">Cargar documentos</a>
+                </div>
+              </div>
+
+              <div class="progreso-global" aria-label="Progreso general del informe">
+                <div class="progreso-global__texto">
+                  <span>Avance de ítems del expediente</span>
+                  <strong id="dash-progreso-porcentaje">0 %</strong>
+                </div>
+                <div class="progreso-global__pista">
+                  <div class="progreso-global__relleno" id="dash-progreso-barra" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <p class="panel-resumen__siguiente" id="resumen-siguiente-texto">
+                Carga los documentos del contrato para empezar.
+              </p>
+
+              <div class="panel-resumen__pasos" role="group" aria-label="Etapas del expediente">
+                <a class="resumen-paso" id="resumen-paso-carga" href="#/cargar" data-vista-destino="vista-cargar">
+                  <span class="resumen-paso__numero">1</span>
+                  <span class="resumen-paso__texto"><strong>Cargar</strong><small><span id="resumen-total-documentos">0</span> documentos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-carga-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-analisis" href="#/analizar" data-vista-destino="vista-analizar">
+                  <span class="resumen-paso__numero">2</span>
+                  <span class="resumen-paso__texto"><strong>Analizar</strong><small>Expediente y fuentes</small></span>
+                  <span class="resumen-paso__estado" id="resumen-analisis-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-hallazgos" href="#/hallazgos" data-vista-destino="vista-hallazgos" aria-disabled="true">
+                  <span class="resumen-paso__numero">3</span>
+                  <span class="resumen-paso__texto"><strong>Revisar</strong><small><span id="resumen-hallazgos-altos">0</span> hallazgos altos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-hallazgos-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-informe" href="#/informe" data-vista-destino="vista-informe" aria-disabled="true">
+                  <span class="resumen-paso__numero">4</span>
+                  <span class="resumen-paso__texto"><strong>Completar</strong><small id="resumen-informe-estado">Informe pendiente</small></span>
+                  <span class="resumen-paso__estado" id="resumen-informe-paso-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-entrega" href="#/entrega" data-vista-destino="vista-entrega" aria-disabled="true">
+                  <span class="resumen-paso__numero">5</span>
+                  <span class="resumen-paso__texto"><strong>Entrega</strong><small id="resumen-entrega-detalle">0 de 0 elementos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-entrega-estado">Pendiente</span>
+                </a>
+              </div>
+
+              <div class="panel-resumen__accesos" role="group" aria-label="Accesos directos del contrato">
+                <button type="button" class="boton boton--compacto" id="dash-btn-modificacion" data-acceso-bloque="bloque-modificacion">
+                  Adiciones y modificaciones (Sec. 7)
+                </button>
+                <button type="button" class="boton boton--compacto" id="dash-btn-visor">
+                  Centro documental y sanciones
+                </button>
+                <button type="button" class="boton boton--compacto" id="dash-btn-entrega" data-vista-destino="vista-entrega">
+                  Recepción física (Entrega)
+                </button>
+              </div>
+            </section>
+
+            <section class="tarjeta dashboard-bloques" aria-labelledby="titulo-dash-bloques">
+              <div class="tarjeta__cabeza">
+                <div class="tarjeta__titulo-grupo">
+                  <h3 id="titulo-dash-bloques">Avance por ítems del informe GCCON-F-031</h3>
+                  <span class="tarjeta__insignia" id="dash-bloques-resumen">Sin análisis</span>
+                </div>
+                <button type="button" class="boton boton--compacto" id="dash-btn-ir-informe" disabled>
+                  Abrir informe completo
+                </button>
+              </div>
+              <p class="prosa">
+                Haz clic en cualquier bloque para ir directamente a esa sección del informe.
+              </p>
+              <div class="dashboard-bloques__grid" id="dashboard-bloques-grid"></div>
+            </section>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA 1: CARGAR DOCUMENTOS ==================== -->
+    <section class="vista" id="vista-cargar" hidden aria-labelledby="titulo-cargar">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Paso 1 de 5</p>
+          <h1 id="titulo-cargar-vista">Cargar documentos del expediente</h1>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" data-vista-destino="vista-dashboard">← Volver al Dashboard</button>
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-analizar">Siguiente: 2. Analizar →</button>
+        </div>
+      </div>
+
+    <section class="tarjeta" aria-labelledby="titulo-cargar" id="seccion-cargar" data-colapsable="true">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-cargar"><span class="paso">1</span> Cargar los documentos</h2>
+          <span class="tarjeta__insignia" id="insignia-documentos">Sin archivos</span>
+        </div>
+        <button type="button" class="tarjeta__alternar" aria-expanded="true"
+                aria-controls="cuerpo-cargar" data-alternar="seccion-cargar">
+          <span class="tarjeta__alternar-texto">Contraer</span>
+          <svg class="tarjeta__chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="prosa">
+        Se admiten archivos PDF, Word, Excel, XML de factura electrónica DIAN, imágenes (PNG, JPG)
+        y paquetes ZIP con documentos del expediente: estudios previos, estudio de mercado,
+        cotizaciones, invitación pública, matriz de riesgos, certificado de disponibilidad
+        presupuestal, informe de evaluación, exportación del SECOP II y, cuando el contrato ya esté
+        en ejecución, pólizas, aprobación de garantías, facturas, planillas de seguridad social,
+        antecedentes, actas e informes del contratista.
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-cargar">
+        <form id="formulario-carga" class="zona-carga" aria-describedby="ayuda-carga">
+          <label class="zona-carga__etiqueta" for="archivos">
+            <strong>Arrastra los archivos aquí</strong>
+            <span>o selecciónalos desde tu equipo</span>
+            <input type="file" id="archivos" name="archivos" multiple
+                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg">
+          </label>
+          <p id="ayuda-carga" class="ayuda">
+            Los archivos quedan en la carpeta local del expediente. Nada se envía a terceros,
+            salvo las consultas públicas a los datos abiertos del Estado.
+          </p>
+          <div class="acciones">
+            <button type="submit" class="boton boton--principal" id="boton-cargar">
+              Cargar documentos
+            </button>
+            <button type="button" class="boton" id="boton-ejemplo">
+              Usar el expediente de ejemplo
+            </button>
+          </div>
+        </form>
+
+        <div id="documentos" class="tabla-contenedor" hidden>
+          <p class="aviso" id="aviso-documentos" role="status" aria-live="polite"></p>
+          <div class="documentos-herramientas" role="group" aria-label="Filtrar y cambiar vista de documentos">
+            <label class="campo documentos-herramientas__buscar" for="filtro-documentos">
+              <span>Buscar documento</span>
+              <input type="search" id="filtro-documentos"
+                     placeholder="Nombre del archivo, formato o tipo…">
+            </label>
+            <label class="campo documentos-herramientas__etapa" for="filtro-etapa-documentos">
+              <span>Etapa</span>
+              <select id="filtro-etapa-documentos">
+                <option value="">Todas las etapas</option>
+                <option value="precontractual">Precontractual y cotizaciones</option>
+                <option value="contrato">Contrato y garantías</option>
+                <option value="ejecucion">Ejecución y facturas</option>
+                <option value="otros">Otros o sin clasificar</option>
+              </select>
+            </label>
+            <div class="acciones documentos-herramientas__vista">
+              <button type="button" class="boton boton--compacto" id="boton-vista-documentos" aria-pressed="false">
+                Ver en tabla compacta
+              </button>
+            </div>
+          </div>
+
+          <div id="documentos-tarjetas" class="documentos-grupos" aria-live="polite"></div>
+
+          <div id="documentos-tabla-contenedor" class="tabla-contenedor" hidden>
+            <table class="tabla">
+              <caption>Documentos del expediente y tipo detectado</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Documento</th>
+                  <th scope="col">Páginas</th>
+                  <th scope="col">Formato</th>
+                  <th scope="col">Tipo</th>
+                  <th scope="col">Vista y acciones</th>
+                </tr>
+              </thead>
+              <tbody id="documentos-cuerpo"></tbody>
+            </table>
+          </div>
+          <div class="acciones">
+            <input type="file" id="archivos-adicionales" multiple
+                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg" hidden
+                   aria-label="Seleccionar más documentos para agregar al expediente">
+            <button type="button" class="boton" id="boton-agregar-documentos" disabled>
+              Agregar más documentos
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+    </section>
+
+    <!-- ==================== VISTA 2: ANALIZAR ==================== -->
+    <section class="vista" id="vista-analizar" hidden aria-labelledby="titulo-analizar-vista">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Paso 2 de 5</p>
+          <h1 id="titulo-analizar-vista">Análisis del expediente y fuentes</h1>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" data-vista-destino="vista-cargar">← 1. Cargar</button>
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-hallazgos">Siguiente: 3. Hallazgos →</button>
+        </div>
+      </div>
+
+    <section class="tarjeta" aria-labelledby="titulo-analizar" id="seccion-analizar" data-colapsable="true">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-analizar"><span class="paso">2</span> Analizar el expediente</h2>
+          <span class="tarjeta__insignia" id="insignia-analizar">Pendiente</span>
+        </div>
+        <button type="button" class="tarjeta__alternar" aria-expanded="true"
+                aria-controls="cuerpo-analizar" data-alternar="seccion-analizar">
+          <span class="tarjeta__alternar-texto">Contraer</span>
+          <svg class="tarjeta__chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="prosa">
+        El análisis extrae los datos del proceso, corre el catálogo de reglas, consulta los datos
+        abiertos del SECOP II y contrasta los precios con las fuentes habilitadas. Las fuentes que
+        no respondan se informan: un precio o registro sin fuente nunca se da por verificado.
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-analizar">
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" id="boton-analizar" disabled>
+            Analizar documentos
+          </button>
+          <button type="button" class="boton" id="boton-centro-verificacion" disabled>
+            Vista previa y centro de verificación
+          </button>
+          <p class="aviso" id="aviso-analisis" role="status" aria-live="polite"></p>
+        </div>
+
+        <details class="bloque-colapsable bloque-colapsable--suave" id="detalle-secop-consulta">
+          <summary class="bloque-colapsable__resumen">
+            <span>Consultar contrato o proceso en Datos Abiertos SECOP II (opcional)</span>
+          </summary>
+          <div class="bloque-colapsable__contenido">
+            <form id="formulario-secop" class="consulta-secop" aria-label="Consultar Datos Abiertos del SECOP II">
+              <label class="campo consulta-secop__campo" for="consulta-secop-id">
+                <span>Identificador del contrato o número del proceso en SECOP II</span>
+                <input type="text" id="consulta-secop-id" name="identificador_secop"
+                       placeholder="Ej. CO1.PCCNTR.10147763 o MC-RS-CGAO-032-2026">
+              </label>
+              <div class="acciones">
+                <button type="submit" class="boton" id="boton-consultar-secop">
+                  Consultar SECOP II
+                </button>
+                <button type="button" class="boton" id="boton-limpiar-secop">
+                  Limpiar consulta
+                </button>
+                <p class="aviso" id="aviso-secop" role="status" aria-live="polite"></p>
+              </div>
+            </form>
+          </div>
+        </details>
+
+        <div id="resumen" class="resumen" hidden>
+          <button type="button" class="resumen__ficha resumen__ficha--alta" id="ficha-resumen-alta"
+                  data-salto-severidad="alta">
+            <span class="resumen__numero" id="conteo-alta">0</span>
+            <span class="resumen__rotulo">Severidad alta</span>
+            <span class="resumen__pista">Ver urgentes</span>
+          </button>
+          <button type="button" class="resumen__ficha resumen__ficha--media" id="ficha-resumen-media"
+                  data-salto-severidad="media">
+            <span class="resumen__numero" id="conteo-media">0</span>
+            <span class="resumen__rotulo">Severidad media</span>
+            <span class="resumen__pista">Ver medios</span>
+          </button>
+          <button type="button" class="resumen__ficha" id="ficha-resumen-informativa"
+                  data-salto-severidad="informativa">
+            <span class="resumen__numero" id="conteo-informativa">0</span>
+            <span class="resumen__rotulo">Informativos</span>
+            <span class="resumen__pista">Ver informativos</span>
+          </button>
+          <button type="button" class="resumen__ficha" id="ficha-resumen-pendientes"
+                  data-destino="seccion-informe">
+            <span class="resumen__numero" id="conteo-pendientes">0</span>
+            <span class="resumen__rotulo">Campos por diligenciar</span>
+            <span class="resumen__pista">Ir al informe</span>
+          </button>
+        </div>
+
+        <div id="datos-proceso" class="datos-proceso" hidden></div>
+
+        <div id="secop-abierto" class="secop-abierto" hidden aria-live="polite">
+          <h3>Datos abiertos SECOP II (datos.gov.co)</h3>
+          <p class="prosa" id="secop-abierto-resumen"></p>
+          <div id="secop-abierto-fichas" class="datos-proceso"></div>
+          <button type="button" id="boton-contrastar-secop" class="boton">Contrastar análisis con SECOP II</button>
+        </div>
+
+        <div id="plan-accion" class="plan-accion" hidden aria-live="polite">
+          <h3>Qué falta y qué hacer</h3>
+          <p class="prosa" id="plan-estado"></p>
+          <div class="plan-accion__bloques">
+            <section class="plan-accion__bloque" aria-labelledby="titulo-plan-documentos">
+              <h4 id="titulo-plan-documentos">1. Documentos que faltan y dónde conseguirlos</h4>
+              <ol id="plan-documentos" class="plan-lista"></ol>
+            </section>
+            <section class="plan-accion__bloque" aria-labelledby="titulo-plan-recomendaciones">
+              <h4 id="titulo-plan-recomendaciones">2. Recomendaciones, de la más urgente a la menos</h4>
+              <ol id="plan-recomendaciones" class="plan-lista"></ol>
+            </section>
+          </div>
+          <section class="semaforo-juridico" id="semaforo-juridico" aria-labelledby="titulo-semaforo-juridico" hidden>
+            <h4 id="titulo-semaforo-juridico">3. Semáforo jurídico para decisiones del supervisor</h4>
+            <div id="semaforo-juridico-lista" class="semaforo-juridico__grid"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+    </section>
+
+    <!-- ==================== VISTA 3: HALLAZGOS ==================== -->
+    <section class="vista" id="vista-hallazgos" hidden aria-labelledby="titulo-hallazgos-vista">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Paso 3 de 5</p>
+          <h1 id="titulo-hallazgos-vista">Hallazgos del análisis</h1>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" data-vista-destino="vista-analizar">← 2. Analizar</button>
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-informe">Siguiente: 4. Informe →</button>
+        </div>
+      </div>
+
+      <div class="tarjeta vista-vacia" id="hallazgos-vacio">
+        <h2>Aún no hay análisis ejecutado</h2>
+        <p class="prosa">
+          Carga los documentos del expediente y ejecuta el análisis en el Paso 2 para ver los
+          hallazgos legales, técnicos, de precios y financieros.
+        </p>
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-analizar">
+            Ir a 2. Analizar
+          </button>
+        </div>
+      </div>
+
+    <section class="tarjeta" aria-labelledby="titulo-hallazgos" id="seccion-hallazgos" data-colapsable="true" hidden>
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-hallazgos"><span class="paso">3</span> Hallazgos del análisis</h2>
+          <span class="tarjeta__insignia" id="insignia-hallazgos">0 hallazgos</span>
+        </div>
+        <button type="button" class="tarjeta__alternar" aria-expanded="true"
+                aria-controls="cuerpo-hallazgos" data-alternar="seccion-hallazgos">
+          <span class="tarjeta__alternar-texto">Contraer</span>
+          <svg class="tarjeta__chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="prosa">
+        Filtra los hallazgos por perspectiva o severidad. Cada uno cita su fundamento normativo y
+        la evidencia exacta dentro de los documentos del expediente.
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-hallazgos">
+        <div class="hallazgos-herramientas">
+          <div class="filtros" role="group" aria-label="Filtrar hallazgos">
+            <label class="campo filtros__buscar" for="filtro-texto-hallazgos">
+              <span>Buscar en hallazgos</span>
+              <input type="search" id="filtro-texto-hallazgos"
+                     placeholder="Regla (ej. LG-11), norma, documento o palabra clave…">
+            </label>
+            <label class="campo" for="filtro-perspectiva">
+              <span>Perspectiva</span>
+              <select id="filtro-perspectiva">
+                <option value="">Todas</option>
+                <option value="legal">Legal</option>
+                <option value="ingenieria">Ingeniería</option>
+                <option value="precios">Precios</option>
+                <option value="financiera">Financiera</option>
+              </select>
+            </label>
+            <label class="campo" for="filtro-severidad">
+              <span>Severidad</span>
+              <select id="filtro-severidad">
+                <option value="">Todas</option>
+                <option value="alta">Alta</option>
+                <option value="media">Media</option>
+                <option value="informativa">Informativa</option>
+              </select>
+            </label>
+            <button type="button" class="boton boton--compacto" id="boton-limpiar-filtros-hallazgos">
+              Limpiar filtros
+            </button>
+          </div>
+          <div class="filtros-rapidos" id="filtros-rapidos-hallazgos" role="group" aria-label="Filtros rápidos de severidad">
+            <button type="button" class="pildora-filtro pildora-filtro--activa" data-rapido-severidad="" aria-pressed="true">
+              Todos <span class="pildora-filtro__conteo" id="conteo-rapido-todos">0</span>
+            </button>
+            <button type="button" class="pildora-filtro pildora-filtro--alta" data-rapido-severidad="alta" aria-pressed="false">
+              Alta <span class="pildora-filtro__conteo" id="conteo-rapido-alta">0</span>
+            </button>
+            <button type="button" class="pildora-filtro pildora-filtro--media" data-rapido-severidad="media" aria-pressed="false">
+              Media <span class="pildora-filtro__conteo" id="conteo-rapido-media">0</span>
+            </button>
+            <button type="button" class="pildora-filtro pildora-filtro--informativa" data-rapido-severidad="informativa" aria-pressed="false">
+              Informativa <span class="pildora-filtro__conteo" id="conteo-rapido-informativa">0</span>
+            </button>
+            <button type="button" class="pildora-filtro" id="boton-filtro-sin-verificar" data-rapido-certeza="sin_verificar" aria-pressed="false">
+              Sin verificar <span class="pildora-filtro__conteo" id="conteo-rapido-sin-verificar">0</span>
+            </button>
+            <span class="filtros-rapidos__resumen" id="resumen-filtro-hallazgos" aria-live="polite"></span>
+          </div>
+        </div>
+        <p class="prosa" id="sintesis" hidden></p>
+        <p class="aviso" id="aviso-fuentes" hidden></p>
+        <ul class="hallazgos" id="hallazgos"></ul>
+      </div>
+    </section>
+    </section>
+
+    <!-- ==================== VISTA 4: INFORME GCCON-F-031 ==================== -->
+    <section class="vista" id="vista-informe" hidden aria-labelledby="titulo-informe-vista">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Paso 4 de 5</p>
+          <h1 id="titulo-informe-vista">Informe de supervisión GCCON-F-031</h1>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" data-vista-destino="vista-hallazgos">← 3. Hallazgos</button>
+          <button type="button" class="boton" data-vista-destino="vista-dashboard">Dashboard</button>
+        </div>
+      </div>
+
+      <div class="tarjeta vista-vacia" id="informe-vacio">
+        <h2>El borrador del informe aún no está generado</h2>
+        <p class="prosa">
+          Selecciona un contrato analizado en el Dashboard o ejecuta el análisis en el Paso 2 para
+          precargar y editar los 10 bloques del informe GCCON-F-031.
+        </p>
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-analizar">
+            Ir a 2. Analizar
+          </button>
+        </div>
+      </div>
+
+    <section class="tarjeta" aria-labelledby="titulo-informe" id="seccion-informe" data-colapsable="true" hidden>
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-informe"><span class="paso">4</span> Informe de supervisión</h2>
+          <span class="tarjeta__insignia" id="insignia-informe">Borrador</span>
+        </div>
+        <button type="button" class="tarjeta__alternar" aria-expanded="true"
+                aria-controls="cuerpo-informe" data-alternar="seccion-informe">
+          <span class="tarjeta__alternar-texto">Contraer</span>
+          <svg class="tarjeta__chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="prosa">
+        Revisa cada campo antes de firmar. El sistema precarga automáticamente el borrador completo
+        con las obligaciones reales de este contrato y resalta con dos colores lo que requiere tu
+        revisión en pantalla y en el documento Word:
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-informe">
+        <ul class="leyenda-colores" aria-label="Código de colores del borrador">
+          <li><span class="leyenda-colores__muestra">Sin resaltado</span> Dato verificado del expediente o confirmado por el supervisor.</li>
+          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--amarillo">Amarillo</span> Texto base sugerido acorde a cada obligación (sin inventar fechas ni soportes), periodo, constancia o valor calculado de amparo, pendiente de tu confirmación.</li>
+          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--turquesa">Turquesa</span> Aviso SIGA heredado del formato ejemplo o no estipulado en este contrato, para revisar, ajustar o eliminar.</li>
+        </ul>
+
+        <div class="barra-fija-informe" id="barra-fija-informe" role="region" aria-label="Acciones rápidas del informe">
+          <div class="barra-fija-informe__estado">
+            <span class="tarjeta__insignia" id="estado-cambios-informe">Sin cambios pendientes</span>
+          </div>
+          <div class="acciones">
+            <button type="button" class="boton boton--compacto" id="boton-centro-verificacion-informe">
+              Centro documental y sanciones
+            </button>
+            <button type="button" class="boton boton--compacto" id="boton-guardar">Guardar y revisar reglas</button>
+            <button type="button" class="boton boton--compacto boton--principal" id="boton-generar">Generar informe en Word</button>
+          </div>
+        </div>
+
+        <section class="revision-previa" id="revision-previa" aria-labelledby="titulo-revision-previa">
+          <div class="revision-previa__encabezado">
+            <div>
+              <h3 id="titulo-revision-previa">Revisión antes de generar</h3>
+              <p class="prosa" id="revision-estado">El informe conserva las marcas de los datos que requieren diligenciamiento.</p>
+            </div>
+            <span class="tarjeta__insignia" id="revision-pendientes-total">Pendiente de revisión</span>
+          </div>
+          <div class="revision-previa__columnas">
+            <div>
+              <h4>Campos por revisar</h4>
+              <ul id="revision-pendientes-lista"></ul>
+            </div>
+            <div>
+              <h4>Hallazgos prioritarios</h4>
+              <ul id="revision-alertas-lista"></ul>
+            </div>
+          </div>
+        </section>
+
+        <nav class="informe-subtabs" id="informe-subtabs" aria-label="Bloques del informe GCCON-F-031" role="tablist">
+          <button type="button" class="informe-subtab informe-subtab--activa" role="tab" aria-selected="true" data-bloque-tab="bloque-aspectos">Aspectos generales</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-clasificacion">Clasificación</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-garantias">Garantías</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-ejecucion">Obligaciones</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-siga">SIGA</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-avance">Avance financiero</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-seguridad">Seguridad social</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-modificacion">Modificación (Sec. 7)</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-cierre">Cierre y firmas</button>
+          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-trazabilidad">Origen de datos</button>
+        </nav>
+
+        <details class="bloque-colapsable bloque-colapsable--suave" id="bloque-trazabilidad">
+          <summary class="bloque-colapsable__resumen">
+            <span>¿De qué archivo se tomó cada dato del informe?</span>
+            <span class="bloque-colapsable__meta" id="meta-trazabilidad">Verificación documental</span>
+          </summary>
+          <div class="bloque-colapsable__contenido">
+            <p class="prosa">
+              Ningún dato sin resaltado es inventado por la inteligencia artificial: cada valor se
+              extrae directamente de los archivos que cargaste en el expediente. Cuando falta un
+              soporte, el sistema no asume cumplimiento y deja la casilla resaltada en amarillo para
+              tu revisión. Haz clic en «Ver archivo» o en el enlace de origen de cada campo y cada
+              obligación para abrir el documento original y verificarlo.
+            </p>
+            <div class="tabla-contenedor">
+              <table class="tabla" id="tabla-trazabilidad">
+                <thead>
+                  <tr>
+                    <th scope="col">Sección o dato del informe</th>
+                    <th scope="col">Archivo fuente verificado</th>
+                    <th scope="col">Verificación</th>
+                  </tr>
+                </thead>
+                <tbody id="trazabilidad-cuerpo"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+
+        <div class="barra-informe" role="group" aria-label="Control de bloques del informe">
+          <button type="button" class="boton boton--compacto" id="boton-expandir-informe">Expandir bloques del informe</button>
+          <button type="button" class="boton boton--compacto" id="boton-contraer-informe">Contraer bloques del informe</button>
+        </div>
+
+        <nav class="indice-bloques" id="indice-bloques-informe" aria-label="Saltar a un bloque del informe">
+          <span class="indice-bloques__titulo">Ir al bloque:</span>
+          <div class="indice-bloques__lista" id="indice-bloques-lista"></div>
+        </nav>
+
+        <div id="aviso-imagenes-informe" class="aviso-imagenes" hidden aria-live="polite"></div>
+
+        <div class="informe-y-visor" id="informe-y-visor">
+          <form id="formulario-informe">
+            <details class="bloque-colapsable" id="bloque-aspectos" open>
+              <summary class="bloque-colapsable__resumen">
+                <span>Aspectos generales</span>
+                <span class="bloque-colapsable__meta" id="meta-aspectos">17 campos</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Aspectos generales</legend>
+                  <label class="campo" for="titulo-informe-texto">
+                    <span>Encabezado del formato</span>
+                    <input type="text" id="titulo-informe-texto"
+                           placeholder="INFORME DE SUPERVISIÓN – CONTRATOS DE BIENES Y SERVICIOS">
+                  </label>
+                  <div class="campos" id="campos-generales"></div>
+                  <div class="apoyo-periodo" id="apoyo-periodo">
+                    <p class="ayuda">
+                      Selecciona las fechas del periodo de supervisión para diligenciar «Periodo del informe»
+                      y proponer la «Constancia de firma» con el formato oficial.
+                    </p>
+                    <div class="apoyo-periodo__controles">
+                      <label class="campo" for="periodo-desde">
+                        <span>Desde</span>
+                        <input type="date" id="periodo-desde">
+                      </label>
+                      <label class="campo" for="periodo-hasta">
+                        <span>Hasta</span>
+                        <input type="date" id="periodo-hasta">
+                      </label>
+                      <button type="button" class="boton" id="boton-aplicar-periodo">
+                        Aplicar periodo y constancia
+                      </button>
+                    </div>
+                    <p class="aviso" id="aviso-periodo" role="status" aria-live="polite"></p>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-clasificacion">
+              <summary class="bloque-colapsable__resumen">
+                <span>Clasificación de la información</span>
+                <span class="bloque-colapsable__meta">Ley 1712 de 2014</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Clasificación de la información</legend>
+                  <div class="opciones" id="opciones-clasificacion"></div>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-garantias">
+              <summary class="bloque-colapsable__resumen">
+                <span>Garantías contractuales</span>
+                <span class="bloque-colapsable__meta" id="meta-garantias">0 pólizas</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Garantías contractuales</legend>
+                  <div id="garantias"></div>
+                  <button type="button" class="boton" id="boton-agregar-garantia">Agregar póliza</button>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-ejecucion">
+              <summary class="bloque-colapsable__resumen">
+                <span>Ejecución contractual</span>
+                <span class="bloque-colapsable__meta" id="meta-obligaciones">0 obligaciones</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Ejecución contractual</legend>
+                  <p class="ayuda">
+                    Revisa cada obligación extraída del contrato antes de generar el Word: verifica el
+                    documento y la página exacta con «Ver página», desmarca las que no correspondan al
+                    contrato y ajusta el texto base sugerido en amarillo.
+                  </p>
+                  <div class="resumen-obligaciones" id="resumen-obligaciones" hidden></div>
+                  <div class="acciones-eventuales">
+                    <div class="acciones">
+                      <button type="button" class="boton" id="boton-borrador-completo">
+                        Diligenciar borrador completo
+                      </button>
+                      <button type="button" class="boton" id="boton-marcar-eventuales">
+                        Marcar obligaciones eventuales sin novedad
+                      </button>
+                      <button type="button" class="boton" id="boton-confirmar-obligaciones">
+                        Confirmar borradores visibles
+                      </button>
+                      <button type="button" class="boton" id="boton-agregar-obligacion">
+                        Agregar obligación
+                      </button>
+                    </div>
+                    <div class="obligaciones-filtros" role="group" aria-label="Filtrar obligaciones del contrato">
+                      <label class="campo obligaciones-filtros__buscar" for="filtro-texto-obligaciones">
+                        <span>Buscar obligación</span>
+                        <input type="search" id="filtro-texto-obligaciones"
+                               placeholder="Palabra clave en la obligación, actividad o evidencia…">
+                      </label>
+                      <label class="filtro-obligaciones" for="filtro-grupo-obligaciones">
+                        <span>Filtrar por grupo</span>
+                        <select id="filtro-grupo-obligaciones">
+                          <option value="">Todas</option>
+                          <option value="general">Generales</option>
+                          <option value="especifica">Específicas</option>
+                          <option value="seguridad_salud">Seguridad y salud (SST)</option>
+                          <option value="ambiental">Ambientales</option>
+                          <option value="excluidas">Excluidas del informe</option>
+                        </select>
+                      </label>
+                      <button type="button" class="boton boton--compacto" id="boton-limpiar-obligaciones">
+                        Limpiar filtros
+                      </button>
+                      <span class="nota-fuente" id="resumen-filtro-obligaciones" aria-live="polite"></span>
+                    </div>
+                    <p class="ayuda">
+                      El borrador completo redacta un texto base acorde a cada obligación en amarillo para
+                      tu confirmación cuando falta el soporte en el expediente, y señala en turquesa el
+                      aviso SIGA cuando no se estipularon entregables propios o haya líneas heredadas del
+                      ejemplo. «Marcar obligaciones eventuales sin novedad» completa únicamente filas de
+                      eventos eventuales (fuerza mayor, reclamaciones de terceros, presiones o amenazas,
+                      llamados de emergencia o irregularidades).
+                    </p>
+                    <p class="aviso" id="aviso-eventuales" role="status" aria-live="polite"></p>
+                  </div>
+                  <div class="tabla-contenedor">
+                    <table class="tabla tabla--edicion">
+                      <thead>
+                        <tr>
+                          <th scope="col">Incluir</th>
+                          <th scope="col">Obligación y fuente verificable</th>
+                          <th scope="col">Actividades realizadas</th>
+                          <th scope="col">Producto o evidencia</th>
+                        </tr>
+                      </thead>
+                      <tbody id="obligaciones"></tbody>
+                    </table>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-siga">
+              <summary class="bloque-colapsable__resumen">
+                <span>Obligaciones SIGA (Sistema Integrado de Gestión y Autocontrol)</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Obligaciones SIGA (Sistema Integrado de Gestión y Autocontrol)</legend>
+                  <p class="ayuda">
+                    Un entregable por línea. Si el cuadro aparece resaltado en turquesa, contiene el aviso
+                    por defecto cuando no se estipularon entregables SIGA adicionales o líneas heredadas del
+                    formato ejemplo para revisar, ajustar o eliminar.
+                  </p>
+                  <label class="campo" id="campo-siga" for="obligaciones-siga">
+                    <span>Entregables SIGA del periodo</span>
+                    <textarea id="obligaciones-siga" rows="4"></textarea>
+                  </label>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-avance">
+              <summary class="bloque-colapsable__resumen">
+                <span>Avance financiero</span>
+                <span class="bloque-colapsable__meta" id="meta-avance">0 pagos</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Avance financiero</legend>
+                  <div class="tabla-contenedor">
+                    <table class="tabla tabla--edicion">
+                      <thead>
+                        <tr>
+                          <th scope="col">Fecha</th>
+                          <th scope="col">Factura</th>
+                          <th scope="col">Valor facturado</th>
+                          <th scope="col">Valor ejecutado</th>
+                          <th scope="col">Saldo</th>
+                          <th scope="col">Ejecución</th>
+                          <th scope="col">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody id="avance"></tbody>
+                    </table>
+                  </div>
+                  <div class="acciones">
+                    <button type="button" class="boton" id="boton-agregar-pago">Agregar pago</button>
+                    <button type="button" class="boton" id="boton-recalcular-avance">Recalcular avance</button>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-seguridad">
+              <summary class="bloque-colapsable__resumen">
+                <span>Seguridad social</span>
+                <span class="bloque-colapsable__meta" id="meta-seguridad">0 periodos</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Seguridad social</legend>
+                  <div id="seguridad-social"></div>
+                  <button type="button" class="boton" id="boton-agregar-aporte">Agregar periodo</button>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-modificacion">
+              <summary class="bloque-colapsable__resumen">
+                <span>Modificación contractual y Sección 7 del informe</span>
+                <span class="bloque-colapsable__meta" id="meta-modificacion">Sin modificación</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Modificación contractual SENA (Sección 7)</legend>
+                  <p class="ayuda">
+                    Carga los archivos Excel con los materiales (o elígelos del contrato) y genera
+                    directamente la Sección 7 y el informe en Word. Los datos opcionales se completan
+                    automáticamente desde el contrato.
+                  </p>
+                  <div class="modificacion-controles">
+                    <label class="opcion-incluir" for="modificacion-activa">
+                      <input type="checkbox" id="modificacion-activa">
+                      <span>Incluir modificación contractual (Sección 7)</span>
+                    </label>
+                  </div>
+
+                  <div id="modificacion-cuerpo" hidden>
+                    <nav class="mod-indice-pasos" aria-label="Pasos de la modificación contractual">
+                      <button type="button" class="pildora-filtro" data-mod-salto="modificacion-tarjeta-referencia">
+                        1. Referencia original
+                      </button>
+                      <button type="button" class="pildora-filtro" data-mod-salto="modificacion-grupo-items">
+                        2. Solicitudes e ítems
+                      </button>
+                      <button type="button" class="pildora-filtro" data-mod-salto="modificacion-grupo-soportes">
+                        3. Facturas y soportes
+                      </button>
+                      <button type="button" class="pildora-filtro" data-mod-salto="modificacion-grupo-advertencias">
+                        4. Viabilidad y advertencias
+                      </button>
+                      <button type="button" class="pildora-filtro" data-mod-salto="bloque-mod-bitacora">
+                        5. Bitácora SHA-256
+                      </button>
+                      <button type="button" class="pildora-filtro" data-mod-salto="modificacion-grupo-tramite">
+                        6. Trámite ante Subdirección
+                      </button>
+                    </nav>
+                    <div class="campos mod-tarjeta">
+                      <label class="campo" for="modificacion-tipo">
+                        <span>¿Qué tipo de modificación vas a tramitar?</span>
+                        <select id="modificacion-tipo">
+                          <option value="adicion_valor">Adición de materiales o mayor valor</option>
+                          <option value="prorroga_plazo">Prórroga en plazo de ejecución</option>
+                          <option value="adicion_y_prorroga">Adición de materiales y prórroga en plazo</option>
+                          <option value="compensacion_reduccion">Compensación, reducción o equivalencia técnica</option>
+                          <option value="suspension_reinicio">Suspensión temporal o reinicio</option>
+                          <option value="modificacion_administrativa">Modificación administrativa (lugar, forma de pago o cesión)</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <section class="mod-tarjeta" id="modificacion-tarjeta-referencia" aria-labelledby="titulo-mod-referencia">
+                      <div class="mod-tarjeta__cabeza">
+                        <div>
+                          <h4 id="titulo-mod-referencia">1. Documentos originales de referencia (antes de la adición)</h4>
+                          <p class="ayuda">
+                            Descarga o consulta aquí las cotizaciones iniciales, el estudio de mercado y las facturas originales del contrato previas a la modificación.
+                          </p>
+                        </div>
+                        <span class="tarjeta__insignia" id="insignia-mod-referencia">Sin soportes originales</span>
+                      </div>
+                      <div id="modificacion-referencia-contenido" class="mod-referencia-grid"></div>
+                    </section>
+
+                    <div class="modificacion-items-panel mod-tarjeta" id="modificacion-grupo-items" data-mod-grupo="items">
+                      <div class="mod-tarjeta__cabeza">
+                        <div>
+                          <h4>2. Solicitudes, cotizaciones e ítems de la modificación</h4>
+                          <p class="ayuda" id="ayuda-modificacion-excel">
+                            Puedes cargar solicitudes o cotizaciones en Excel/CSV de varias áreas en una sola selección. Los ítems repetidos se consolidan y cada archivo cargado queda disponible para descarga.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="modificacion-excel-zona">
+                        <label class="campo campo--largo" for="modificacion-excel-archivo">
+                          <span>Subir uno o varios archivos Excel o CSV</span>
+                          <input type="file" id="modificacion-excel-archivo" accept=".xlsx,.xlsm,.csv,.tsv,.txt" multiple>
+                        </label>
+                        <div class="excel-resultados" id="modificacion-excel-resultados" role="status" aria-live="polite" hidden></div>
+                        <p class="ayuda">
+                          Puedes seleccionar uno o varios libros de Excel (incluso con varias hojas); los ítems repetidos se consolidan y cruzan automáticamente con los precios del contrato.
+                        </p>
+                        <p class="aviso" id="aviso-mod-excel" role="status" aria-live="polite"></p>
+                      </div>
+
+                      <div class="campos">
+                        <label class="campo" for="modificacion-item-contrato">
+                          <span>O agregar un ítem del contrato</span>
+                          <select id="modificacion-item-contrato"></select>
+                        </label>
+                        <label class="campo" for="modificacion-item-cant">
+                          <span>Cantidad</span>
+                          <input type="number" id="modificacion-item-cant" step="1" value="1">
+                        </label>
+                      </div>
+                      <div class="acciones">
+                        <button type="button" class="boton" id="boton-mod-agregar-contrato">
+                          Agregar del contrato
+                        </button>
+                        <button type="button" class="boton" id="boton-mod-agregar-manual">
+                          Agregar fila manual
+                        </button>
+                        <button type="button" class="boton" id="boton-mod-sugerir-tope">
+                          Ajustar al tope 50 %
+                        </button>
+                        <button type="button" class="boton" id="boton-mod-exportar-excel">
+                          Descargar Excel
+                        </button>
+                        <button type="button" class="boton" id="boton-mod-limpiar-items">
+                          Limpiar ítems
+                        </button>
+                      </div>
+
+                      <details class="bloque-colapsable bloque-colapsable--suave" id="bloque-mod-csv">
+                        <summary class="bloque-colapsable__resumen">
+                          <span>O pegar filas manualmente (CSV / TSV)</span>
+                        </summary>
+                        <div class="bloque-colapsable__contenido">
+                          <div class="campos">
+                            <label class="campo" for="modificacion-csv-origen">
+                              <span>Nombre del área o solicitud</span>
+                              <input type="text" id="modificacion-csv-origen" value="Solicitud 1"
+                                     placeholder="Ej. Bienestar al Aprendiz o Formación Titulada">
+                            </label>
+                            <label class="campo" for="modificacion-csv-archivo">
+                              <span>Cargar archivo (.xlsx, .csv, .tsv o .txt)</span>
+                              <input type="file" id="modificacion-csv-archivo" accept=".xlsx,.xlsm,.csv,.tsv,.txt" multiple>
+                            </label>
+                            <label class="campo campo--largo" for="modificacion-csv-texto">
+                              <span>Pega las filas con encabezado (ITEM, DESCRIPCIÓN, UNIDAD, CANTIDAD...)</span>
+                              <textarea id="modificacion-csv-texto" rows="4"
+                                        placeholder="ITEM,DESCRIPCION DEL ELEMENTO,UNIDAD DE MEDIDA,Cantidad,Valor Unitario,subtotal"></textarea>
+                            </label>
+                          </div>
+                          <div class="acciones">
+                            <button type="button" class="boton" id="boton-mod-parsear-csv">
+                              Interpretar y sumar solicitud a la tabla
+                            </button>
+                            <p class="aviso" id="aviso-mod-csv" role="status" aria-live="polite"></p>
+                          </div>
+                        </div>
+                      </details>
+
+                      <div class="tabla-contenedor">
+                        <table class="tabla tabla--edicion">
+                          <caption>Materiales incluidos en la modificación contractual</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Ítem</th>
+                              <th scope="col">Descripción</th>
+                              <th scope="col">Unidad</th>
+                              <th scope="col">Cant. inicial</th>
+                              <th scope="col">Cant. modificación</th>
+                              <th scope="col">Valor unitario</th>
+                              <th scope="col">Subtotal</th>
+                              <th scope="col">Origen / nota</th>
+                              <th scope="col">Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody id="modificacion-items-cuerpo"></tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <div class="campos mod-tarjeta" id="modificacion-grupo-plazo" data-mod-grupo="plazo" hidden>
+                      <label class="campo" for="modificacion-dias">
+                        <span>Días adicionales o suspendidos</span>
+                        <input type="number" id="modificacion-dias" min="0" step="1" value="0">
+                      </label>
+                      <label class="campo" for="modificacion-nueva-fecha">
+                        <span>Nueva fecha proyectada de terminación</span>
+                        <input type="date" id="modificacion-nueva-fecha">
+                      </label>
+                    </div>
+
+                    <div class="campos mod-tarjeta" id="modificacion-grupo-suspension" data-mod-grupo="suspension" hidden>
+                      <label class="campo" for="modificacion-fecha-suspension">
+                        <span>Fecha de suspensión</span>
+                        <input type="date" id="modificacion-fecha-suspension">
+                      </label>
+                      <label class="campo" for="modificacion-fecha-reinicio">
+                        <span>Fecha de reinicio</span>
+                        <input type="date" id="modificacion-fecha-reinicio">
+                      </label>
+                    </div>
+
+                    <div class="campos mod-tarjeta" id="modificacion-grupo-administrativa" data-mod-grupo="administrativa" hidden>
+                      <label class="campo" for="modificacion-clausula-anterior">
+                        <span>Condición anterior</span>
+                        <input type="text" id="modificacion-clausula-anterior" placeholder="Ej. Sede Vélez">
+                      </label>
+                      <label class="campo" for="modificacion-clausula-nueva">
+                        <span>Nueva condición</span>
+                        <input type="text" id="modificacion-clausula-nueva" placeholder="Ej. Sede Vélez y Subsede Barbosa">
+                      </label>
+                      <label class="campo" for="modificacion-cesionario-nombre">
+                        <span>Cesionario (solo en cesión)</span>
+                        <input type="text" id="modificacion-cesionario-nombre" placeholder="Nombre o razón social">
+                      </label>
+                      <label class="campo" for="modificacion-cesionario-doc">
+                        <span>CC o NIT del cesionario</span>
+                        <input type="text" id="modificacion-cesionario-doc" placeholder="Documento con dígito de verificación">
+                      </label>
+                    </div>
+
+                    <div class="campos mod-tarjeta">
+                      <label class="campo" for="modificacion-area">
+                        <span>Área solicitante (opcional)</span>
+                        <input type="text" id="modificacion-area"
+                               placeholder="Opcional: se toma del Excel o del contrato">
+                      </label>
+                      <label class="campo campo--largo" for="modificacion-necesidad">
+                        <span>Motivo o necesidad (opcional)</span>
+                        <textarea id="modificacion-necesidad" rows="2"
+                                  placeholder="Opcional: si lo dejas vacío se redacta automáticamente según el contrato y los materiales."></textarea>
+                      </label>
+                    </div>
+
+                    <details class="bloque-colapsable bloque-colapsable--suave" id="bloque-mod-avanzado">
+                      <summary class="bloque-colapsable__resumen">
+                        <span>Opciones avanzadas, trámite y respaldo jurídico (opcional)</span>
+                      </summary>
+                      <div class="bloque-colapsable__contenido">
+                        <div class="campos">
+                          <label class="campo" for="modificacion-estado-tramite">
+                            <span>Estado del trámite en este informe</span>
+                            <select id="modificacion-estado-tramite">
+                              <option value="solicitud_previa">Solicitud previa (para autorizar otrosí — Adición/Prórroga N/A y Certificación autoriza)</option>
+                              <option value="formalizada">Seguimiento formalizado (otrosí suscrito — actualiza Valor Actual, Adición y/o Prórroga)</option>
+                            </select>
+                          </label>
+                          <label class="campo" for="modificacion-modo-obligaciones">
+                            <span>Estado de las obligaciones contractuales</span>
+                            <select id="modificacion-modo-obligaciones">
+                              <option value="conservar">Conservar el estado actual de las obligaciones</option>
+                              <option value="sin_ejecucion">Sin entregas previas (marcar como «Esta actividad no se ha ejecutado» / «N/A», conservando pólizas)</option>
+                            </select>
+                          </label>
+                          <label class="campo" for="modificacion-fuente">
+                            <span>Respaldo presupuestal / CDP (opcional)</span>
+                            <input type="text" id="modificacion-fuente" placeholder="Ej. CDP 8526">
+                          </label>
+                          <label class="campo" for="modificacion-valor-directo">
+                            <span>Valor directo (si no se detallan ítems)</span>
+                            <input type="text" id="modificacion-valor-directo" placeholder="Ej. 0 o 3544000">
+                          </label>
+                          <label class="campo campo--largo" for="modificacion-fundamento">
+                            <span>Fundamento normativo sectorial (opcional — se sugiere según objeto)</span>
+                            <textarea id="modificacion-fundamento" rows="2"
+                                      placeholder="Déjalo vacío para que el sistema proponga la norma acorde al objeto (ej. Res. 1-01399 de 2021 o Res. 2400/NTC 1461)."></textarea>
+                          </label>
+                          <label class="campo campo--largo" for="modificacion-notas">
+                            <span>Notas adicionales de cierre (opcional)</span>
+                            <textarea id="modificacion-notas" rows="2"></textarea>
+                          </label>
+                        </div>
+
+                        <div class="modificacion-checks">
+                          <label class="opcion-incluir" for="modificacion-acuerdo">
+                            <input type="checkbox" id="modificacion-acuerdo" checked>
+                            <span>Consta acuerdo expreso del contratista</span>
+                          </label>
+                          <label class="opcion-incluir" for="modificacion-conserva">
+                            <input type="checkbox" id="modificacion-conserva" checked>
+                            <span>Conserva las mismas condiciones originales</span>
+                          </label>
+                          <label class="opcion-incluir" for="modificacion-no-altera">
+                            <input type="checkbox" id="modificacion-no-altera" checked>
+                            <span>No altera el objeto contractual</span>
+                          </label>
+                        </div>
+
+                        <div class="modificacion-guia" id="modificacion-guia"></div>
+                      </div>
+                    </details>
+
+                    <section class="modificacion-items-panel mod-tarjeta" id="modificacion-grupo-soportes" aria-labelledby="titulo-mod-soportes">
+                      <div class="mod-tarjeta__cabeza">
+                        <div>
+                          <h4 id="titulo-mod-soportes">3. Facturas, cotizaciones y soportes de la modificación</h4>
+                          <p class="ayuda">
+                            Carga aquí las facturas, las cotizaciones (PDF, imagen o Excel), actas y demás soportes de la adición. Quedan guardados con el contrato, disponibles para descarga directa o en paquete .zip, y se registran en la bitácora con su huella.
+                          </p>
+                        </div>
+                        <div class="contrato-acciones">
+                          <a class="boton boton--compacto" id="boton-mod-descargar-zip" hidden download>
+                            Descargar soportes (.zip)
+                          </a>
+                          <button type="button" class="boton boton--compacto boton--peligro" id="boton-mod-limpiar-soportes" hidden>
+                            Limpiar soportes y reiniciar
+                          </button>
+                        </div>
+                      </div>
+                      <label class="campo campo--largo" for="modificacion-soportes-archivo">
+                        <span>Agregar facturas, cotizaciones o soportes (.pdf, .xml, .xlsx, .csv, .txt, .png o .jpg)</span>
+                        <input type="file" id="modificacion-soportes-archivo"
+                               accept=".pdf,.xml,.xlsx,.xlsm,.xls,.csv,.tsv,.txt,.png,.jpg,.jpeg" multiple>
+                      </label>
+                      <p class="aviso" id="aviso-mod-soportes" role="status" aria-live="polite"></p>
+                      <div id="modificacion-fuentes-cuerpo" class="mod-fuentes-grid" aria-live="polite"></div>
+                    </section>
+
+                    <section class="modificacion-items-panel mod-tarjeta" id="modificacion-grupo-advertencias" aria-labelledby="titulo-mod-resumen">
+                      <h4 id="titulo-mod-resumen">4. Viabilidad, advertencias y bitácora</h4>
+                      <div id="modificacion-diagnostico" class="modificacion-diagnostico" aria-live="polite"></div>
+                      <div id="modificacion-cambios" class="modificacion-cambios" aria-live="polite"></div>
+                      <p class="ayuda">
+                        Las advertencias se conservan entre sesiones. Márcalas como atendidas
+                        cuando corrijas el dato, o acéptalas con una constancia motivada: las
+                        vigentes de severidad alta y media y las aceptadas con nota se escriben
+                        en la Sección 7 del informe.
+                      </p>
+                      <div id="modificacion-advertencias" class="modificacion-advertencias"
+                           aria-live="polite"></div>
+                      <p class="aviso" id="aviso-mod-advertencias" role="status" aria-live="polite"></p>
+                    </section>
+
+                    <details class="bloque-colapsable bloque-colapsable--suave" id="bloque-mod-bitacora">
+                      <summary class="bloque-colapsable__resumen">
+                        <span>Bitácora y verificación de la modificación</span>
+                        <span class="bloque-colapsable__meta" id="meta-mod-bitacora">Sin asientos</span>
+                      </summary>
+                      <div class="bloque-colapsable__contenido">
+                        <p class="ayuda">
+                          Cada movimiento queda con la huella SHA-256 de su contenido y la del
+                          movimiento anterior. Al comprobar la cadena se recalculan todas: si un
+                          dato cambió después de registrarse, la comprobación lo dice.
+                        </p>
+                        <div class="acciones">
+                          <button type="button" class="boton" id="boton-mod-verificar">
+                            Comprobar integridad
+                          </button>
+                          <p class="aviso" id="aviso-mod-bitacora" role="status" aria-live="polite"></p>
+                        </div>
+                        <div class="tabla-contenedor">
+                          <table class="tabla">
+                            <caption>Movimientos registrados en la Sección 7</caption>
+                            <thead>
+                              <tr>
+                                <th scope="col">Nro.</th>
+                                <th scope="col">Fecha</th>
+                                <th scope="col">Movimiento</th>
+                                <th scope="col">Detalle</th>
+                                <th scope="col">Huella SHA-256</th>
+                              </tr>
+                            </thead>
+                            <tbody id="modificacion-bitacora-cuerpo"></tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </details>
+
+                    <section class="modificacion-items-panel mod-tarjeta" id="modificacion-grupo-tramite"
+                             aria-labelledby="titulo-mod-tramite">
+                      <div class="mod-tarjeta__cabeza">
+                        <div>
+                          <h4 id="titulo-mod-tramite">6. Trámite ante Subdirección</h4>
+                          <p class="ayuda">
+                            Aquí queda el correo con el que solicitas la autorización de la
+                            modificación y la lista de lo que debe hacer cada parte para que el
+                            otrosí quede en firme. El texto se arma con el tipo de modificación,
+                            las cifras del expediente y las normas que lo exigen.
+                          </p>
+                        </div>
+                        <span class="tarjeta__insignia" id="insignia-mod-tramite">Sin modificación activa</span>
+                      </div>
+                      <p class="aviso" id="aviso-mod-tramite-bloqueo" role="status" aria-live="polite"></p>
+                      <div id="modificacion-tramite-correo" class="mod-correo"></div>
+                      <div class="acciones">
+                        <button type="button" class="boton" id="boton-mod-copiar-correo">
+                          Copiar el correo
+                        </button>
+                        <button type="button" class="boton" id="boton-mod-actualizar-tramite">
+                          Actualizar el borrador
+                        </button>
+                        <p class="aviso" id="aviso-mod-tramite" role="status" aria-live="polite"></p>
+                      </div>
+                      <div id="modificacion-tramite-pasos" class="mod-pasos" aria-live="polite"></div>
+                    </section>
+
+                    <div class="acciones">
+                      <button type="button" class="boton boton--principal" id="boton-mod-generar">
+                        Aplicar y descargar informe en Word
+                      </button>
+                      <button type="button" class="boton" id="boton-mod-aplicar">
+                        Aplicar al informe
+                      </button>
+                      <p class="aviso" id="aviso-modificacion" role="status" aria-live="polite"></p>
+                    </div>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+
+            <details class="bloque-colapsable" id="bloque-cierre">
+              <summary class="bloque-colapsable__resumen">
+                <span>Cierre del informe y firmas</span>
+              </summary>
+              <div class="bloque-colapsable__contenido">
+                <fieldset>
+                  <legend>Cierre del informe</legend>
+                  <div class="campos">
+                    <label class="campo">
+                      <span>Multas y sanciones</span>
+                      <textarea id="multas" rows="3"></textarea>
+                    </label>
+                    <label class="campo">
+                      <span>Certificación de antecedentes del contratista (uno por línea)</span>
+                      <textarea id="antecedentes-verificados" rows="4"></textarea>
+                      <button type="button" class="boton boton--compacto" id="boton-fechar-antecedentes">
+                        Registrar verificación con fecha de hoy (sin novedad)
+                      </button>
+                    </label>
+                    <label class="campo">
+                      <span>Justificación para la modificación</span>
+                      <textarea id="justificacion" rows="2"></textarea>
+                    </label>
+                    <label class="campo">
+                      <span>Certificación</span>
+                      <textarea id="certificacion" rows="4"></textarea>
+                    </label>
+                    <label class="campo">
+                      <span>Observaciones</span>
+                      <textarea id="observaciones" rows="3"></textarea>
+                    </label>
+                    <label class="campo">
+                      <span>Constancia de firma</span>
+                      <input type="text" id="constancia">
+                    </label>
+                    <label class="campo">
+                      <span>Supervisor que firma</span>
+                      <input type="text" id="firma-supervisor">
+                    </label>
+                    <label class="campo">
+                      <span>Apoyo a la supervisión</span>
+                      <input type="text" id="firma-apoyo">
+                    </label>
+                    <label class="campo">
+                      <span>Elaboró</span>
+                      <input type="text" id="elaboro">
+                    </label>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+
+            <div class="acciones">
+              <button type="button" class="boton" id="boton-anexo">
+                Descargar el anexo de análisis
+              </button>
+              <p class="aviso" id="aviso-informe" role="status" aria-live="polite"></p>
+            </div>
+            <ul class="pendientes" id="pendientes" hidden></ul>
+          </form>
+        </div>
+      </div>
+    </section>
+    </section>
+
+    <!-- ==================== VISTA 5: VERIFICACIÓN DE ENTREGA ==================== -->
+    <section class="vista" id="vista-entrega" hidden aria-labelledby="titulo-entrega">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Paso 5 de 5 · Recepción física y evidencias</p>
+          <h1 id="titulo-entrega">Verificación de entrega</h1>
+          <p class="prosa">
+            Marca cada elemento recibido, anota cantidades u observaciones y adjunta fotos o soportes
+            de recepción. También puedes compartir un enlace público para verificar en sitio.
+          </p>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" id="entrega-btn-sincronizar" disabled>
+            Sincronizar del contrato
+          </button>
+          <button type="button" class="boton" id="entrega-btn-reporte" disabled>
+            Imprimir / Ver reporte
+          </button>
+          <button type="button" class="boton" id="entrega-btn-zip" disabled>
+            Descargar evidencias (.zip)
+          </button>
+          <button type="button" class="boton boton--principal" id="entrega-btn-acta" disabled>
+            Descargar acta (.docx)
+          </button>
+        </div>
+      </div>
+
+      <section class="tarjeta tarjeta--vacia" id="entrega-vacio" aria-labelledby="titulo-entrega-vacio" aria-live="polite">
+        <h2 id="titulo-entrega-vacio">Sin contrato activo</h2>
+        <p class="prosa">
+          Abre o carga un contrato para verificar la entrega de los elementos que lo constituyen.
+        </p>
+        <div class="acciones">
+          <a class="boton boton--principal" href="#/dashboard" data-vista-destino="vista-dashboard">
+            Ir a Mis contratos
+          </a>
+        </div>
+      </section>
+
+      <div id="entrega-contenido" hidden>
+        <div class="entrega-resumen-grid">
+          <section class="tarjeta entrega-progreso-tarjeta" aria-labelledby="titulo-entrega-progreso">
+            <div class="tarjeta__cabeza">
+              <div class="tarjeta__titulo-grupo">
+                <h2 id="titulo-entrega-progreso">Avance de recepción</h2>
+                <span class="tarjeta__insignia" id="entrega-insignia-estado">Abierta</span>
+              </div>
+              <strong id="entrega-porcentaje">0 %</strong>
+            </div>
+            <div class="dashboard-progreso__barra" aria-hidden="true">
+              <div class="dashboard-progreso__relleno" id="entrega-barra" style="width: 0%"></div>
+            </div>
+            <p class="prosa" id="entrega-resumen-texto">0 de 0 elementos recibidos · 0 evidencias.</p>
+            <div class="entrega-filtros" role="group" aria-label="Filtrar elementos de entrega">
+              <button type="button" class="boton boton--compacto boton--principal" data-entrega-filtro="todos">Todos</button>
+              <button type="button" class="boton boton--compacto" data-entrega-filtro="pendientes">Por recibir</button>
+              <button type="button" class="boton boton--compacto" data-entrega-filtro="en_curso">En esta recibida</button>
+              <button type="button" class="boton boton--compacto" data-entrega-filtro="recibidos">Recibidos</button>
+            </div>
+            <div class="entrega-recibida-actual-barra" id="entrega-recibida-barra" hidden>
+              <span id="entrega-recibida-barra-texto">Sin recibida en curso</span>
+              <button type="button" class="boton boton--compacto boton--principal" id="entrega-btn-finalizar-recibida" disabled>
+                Finalizar recibida
+              </button>
+            </div>
+          </section>
+
+          <section class="tarjeta entrega-enlace-tarjeta" aria-labelledby="titulo-entrega-enlace">
+            <div class="tarjeta__cabeza">
+              <div class="tarjeta__titulo-grupo">
+                <h2 id="titulo-entrega-enlace">Enlace público y QR</h2>
+                <span class="tarjeta__insignia" id="entrega-enlace-insignia">Desactivado</span>
+              </div>
+            </div>
+            <p class="prosa">
+              Comparte este enlace o escanea el código QR con el celular para marcar entregas parciales y tomar fotos en sitio sin iniciar sesión.
+            </p>
+            <div class="entrega-enlace-fila" id="entrega-enlace-caja" hidden>
+              <input type="text" id="entrega-enlace-url" readonly aria-label="Enlace público de verificación">
+              <button type="button" class="boton boton--compacto boton--principal" id="entrega-btn-copiar-enlace">
+                Copiar
+              </button>
+              <a class="boton boton--compacto" id="entrega-enlace-abrir" target="_blank" rel="noopener">
+                Abrir
+              </a>
+            </div>
+            <div class="entrega-qr-caja" id="entrega-qr-caja" hidden>
+              <img id="entrega-qr-img" alt="Código QR del enlace público de verificación" width="144" height="144">
+              <div class="entrega-qr-caja__texto">
+                <strong>Escanea desde el celular</strong>
+                <p class="prosa">Abre el formulario móvil directamente en la cámara del teléfono.</p>
+              </div>
+            </div>
+            <p class="aviso" id="entrega-aviso-local" hidden></p>
+            <div class="acciones">
+              <button type="button" class="boton boton--principal" id="entrega-btn-toggle-enlace">
+                Activar enlace público
+              </button>
+              <button type="button" class="boton" id="entrega-btn-regenerar-enlace" hidden>
+                Regenerar enlace
+              </button>
+              <button type="button" class="boton" id="entrega-btn-cerrar-recepcion">
+                Cerrar recepción
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <section class="tarjeta" id="entrega-historial-tarjeta" aria-labelledby="titulo-entrega-historial">
+          <div class="tarjeta__cabeza">
+            <div class="tarjeta__titulo-grupo">
+              <h2 id="titulo-entrega-historial">Historial de recibidas</h2>
+              <span class="tarjeta__insignia" id="entrega-conteo-recibidas">0</span>
+            </div>
+          </div>
+          <div id="entrega-historial-recibidas" class="entrega-recibidas-lista"></div>
+        </section>
+
+        <section class="tarjeta" aria-labelledby="titulo-entrega-lista">
+          <div class="tarjeta__cabeza">
+            <div class="tarjeta__titulo-grupo">
+              <h2 id="titulo-entrega-lista">Elementos del contrato</h2>
+              <span class="tarjeta__insignia" id="entrega-conteo-lista">0</span>
+            </div>
+            <button type="button" class="boton boton--compacto boton--principal" id="entrega-btn-mostrar-nuevo">
+              + Agregar elemento
+            </button>
+          </div>
+
+          <label class="campo entrega-buscador" for="entrega-buscar">
+            <span class="solo-lector">Buscar elemento del contrato</span>
+            <input type="search" id="entrega-buscar" placeholder="Buscar elemento por descripción o número…">
+          </label>
+
+          <form class="entrega-form-nuevo" id="entrega-form-nuevo" hidden>
+            <div class="entrega-form-nuevo__campos">
+              <label class="campo">
+                <span>Descripción del elemento</span>
+                <input type="text" id="entrega-nuevo-descripcion" required
+                       placeholder="Ej. Computador portátil de 14 pulgadas">
+              </label>
+              <label class="campo">
+                <span>Unidad</span>
+                <input type="text" id="entrega-nuevo-unidad" placeholder="UND" value="UND">
+              </label>
+              <label class="campo">
+                <span>Cantidad</span>
+                <input type="number" id="entrega-nuevo-cantidad" min="0.01" step="any" value="1" required>
+              </label>
+            </div>
+            <div class="acciones">
+              <button type="submit" class="boton boton--principal boton--compacto" id="entrega-btn-guardar-nuevo">
+                Guardar elemento
+              </button>
+              <button type="button" class="boton boton--compacto" id="entrega-btn-cancelar-nuevo">
+                Cancelar
+              </button>
+            </div>
+          </form>
+
+          <p class="aviso" id="aviso-entrega" role="status" aria-live="polite"></p>
+          <div id="entrega-lista" class="entrega-lista"></div>
+        </section>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+    <footer class="pie">
+      <p class="prosa">
+        Las reglas de este análisis citan la norma colombiana aplicable. El resultado apoya la
+        decisión del supervisor; no la reemplaza ni certifica por él.
+      </p>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== MODALES GLOBALES ==================== -->
+
+<dialog class="modal-app" id="modal-nuevo-contrato" hidden aria-labelledby="titulo-modal-nuevo" aria-modal="true">
+  <div class="modal-app__superficie">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Nuevo expediente</p>
+        <h2 id="titulo-modal-nuevo">Agregar nuevo contrato</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-nuevo" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__cuerpo">
+      <p class="prosa">
+        Carga los documentos del proceso o del contrato (PDF, Word, Excel, XML DIAN, imágenes o ZIP del SECOP II).
+        El sistema creará el nuevo expediente automáticamente y lo abrirá en el flujo de trabajo.
+      </p>
+      <form id="formulario-carga-modal" class="zona-carga zona-carga--modal">
+        <label class="zona-carga__etiqueta" for="archivos-modal">
+          <strong>Arrastra los archivos aquí</strong>
+          <span>o selecciónalos desde tu equipo</span>
+          <input type="file" id="archivos-modal" name="archivos" multiple
+                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg">
+        </label>
+        <p class="aviso" id="aviso-modal-nuevo" role="status" aria-live="polite"></p>
+        <div class="acciones">
+          <button type="submit" class="boton boton--principal" id="boton-cargar-modal">
+            Crear y cargar documentos
+          </button>
+          <button type="button" class="boton" id="boton-ir-cargar-vacio">
+            Ir al Paso 1 (Cargar) en blanco
+          </button>
+          <button type="button" class="boton" id="boton-modal-ejemplo">
+            Practicar con ejemplo
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-sistema" hidden aria-labelledby="titulo-modal-sistema" aria-modal="true">
+  <div class="modal-app__superficie modal-app__superficie--ancha">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Diagnóstico y conectividad</p>
+        <h2 id="titulo-modal-sistema">Estado del sistema y fuentes públicas SECOP II</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-sistema" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__cuerpo">
+      <dl class="estado" id="estado" aria-live="polite" aria-label="Estado del sistema">
+        <div class="estado__dato"><dt>Reglas</dt><dd id="estado-reglas">—</dd></div>
+        <div class="estado__dato"><dt>Histórico</dt><dd id="estado-persistencia">—</dd></div>
+        <div class="estado__dato"><dt>Asistente</dt><dd id="estado-asistente">—</dd></div>
+        <div class="estado__dato"><dt>Lector de pólizas</dt><dd id="estado-lector-polizas">—</dd></div>
+        <div class="estado__dato"><dt>Plantilla</dt><dd id="estado-plantilla">—</dd></div>
+        <div class="estado__dato"><dt>Fuentes públicas</dt><dd id="estado-fuentes">—</dd></div>
+      </dl>
+
+      <div class="bloque-sistema-fuentes" id="detalle-fuentes">
+        <h3>Conjuntos de datos abiertos del SECOP II</h3>
+        <p class="prosa" id="fuentes-explicacion">
+          Este estado informa lo último que se observó en esta sesión; no consulta el portal al
+          abrir la página. Para sondear los conjuntos ahora, use el botón.
+        </p>
+        <div class="acciones">
+          <button type="button" class="boton boton--compacto" id="boton-comprobar-fuentes">
+            Comprobar los conjuntos ahora
+          </button>
+          <p class="aviso" id="aviso-comprobar-fuentes" role="status" aria-live="polite"></p>
+        </div>
+        <div class="tabla-contenedor">
+          <table class="tabla" id="tabla-fuentes">
+            <caption>Conjuntos de datos abiertos del SECOP II</caption>
+            <thead>
+              <tr>
+                <th scope="col">Conjunto</th>
+                <th scope="col">Identificador</th>
+                <th scope="col">Último resultado</th>
+                <th scope="col">Frescura</th>
+              </tr>
+            </thead>
+            <tbody id="cuerpo-tabla-fuentes"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-respaldos" hidden aria-labelledby="titulo-modal-respaldos" aria-modal="true">
+  <div class="modal-app__superficie">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Mantenimiento del repositorio local</p>
+        <h2 id="titulo-modal-respaldos">Copias de seguridad y limpieza</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-respaldos" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__cuerpo">
+      <div class="barra-respaldos" aria-label="Copia de seguridad del proyecto">
+        <div class="barra-respaldos__texto">
+          <strong>Copia de seguridad</strong>
+          <p class="prosa" id="resumen-respaldo">
+            Cada carga y análisis se respalda automáticamente con verificación SHA-256.
+          </p>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton boton--compacto" id="boton-crear-respaldo">
+            Crear instantánea
+          </button>
+          <button type="button" class="boton boton--compacto" id="boton-descargar-respaldo">
+            Descargar respaldo (.zip)
+          </button>
+          <input type="file" id="archivo-restaurar-respaldo" accept=".zip" hidden
+                 aria-label="Seleccionar archivo ZIP de copia de seguridad para restaurar">
+          <button type="button" class="boton boton--compacto" id="boton-restaurar-respaldo">
+            Restaurar copia (.zip)
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-limpieza">
+        <h3>Limpieza de registros</h3>
+        <p class="prosa">
+          Elimina borradores antiguos o registros cuya carpeta ya no existe en disco.
+        </p>
+        <div class="acciones">
+          <button type="button" class="boton boton--compacto" id="boton-limpiar-sin-carpeta" hidden>
+            Limpiar sin carpeta
+          </button>
+          <button type="button" class="boton boton--compacto" id="boton-limpiar-borradores" hidden>
+            Limpiar borradores
+          </button>
+          <button type="button" class="boton boton--compacto" id="boton-limpiar-huerfanas" hidden>
+            Limpiar carpetas huérfanas
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-guia" hidden aria-labelledby="titulo-modal-guia" aria-modal="true">
+  <div class="modal-app__superficie modal-app__superficie--ancha">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Ayuda y práctica</p>
+        <h2 id="titulo-modal-guia">Guía de documentos SECOP II y ejemplos</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-guia" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__tabs" role="tablist" aria-label="Contenido de ayuda">
+      <button type="button" class="modal-app__tab modal-app__tab--activa" role="tab" aria-selected="true" id="tab-guia-btn" data-guia-tab="panel-guia-fuentes">
+        Guía SECOP II
+      </button>
+      <button type="button" class="modal-app__tab" role="tab" aria-selected="false" id="tab-ejemplos-btn" data-guia-tab="panel-guia-ejemplos">
+        Ejemplos para empezar
+      </button>
+    </div>
+    <div class="modal-app__cuerpo">
+      <div id="panel-guia-fuentes" role="tabpanel" aria-labelledby="tab-guia-btn">
+    <section class="tarjeta tarjeta--en-modal" aria-labelledby="titulo-fuentes" id="seccion-fuentes">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-fuentes">¿Qué documentos necesito y dónde los consigo?</h2>
+          <span class="tarjeta__insignia" id="insignia-fuentes">Guía SECOP II</span>
+        </div>
+        <button type="button" class="tarjeta__alternar" aria-expanded="false"
+                aria-controls="cuerpo-fuentes" data-alternar="seccion-fuentes">
+          <span class="tarjeta__alternar-texto">Expandir</span>
+          <svg class="tarjeta__chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="prosa">
+        El informe de supervisión reúne datos de documentos que se producen en tres momentos:
+        la etapa precontractual, la firma del contrato y su ejecución. Expande esta guía para ver
+        quién expide cada soporte, cómo descargarlo en el SECOP II y qué partes del informe completa.
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-fuentes">
+        <div class="tabla-contenedor">
+          <table class="tabla">
+            <caption>Documentos que alimentan el informe GCCON-F-031</caption>
+            <thead>
+              <tr>
+                <th scope="col">Documento</th>
+                <th scope="col">Quién lo expide</th>
+                <th scope="col">Dónde conseguirlo</th>
+                <th scope="col">Qué completa del informe</th>
+                <th scope="col">En el expediente</th>
+              </tr>
+            </thead>
+            <tbody id="fuentes-cuerpo"></tbody>
+          </table>
+        </div>
+
+        <details class="bloque-colapsable">
+          <summary class="bloque-colapsable__resumen">
+            <span>Manual paso a paso: cómo descargar la documentación en el SECOP II</span>
+          </summary>
+          <div class="bloque-colapsable__contenido">
+            <p class="prosa">
+              Para que el informe «GCCON-F-031» salga completo y sin marcas de «POR DILIGENCIAR»,
+              reúne los documentos según la etapa del contrato. Puedes subir archivos PDF, Word, Excel,
+              facturas electrónicas XML de la DIAN o el paquete ZIP completo que descarga la plataforma.
+            </p>
+            <div class="manual-pasos">
+              <article class="manual-paso">
+                <h3>1. Etapa precontractual (proceso de selección)</h3>
+                <ul>
+                  <li><strong>Desde «Procesos» › búsqueda pública o «Imprimir»:</strong> ficha del proceso en PDF (objeto, presupuesto, cronograma y ofertas recibidas).</li>
+                  <li><strong>Desde el ítem 5 «Contract Document» del contrato:</strong> descarga el paquete «CO1_REQ_…zip» (trae estudios previos «GCCON-F-046», estudio de mercado, cotizaciones, análisis del sector, matriz de riesgos, invitación «GCCON-F-023», CDP, comité evaluador e informe de evaluación). Puedes cargar ese archivo ZIP directamente sin descomprimirlo.</li>
+                </ul>
+              </article>
+              <article class="manual-paso">
+                <h3>2. Etapa contractual (contrato firmado, RP y pólizas)</h3>
+                <ul>
+                  <li><strong>Ítem 1 «General Information» o botón «Print»:</strong> contrato electrónico en PDF («CO1_PCCNTR_…pdf»). Trae número de contrato, fechas, valor, contratista y supervisor.</li>
+                  <li><strong>Ítem 2 «Conditions» › «Garantías del proveedor» › enlace «Detalle» (muy importante):</strong> el botón «Print» de arriba no incluye los adjuntos. Baja hasta la tabla de garantías del proveedor y haz clic en «Detalle» de la fila de la póliza: allí descargas el PDF oficial de la aseguradora (número de póliza, certificado y valor de cada amparo) y ves la fecha de aprobación. Imprime también esa ventana «Detalle» a PDF si la aprobación solo aparece en pantalla.</li>
+                  <li><strong>Ítem 4 «Attestation Documents» › «Documentos del contrato»:</strong> descarga haciendo clic en el nombre azul o en «(detail)» los soportes que respaldan obligaciones específicas: certificación bancaria, oferta técnico-económica, soportes de seguridad y salud en el trabajo (SG-SST), certificación ambiental, plan estratégico de seguridad vial (PESV), antecedentes y certificación de aportes.</li>
+                  <li><strong>Ítem 5 «Contract Document» e ítem 6 «Budget Information»:</strong> carta de aceptación («GCCON-F-083»), clausulado anexo («GCCON-F-021»), certificado del repositorio y registro presupuestal del compromiso (RP del SIIF Nación, «COMPROMISO_….pdf»).</li>
+                </ul>
+              </article>
+              <article class="manual-paso">
+                <h3>3. Etapa de ejecución (soportes para autorizar cada pago)</h3>
+                <ul>
+                  <li><strong>Ítem 7 «Contract Execution»:</strong> cuando el contratista entregue los bienes o servicios y radique su cuenta de cobro, descarga de aquí: (a) la <strong>factura electrónica</strong> en PDF o XML de la DIAN; (b) la <strong>planilla PILA</strong> pagada del periodo o certificación de seguridad social y parafiscales; (c) el <strong>acta de recibo a satisfacción</strong>; (d) el <strong>informe de actividades y SIGA</strong> del contratista; y (e) los <strong>cuatro certificados de antecedentes vigentes</strong> a la fecha del informe (Contraloría, Procuraduría, Policía Judicial y Registro Nacional de Medidas Correctivas).</li>
+                  <li><strong>Ítem 8 «Contract Versions» e ítem 9 «Non-Compliances»:</strong> solo si existieron prórrogas, adiciones, otrosíes o sanciones, descarga el soporte correspondiente; de lo contrario, el informe conserva «N/A» y la certificación sin multas.</li>
+                </ul>
+              </article>
+            </div>
+            <p class="prosa">
+              <strong>¿El contrato todavía no tiene entregas ni facturas?</strong> Si el balance del ítem 7
+              aparece en cero, carga por ahora los documentos de las etapas 1 y 2. El sistema dejará
+              marcadas como «POR DILIGENCIAR» únicamente las secciones de ejecución y podrás sumar la
+              factura, la planilla y las actas más adelante desde «Mis contratos» o con el botón
+              <strong>«Agregar más documentos»</strong>.
+            </p>
+          </div>
+        </details>
+
+        <details class="bloque-colapsable">
+          <summary class="bloque-colapsable__resumen">
+            <span>Ítems 1 a 9 del contrato en el SECOP II</span>
+          </summary>
+          <div class="bloque-colapsable__contenido">
+            <p class="prosa">
+              Cuando el contrato ya existe en la plataforma, cada bloque numerado del expediente en el
+              SECOP II entrega un soporte concreto para diligenciar el informe sin vacíos.
+            </p>
+            <div class="tabla-contenedor">
+              <table class="tabla" id="tabla-items-secop">
+                <caption>Correspondencia entre los ítems 1 a 9 del SECOP II y los documentos del informe</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Ítem SECOP II</th>
+                    <th scope="col">Nombre en plataforma</th>
+                    <th scope="col">Qué contiene y qué soporta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>1</td>
+                    <td>«General Information»</td>
+                    <td>Identificador del contrato, objeto, fechas de suscripción, inicio y terminación, valor, contratista y asignaciones.</td>
+                  </tr>
+                  <tr>
+                    <td>2</td>
+                    <td>«Conditions» › «Garantías del proveedor» › «Detalle»</td>
+                    <td>Garantías exigidas, número de póliza, certificado, aseguradora, fecha de expedición, aprobación y valor de cada amparo.</td>
+                  </tr>
+                  <tr>
+                    <td>3</td>
+                    <td>«Goods / Services»</td>
+                    <td>Bienes o servicios adjudicados, cantidades, códigos UNSPSC y valores unitarios del contrato.</td>
+                  </tr>
+                  <tr>
+                    <td>4</td>
+                    <td>«Attestation Documents»</td>
+                    <td>Certificación bancaria, planillas de seguridad social (PILA), soportes de seguridad y salud o ambientales y antecedentes.</td>
+                  </tr>
+                  <tr>
+                    <td>5</td>
+                    <td>«Contract Document»</td>
+                    <td>Minuta o carta de aceptación, clausulado anexo, estudios previos y acta de inicio del contrato.</td>
+                  </tr>
+                  <tr>
+                    <td>6</td>
+                    <td>«Budget Information»</td>
+                    <td>Certificado de disponibilidad presupuestal (CDP) y registro presupuestal del compromiso (RP del SIIF Nación).</td>
+                  </tr>
+                  <tr>
+                    <td>7</td>
+                    <td>«Contract Execution»</td>
+                    <td>Facturas electrónicas (PDF y XML DIAN), informes de actividades del contratista y actas de recibo a satisfacción.</td>
+                  </tr>
+                  <tr>
+                    <td>8</td>
+                    <td>«Contract Versions»</td>
+                    <td>Modificaciones contractuales: prórrogas, adiciones, suspensiones, reinicios y otrosíes aprobados.</td>
+                  </tr>
+                  <tr>
+                    <td>9</td>
+                    <td>«Non-Compliances»</td>
+                    <td>Registro de incumplimientos, multas o sanciones, o constancia de que no existen novedades.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+      </div>
+
+      <div id="panel-guia-ejemplos" role="tabpanel" aria-labelledby="tab-ejemplos-btn" hidden>
+    <section class="tarjeta tarjeta--en-modal" aria-labelledby="titulo-ejemplos" id="seccion-ejemplos">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-ejemplos">Ejemplos para empezar</h2>
+          <span class="tarjeta__insignia">Práctica guiada</span>
+        </div>
+      </div>
+      <p class="prosa">
+        Los dos ejemplos usan documentos reales del Centro y sirven para practicar antes de
+        cargar un expediente propio. No se inventó ningún dato: lo que el expediente no trae
+        queda marcado en el informe como «POR DILIGENCIAR».
+      </p>
+      <div class="tarjeta__cuerpo" id="cuerpo-ejemplos">
+        <div class="ejemplos">
+          <article class="ejemplo" aria-labelledby="titulo-ejemplo-precontractual">
+            <h3 id="titulo-ejemplo-precontractual">Expediente en ejecución MC-RS-CGAO-032-2026</h3>
+            <p class="prosa">
+              Compra de materiales de formación del área de deportes. Reúne los 21 documentos
+              vigentes del proceso en el SECOP II, desde los estudios previos y la carta de
+              aceptación hasta el contrato celebrado, con sus fechas, el supervisor designado y la
+              garantía registrada. Todavía no trae la póliza de la aseguradora, las facturas ni las
+              planillas de seguridad social. Muestra el análisis, la consulta pública del SECOP II y
+              qué falta para completar el informe.
+            </p>
+            <div class="acciones">
+              <button type="button" class="boton boton--principal" id="boton-ejemplo-precontractual">
+                Analizar este ejemplo
+              </button>
+              <button type="button" class="boton" id="boton-ejemplo-precontractual-word" disabled>
+                Descargar su informe en Word
+              </button>
+            </div>
+            <p class="aviso" id="aviso-ejemplo-precontractual" role="status" aria-live="polite"></p>
+            <div id="faltantes-ejemplo" class="faltantes" hidden></div>
+          </article>
+          <article class="ejemplo" aria-labelledby="titulo-ejemplo-completo">
+            <h3 id="titulo-ejemplo-completo">Informe completo del contrato CO1.PCCNTR.7891056</h3>
+            <p class="prosa" id="resumen-ejemplo-completo">
+              Mantenimiento del parque automotor del Centro. Es el informe de supervisión real que
+              sirvió de modelo para el formato: tiene pólizas, obligaciones con su evidencia,
+              avance financiero y seguridad social. Así queda un informe con toda la información.
+            </p>
+            <div class="acciones">
+              <button type="button" class="boton boton--principal" id="boton-ejemplo-completo">
+                Descargar el informe completo
+              </button>
+            </div>
+            <p class="aviso" id="aviso-ejemplo-completo" role="status" aria-live="polite"></p>
+          </article>
+        </div>
+      </div>
+    </section>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="visor-modal" id="visor-documentos" hidden aria-labelledby="visor-titulo" aria-modal="true">
+  <div class="visor-modal__superficie">
+    <header class="visor-modal__cabeza">
+      <div class="visor-modal__titulo-grupo">
+        <p class="visor-modal__ceja">Centro documental del expediente</p>
+        <h2 id="visor-titulo">Vista previa y verificación documental</h2>
+      </div>
+      <div class="visor-modal__controles-cabeza">
+        <label class="campo visor-modal__selector" for="visor-documento">
+          <span>Documento activo</span>
+          <select id="visor-documento"></select>
+        </label>
+        <a id="visor-original" class="boton boton--compacto" target="_blank" rel="noopener">Abrir archivo</a>
+        <a id="visor-descargar" class="boton boton--compacto" download>Descargar</a>
+        <button type="button" class="boton boton--compacto" id="visor-cerrar">Cerrar</button>
+      </div>
+    </header>
+
+    <div class="visor-modal__pestanas" role="tablist" aria-label="Funciones del centro documental">
+      <button type="button" class="visor-tab visor-tab--activa" role="tab" id="visor-tab-vista"
+              data-visor-tab="vista" aria-selected="true" aria-controls="visor-panel-vista">
+        Vista previa y copia
+      </button>
+      <button type="button" class="visor-tab" role="tab" id="visor-tab-verificar"
+              data-visor-tab="verificar" aria-selected="false" aria-controls="visor-panel-verificar">
+        Verificar información
+      </button>
+      <button type="button" class="visor-tab" role="tab" id="visor-tab-origen"
+              data-visor-tab="origen" aria-selected="false" aria-controls="visor-panel-origen">
+        De dónde sale
+      </button>
+      <button type="button" class="visor-tab" role="tab" id="visor-tab-faltantes"
+              data-visor-tab="faltantes" aria-selected="false" aria-controls="visor-panel-faltantes">
+        Qué hace falta
+      </button>
+      <button type="button" class="visor-tab" role="tab" id="visor-tab-sanciones"
+              data-visor-tab="sanciones" aria-selected="false" aria-controls="visor-panel-sanciones">
+        Evitar sanciones
+      </button>
+    </div>
+
+    <div class="visor-modal__cuerpo">
+      <section class="visor-panel" id="visor-panel-vista" role="tabpanel" aria-labelledby="visor-tab-vista">
+        <div class="visor-documentos__barra">
+          <div class="visor-paginacion">
+            <button type="button" class="boton boton--compacto" id="visor-anterior">Anterior</button>
+            <span id="visor-indicador" class="visor-documentos__indicador">Página 1 de 1</span>
+            <button type="button" class="boton boton--compacto" id="visor-siguiente">Siguiente</button>
+          </div>
+          <div class="visor-zoom" id="visor-zoom-controles" role="group" aria-label="Ampliar o reducir imagen">
+            <button type="button" class="boton boton--compacto" id="visor-zoom-menos" aria-label="Reducir imagen">−</button>
+            <span id="visor-zoom-valor" class="visor-zoom__valor">100 %</span>
+            <button type="button" class="boton boton--compacto" id="visor-zoom-mas" aria-label="Ampliar imagen">+</button>
+            <button type="button" class="boton boton--compacto" id="visor-zoom-restablecer">Ajustar</button>
+          </div>
+          <div class="visor-copia">
+            <button type="button" class="boton boton--compacto boton--principal" id="visor-copiar-pagina">
+              Copiar página actual
+            </button>
+            <button type="button" class="boton boton--compacto" id="visor-copiar-todo">
+              Copiar todo el documento
+            </button>
+          </div>
+        </div>
+
+        <form class="visor-busqueda" id="visor-busqueda-form" role="search" aria-label="Buscar dentro del documento">
+          <label class="campo visor-busqueda__campo" for="visor-buscar-texto">
+            <span>Buscar dentro del documento</span>
+            <input type="search" id="visor-buscar-texto"
+                   placeholder="Escribe una palabra, fecha, valor o número de contrato">
+          </label>
+          <div class="acciones">
+            <button type="submit" class="boton boton--compacto" id="visor-buscar-btn">Buscar</button>
+            <button type="button" class="boton boton--compacto" id="visor-buscar-limpiar">Limpiar</button>
+            <button type="button" class="boton boton--compacto" id="visor-coincidencia-anterior" hidden>
+              Coincidencia anterior
+            </button>
+            <button type="button" class="boton boton--compacto" id="visor-coincidencia-siguiente" hidden>
+              Siguiente coincidencia
+            </button>
+            <span id="visor-buscar-estado" class="nota-fuente" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+
+        <div id="visor-chips" class="visor-documentos__chips" hidden></div>
+        <div class="visor-avisos">
+          <p class="aviso" id="visor-estado" role="status" aria-live="polite"></p>
+          <p class="aviso" id="visor-estado-copia" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="visor-contenido-vista" id="visor-contenido-vista">
+          <div class="visor-columna-imagen" id="visor-columna-imagen">
+            <div class="visor-documentos__marco" id="visor-marco-imagen">
+              <img id="visor-imagen" alt="Página del documento seleccionado">
+            </div>
+          </div>
+          <div class="visor-columna-texto" id="visor-columna-texto">
+            <div id="visor-ficha-metadatos" class="visor-ficha-metadatos" hidden></div>
+            <div class="visor-texto-bloque" id="visor-texto-bloque">
+              <div class="visor-texto-bloque__cabeza">
+                <h3 id="visor-texto-titulo">Texto extraído</h3>
+                <span class="nota-fuente" id="visor-texto-meta"></span>
+              </div>
+              <div id="visor-texto-pagina" class="visor-texto-pagina" tabindex="0"></div>
+            </div>
+            <div id="visor-tablas-pagina" class="visor-tablas-pagina" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="visor-panel" id="visor-panel-verificar" role="tabpanel" aria-labelledby="visor-tab-verificar" hidden>
+        <div id="visor-verificar-contenido" class="visor-panel__flujo"></div>
+      </section>
+
+      <section class="visor-panel" id="visor-panel-origen" role="tabpanel" aria-labelledby="visor-tab-origen" hidden>
+        <div id="visor-origen-contenido" class="visor-panel__flujo"></div>
+      </section>
+
+      <section class="visor-panel" id="visor-panel-faltantes" role="tabpanel" aria-labelledby="visor-tab-faltantes" hidden>
+        <div id="visor-faltantes-contenido" class="visor-panel__flujo"></div>
+      </section>
+
+      <section class="visor-panel" id="visor-panel-sanciones" role="tabpanel" aria-labelledby="visor-tab-sanciones" hidden>
+        <div id="visor-sanciones-contenido" class="visor-panel__flujo"></div>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-confirmacion" id="dialogo-confirmacion" hidden
+        aria-labelledby="confirmacion-titulo" aria-describedby="confirmacion-mensaje" aria-modal="true">
+  <div class="modal-confirmacion__superficie">
+    <h2 class="modal-confirmacion__titulo" id="confirmacion-titulo">Confirmar eliminación</h2>
+    <p class="prosa" id="confirmacion-mensaje"></p>
+    <ul class="modal-confirmacion__detalles" id="confirmacion-detalles" hidden></ul>
+    <div class="modal-confirmacion__acciones">
+      <button type="button" class="boton" id="confirmacion-cancelar">Cancelar</button>
+      <button type="button" class="boton boton--peligro" id="confirmacion-aceptar">
+        Eliminar definitivamente
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-foto-entrega" hidden aria-labelledby="modal-foto-titulo" aria-modal="true">
+  <div class="modal-app__superficie">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Evidencia de entrega</p>
+        <h2 id="modal-foto-titulo">Vista de evidencia</h2>
+      </div>
+      <div class="acciones">
+        <a id="modal-foto-descargar" class="boton boton--compacto" download>Descargar</a>
+        <button type="button" class="boton boton--compacto" id="cerrar-modal-foto">Cerrar</button>
+      </div>
+    </header>
+    <div class="modal-app__cuerpo entrega-modal-foto__cuerpo">
+      <img id="modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
+      <p class="prosa" id="modal-foto-meta"></p>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-acceso" hidden aria-labelledby="modal-acceso-titulo" aria-modal="true">
+  <div class="modal-app__superficie modal-acceso__superficie">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Seguridad y protección de datos</p>
+        <h2 id="modal-acceso-titulo">Acceso de supervisores</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-acceso" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__tabs" role="tablist" aria-label="Modo de acceso">
+      <button type="button" class="modal-app__tab modal-app__tab--activa" id="tab-acceso-ingresar"
+              role="tab" aria-selected="true" aria-controls="panel-acceso-ingresar">Iniciar sesión</button>
+      <button type="button" class="modal-app__tab" id="tab-acceso-registro"
+              role="tab" aria-selected="false" aria-controls="panel-acceso-registro">Crear cuenta</button>
+    </div>
+    <div class="modal-app__cuerpo">
+      <p class="prosa modal-acceso__intro" id="modal-acceso-intro">
+        Inicia sesión o crea tu usuario para aislar tus expedientes contractuales y dejar trazabilidad de control interno.
+      </p>
+
+      <div id="panel-acceso-ingresar" role="tabpanel" aria-labelledby="tab-acceso-ingresar">
+        <form id="formulario-ingreso" class="formulario-auth" novalidate>
+          <div class="campo-grupo">
+            <label for="ingreso-correo">Correo electrónico</label>
+            <input type="email" id="ingreso-correo" autocomplete="email" required placeholder="supervisor@sena.edu.co">
+          </div>
+          <div class="campo-grupo">
+            <label for="ingreso-clave">Contraseña</label>
+            <input type="password" id="ingreso-clave" autocomplete="current-password" required placeholder="Tu contraseña">
+          </div>
+          <p class="aviso" id="aviso-ingreso" role="status" aria-live="polite" hidden></p>
+          <div class="acciones">
+            <button type="submit" class="boton boton--principal" id="boton-enviar-ingreso">Iniciar sesión</button>
+            <a href="/api/auth/google/iniciar" class="boton" id="boton-google-ingresar" hidden>
+              Continuar con Google
+            </a>
+          </div>
+        </form>
+      </div>
+
+      <div id="panel-acceso-registro" role="tabpanel" aria-labelledby="tab-acceso-registro" hidden>
+        <form id="formulario-registro" class="formulario-auth" novalidate>
+          <div class="campo-grupo">
+            <label for="registro-nombre">Nombre completo</label>
+            <input type="text" id="registro-nombre" autocomplete="name" required placeholder="Nombre y apellidos">
+          </div>
+          <div class="campo-grupo">
+            <label for="registro-correo">Correo electrónico</label>
+            <input type="email" id="registro-correo" autocomplete="email" required placeholder="supervisor@sena.edu.co">
+          </div>
+          <div class="campo-grupo">
+            <label for="registro-clave">Contraseña</label>
+            <input type="password" id="registro-clave" autocomplete="new-password" required placeholder="Mínimo 8 caracteres, letras y números">
+          </div>
+          <div class="campo-grupo">
+            <label for="registro-clave-confirmar">Confirmar contraseña</label>
+            <input type="password" id="registro-clave-confirmar" autocomplete="new-password" required placeholder="Repite la contraseña">
+          </div>
+          <div class="politica-datos-caja">
+            <label class="casilla-politica">
+              <input type="checkbox" id="registro-acepta-politica">
+              <span>Acepto el tratamiento de datos personales conforme a la Ley 1581 de 2012 (versión <strong id="registro-version-politica">2026-12</strong>).</span>
+            </label>
+            <details class="politica-datos-detalle">
+              <summary>Ver alcance del tratamiento de datos (Ley 1581 de 2012)</summary>
+              <p class="prosa">
+                Los datos de cuenta y la bitácora de auditoría se usan exclusivamente para autenticar el acceso,
+                aislar los expedientes por supervisor y conservar trazabilidad institucional del CGAO.
+              </p>
+            </details>
+          </div>
+          <p class="aviso" id="aviso-registro" role="status" aria-live="polite" hidden></p>
+          <div class="acciones">
+            <button type="submit" class="boton boton--principal" id="boton-enviar-registro">Crear cuenta</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-politica-datos" hidden aria-labelledby="modal-politica-titulo" aria-modal="true">
+  <div class="modal-app__superficie modal-acceso__superficie">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Ley 1581 de 2012</p>
+        <h2 id="modal-politica-titulo">Autorización de tratamiento de datos</h2>
+      </div>
+    </header>
+    <div class="modal-app__cuerpo">
+      <p class="prosa">
+        Para continuar en la plataforma de supervisión debes autorizar el tratamiento de tus datos de acceso y
+        el registro de trazabilidad institucional (versión <strong id="politica-version-texto">2026-12</strong>).
+      </p>
+      <p class="aviso" id="aviso-politica-datos" role="status" aria-live="polite" hidden></p>
+      <div class="acciones">
+        <button type="button" class="boton boton--principal" id="boton-aceptar-politica">Aceptar y continuar</button>
+        <button type="button" class="boton" id="boton-salir-politica">Cerrar sesión</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app" id="modal-usuarios" hidden aria-labelledby="modal-usuarios-titulo" aria-modal="true">
+  <div class="modal-app__superficie modal-app__superficie--ancha">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Coordinación</p>
+        <h2 id="modal-usuarios-titulo">Gestión de usuarios y auditoría</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-usuarios" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__cuerpo">
+      <form id="formulario-usuario-coord" class="formulario-usuario-coord" novalidate>
+        <h3>Crear nuevo usuario</h3>
+        <div class="rejilla-usuario-coord">
+          <div class="campo-grupo">
+            <label for="coord-usuario-nombre">Nombre completo</label>
+            <input type="text" id="coord-usuario-nombre" required placeholder="Nombre y apellidos">
+          </div>
+          <div class="campo-grupo">
+            <label for="coord-usuario-correo">Correo electrónico</label>
+            <input type="email" id="coord-usuario-correo" required placeholder="correo@sena.edu.co">
+          </div>
+          <div class="campo-grupo">
+            <label for="coord-usuario-clave">Contraseña temporal</label>
+            <input type="password" id="coord-usuario-clave" required placeholder="Mínimo 8 caracteres, letras y números">
+          </div>
+          <div class="campo-grupo">
+            <label for="coord-usuario-rol">Rol</label>
+            <select id="coord-usuario-rol">
+              <option value="supervisor">Supervisor</option>
+              <option value="coordinacion">Coordinación</option>
+            </select>
+          </div>
+        </div>
+        <p class="aviso" id="aviso-usuario-coord" role="status" aria-live="polite" hidden></p>
+        <div class="acciones">
+          <button type="submit" class="boton boton--principal boton--compacto" id="boton-crear-usuario-coord">Crear usuario</button>
+        </div>
+      </form>
+
+      <div class="tabla-envoltorio">
+        <table class="tabla" aria-label="Usuarios registrados">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Correo</th>
+              <th>Origen</th>
+              <th>Rol</th>
+              <th>Ley 1581</th>
+            </tr>
+          </thead>
+          <tbody id="cuerpo-tabla-usuarios">
+            <tr><td colspan="5">Sin usuarios registrados.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<button type="button" class="boton boton--subir" id="boton-subir-inicio" hidden
+        aria-label="Volver al inicio de la página">
+  ↑ Subir al inicio
+</button>
+
+<script type="module" src="/estaticos/js/aplicacion.js"></script>
+</body>
+</html>

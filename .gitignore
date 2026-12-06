@@ -1,0 +1,118 @@
+# Secretos y configuracion local
+.env
+*.env
+!.env.example
+
+# Expedientes cargados por la aplicacion
+almacen/
+!almacen/.gitkeep
+
+# Expedientes reales y documentos de trabajo local (nunca subir a Git)
+doc/
+expedientes/
+uploads/
+storage/
+*.pdf
+*.docx
+*.xlsx
+*.xls
+*.zip
+!plantillas/GCCON-F-031-informe-supervision.docx
+
+# Artefactos de Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+
+# Evidencia visual generada por las pruebas de interfaz
+tests/evidencia/
+
+# Rastro de agentes IA
+AGENTS.md
+.claude/
+
+# Archivos temporales de Word
+~$*
+
+# Cache reconstruible de vistas previas
+datos/cache/
+
+# Serie del IPC descargada por cada equipo y base SQLite local
+datos/ipc_dane.csv
+datos/*.db
+datos/*.db-wal
+datos/*.db-shm
+
+# Copias de seguridad locales
+respaldos/
+
+# Registros del servidor y depuración
+logs/
+debug.log
+
+# --- DevBrain repo hygiene (managed block) ---
+*.pem
+scratch/
+debug_*
+docker-compose.override.yml
+# --- end DevBrain repo hygiene ---
+
+# --- DevBrain: rastros de agentes IA (bloque gestionado) ---
+# Estado local de agentes (lo regenera Sync-DevBrainIdeIntegration)
+.claude/
+.codex/
+.cursor/
+.windsurf/
+.opencode/
+.antigravity/
+.gemini/
+.continue/
+.roo/
+.kilocode/
+.trae/
+.serena/
+.taskmaster/
+.specify/
+.zed/
+.junie/
+.crush/
+.qoder/
+.entire/
+.srclight/
+.devbrain/*
+!.devbrain/invariants.json
+!.devbrain/modularity-baseline.json
+!.devbrain/public-assets.allowlist
+.playwright-mcp/
+.agents/
+
+# Reglas SSoT por IDE
+.cursorrules
+.codexrules
+.windsurfrules
+.opencoderules
+.antigravityrules
+.clinerules
+.roomodes
+.aiderignore
+
+# Briefs y manifiestos de agente
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+QWEN.md
+WARP.md
+PROJECT_GENOME.md
+.github/copilot-instructions.md
+
+# Artefactos de sesion
+.mcp.json
+.aider*
+*.aider.chat.history.md
+conversations/
+memory-bank/
+# --- end DevBrain rastros de agentes IA ---

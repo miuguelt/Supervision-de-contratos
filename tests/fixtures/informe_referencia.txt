@@ -1,0 +1,112 @@
+=== TABLA 1 (6x6) ===
+  | PROCESO
+  | GESTIÓN CONTRACTUAL
+  | NOMBRE DEL FORMATO
+  | INFORME DE SUPERVISIÓN
+  | CLASIFICACIÓN DE LA INFORMACIÓN
+  | Pública |  | Pública Clasificada |  | Pública Reservada | 
+=== TABLA 2 (2x6) ===
+  | CLASIFICACIÓN DE LA INFORMACIÓN
+  | Pública |  | Pública Clasificada |  | Pública Reservada | 
+[P:Normal] INFORME DE SUPERVISIÓN – CONTRATOS DE BIENES Y SERVICIOS
+[P:Normal] CONTRATO NRO. CO1.PCCNTR.0000001 de 2026
+[P:Heading 1] ASPECTOS GENERALES
+=== TABLA 3 (17x2) ===
+  | CONTRATANTE | Centro de Gestión Agroempresarial del Oriente
+  | CONTRATO NRO. | CO1.PCCNTR.0000001 de 2026
+  | FECHA DE SUSCRIPCIÓN | 19/06/2026
+  | OBJETO | Contratar el mantenimiento preventivo y correctivo del parque automotor, maquinaria, equipo y aulas móviles adscritas al Centro de Gestión Agroempresarial de Oriente
+  | CONTRATISTA | CARLOS ANDRES EJEMPLO PRUEBA
+  | CC o NIT | 1000000001
+  | LUGAR DE EJECUCIÓN | Vélez Santander
+  | FECHA DE INICIO | 19 de junio de 2026
+  | PLAZO INICIAL DEL CONTRATO | 180 días
+  | VALOR INICIAL DEL CONTRATO | $112.090.000
+  | PRÓRROGA NRO. | N/A
+  | FECHA DE TERMINACIÓN | 18 de diciembre de 2026
+  | ADICIÓN NRO. | N/A
+  | VALOR ACTUAL DEL CONTRATO | $112.090.000
+  | FORMA DE PAGO | El pago se efectuará dentro de los treinta (30) días hábiles siguientes a la radicación completa de la factura o documento equivalente (y facturación electrónica cuando el contratista esté obligado), junto con: (i) soporte de entrega y recibo a satisfacción por cada entrega, y (ii) acreditación del cumplimiento de aportes al Sistema de Seguridad Social y parafiscales.
+  | INFORME DE SUPERVISIÓN NRO. | 01
+  | PERIODO DEL INFORME | Desde el 19/06/2026 al 29/07/2026
+[P:Heading 2] Garantías contractuales
+=== TABLA 4 (12x4) ===
+  | GARANTÍA ÚNICA DE CUMPLIMIENTO
+  | ASEGURADORA | SEGUROS DEL ESTADO
+  | NRO. DE PÓLIZA | 00-00-000000001
+  | CERTIFICADO O ANEXO | 0
+  | FECHA EXPEDICIÓN | 19/06/2026
+  | FECHA APROBACIÓN | 19/06/2026
+  | AMPARO | VIGENCIA | VALOR
+  | AMPARO | DESDE | HASTA | VALOR
+  | Cumplimiento | 19/06/2026 | 18/06/2027 | $11.209.000
+  | Devolución del pago anticipado | N/A | N/A | N/A
+  | Calidad y correcto funcionamiento de los bienes | 19/06/2026 | 18/06/2027 | $22.418.000
+  | Calidad del servicio | 19/06/2026 | 18/06/2027 | $11.209.000
+=== TABLA 5 (9x4) ===
+  | GARANTÍA DE RESPONSABILIDAD CIVIL EXTRACONTRACTUAL
+  | ASEGURADORA | SEGUROS DEL ESTADO
+  | NRO. DE PÓLIZA | 00-00-000000002
+  | CERTIFICADO O ANEXO | 0
+  | FECHA EXPEDICIÓN | 19/06/2026
+  | FECHA APROBACIÓN | 19/06/2026
+  | AMPARO | VIGENCIA | VALOR
+  | AMPARO | DESDE | HASTA | VALOR
+  | Responsabilidad civil extracontractual | 19/06/2026 | 18/12/2026 | $350.181.000
+[P:Heading 1] EJECUCIÓN CONTRACTUAL
+=== TABLA 6 (20x3) ===
+  | OBLIGACIONES | ACTIVIDADES REALIZADAS | PRODUCTO O EVIDENCIA
+  | 1.Proveer el servicio de óptima calidad objeto del presente contrato, ejecutando los mantenimientos a los vehículos, tractores y aulas propuestos por el SENA y en las condiciones técnicas que permitan entregar cada vehículo en funcionamiento. | Las actividades realizadas fueron de optima calidad y cumplieron con las condiciones técnicas. | Informe de actividades realizadas anexo a este informe.
+  | 2.Las actividades de mantenimiento deben ser adelantadas por personal calificado para cada una de ellas, para ello, el supervisor del contrato verificará qué personal ha dispuesto el contratista | Las actividades de mantenimiento fueron realizadas por personal calificado. | En documentos del proveedor se encuentra la hoja de vida del ingeniero mecánico.
+  | 3.Aportar el material y elementos necesarios (repuestos originales) para llevar a buen término cada uno de los mantenimientos efectuados establecidos previamente por la ENTIDAD para el normal uso de los vehículos tractores y aulas. | Los repuestos cambiados a los vehículos son originales. | Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.
+  | 4.El contratista se obliga a adjuntar copia del convenio o contrato con empresa que le preste el servicio de residuos peligrosos (filtros, aceites, otros), especiales y residuos RAEES (Residuos de aparatos eléctricos y electrónicos) en caso que se genere, en cumplimiento de lo establecido en el Decreto 1076 de 2015, titulo VI capítulo I sección III. | El contratista cuenta con contrato con empresa para el servicio de la recolección de los residuos peligrosos | El contrato se encuentra en documentos del proveedor.
+  | 5.Acatar las instrucciones que durante el desarrollo del contrato imparta el SENA por conducto del funcionario que ejercerá la supervisión para la legalización y perfeccionamiento del contrato. | El contratista acató las instrucciones dadas por la supervisión | Acta de recibo a satisfacción que se encuentra en el archivo de la gestión financiera.
+  | 6.En cumplimiento de lo dispuesto en el parágrafo del artículo 1º de la Ley 828 de 2003, el CONTRATISTA deberá efectuar los pagos al sistema general de seguridad social integral. | El contratista efectuó el pago de la seguridad social | Certificado del pago de seguridad social que se encuentra en el archivo de la gestión financiera.
+  | 7.Entregar al SENA las facturas, la certificación del Representante Legal o del Revisor Fiscal de paz y salvo de pagos de seguridad social. | El contratista hace entrega de la factura junto con la certificación que se encuentra al día con los pagos | Certificado del pago de la seguridad social y certificado que se encuentran en el archivo de la gestión financiera.
+  | 8.Indicar la cuenta bancaria para el pago. | El contratista hace entrega de la certificación bancaria | La certificación bancaria se encuentra en el archivo de la gestión financiera.
+  | 9.El contratista se obliga a efectuar el mantenimiento de los vehículos tractores y aulas en tiempo y oportunidad, cuando haya lugar a cambios repuestos o piezas, estos deberán ser originales y deberá hacerse la devolución del repuesto que se cambió. | El contratista realizó los mantenimientos en los tiempos solicitados por el supervisor del contrato. | Acta de recibo a satisfacción que se encuentra en el archivo de la gestión financiera.
+  | 10.Garantizar que los repuestos cambiados sean nuevos, originales, de primera calidad, no remanufacturados y/o repotenciados, en el caso de no ser así, se podrán utilizar repuestos homologados que cumplan con las especificaciones técnicas, siempre y cuando medie autorización del supervisor del contrato | Los repuestos cambiados a los vehículos son originales. | Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.
+  | 11.Otorgar garantía técnica de los bienes sustituidos expedida por el fabricante o distribuidor mayorista por un término mínimo de seis (6) meses o en su defecto el autorizado por el fabricante, contados a partir de la entrega, contra posibles defectos de fabricación o daños ocasionados por fallas en el diseño. | El contratista garantiza el buen funcionamiento de cada uno de los repuestos cambiados a los vehículos. | Certificado expedido por el contratista que se encuentra anexo a este informe.
+  | 12.Efectuar la Revisión tecnicomecánica de los vehículos en Centros de Diagnóstico Automotor – CDA con habilitación por parte del Ministerio de Transporte | La revisión tecno mecánica se efectuó en el Centro de diagnóstico autorizado | Certificado de revisión tecno mecánica anexo a este informe.
+  | 13.El Contratista deberá permitir el ingreso del supervisor del contrato cuando este lo requiera en el momento de estarse realizando las reparaciones | El supervisor pudo ingresar al taller para verificar los mantenimientos realizados a los vehículos. | Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.
+  | 14.Velar por la seguridad y custodia de los vehículos y sus accesorios cuando se encuentren en sus instalaciones y así mismo responder por cualquier pérdida o daño de los mismos. | El contratista ha cumplido con la obligación | Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.
+  | 15.El contratista deberá presentar al supervisor del contrato informe sobre la ejecución del contrato que contenga por cada vehículo: el tipo de servicio prestado, diferenciando repuestos y mano de obra, cantidad, valor unitario, valor total, debidamente soportado con facturas y demás documentos que se requieran. | El contratista presenta informe con las actividades realizadas a cada vehículo | Informe anexo a este documento.
+  | 16.El contratista responderá a los llamados de emergencia de la entidad, para atender reparaciones o servicios de manera inmediata en el lugar donde se requiera. | No se ha presentado | N/A
+  | 17.El contratista deberá Informar al supervisor del contrato cualquier irregularidad que advierta en el desarrollo del contrato. | No se ha presentado | N/A
+  | 18.El contratista mantendrá indemne al SENA contra todo reclamo, demanda, acción legal y costos que puedan causarse o surgir por daños o perjuicios originados en reclamaciones de terceros y que se deriven de sus actuaciones o la de sus subcontratistas o dependientes durante la ejecución del objeto y de las obligaciones del contrato. | No se ha presentado | N/A
+  | 19.Asumir bajo su absoluta responsabilidad la totalidad de la carga salarial y prestacional de acuerdo con las normas vigentes, del personal que se requiera para el desarrollo del objeto Contractual. | El contratista es el responsable de la carga salarial del personal que requiera para el desarrollo del objeto contractual | Certificado de pago de la seguridad social que se encuentra en el archivo de la gestión financiera.
+[P:Heading 2] Cumplimiento de obligaciones referentes al Sistema Integrado de Gestión y Autocontrol – SIGA
+[P:Normal] 1. Presentar informe detallado de las actividades realizadas durante la ejecución del objeto contractual, que incluya:
+[P:Normal] * Registro fotográfico de los mantenimientos realizados al parque automotor del Centro de Formación
+[P:Normal] * Relación de las sustancias químicas utilizadas en el desarrollo de las actividades objeto del contrato, así mismo, indicar como realiza el procedimiento seguro de maquinaria, productos químicos y aplicación de orden y limpieza.
+[P:Normal] * Soporte y/o evidencia de entrega y uso de elementos de protección personal (Epp) durante la ejecución del objeto contractual.
+[P:Normal] * Reporte de incidentes y accidentes ocurridos durante el periodo de vigencia del contrato
+[P:Normal] * Observaciones y novedades presentadas en las actividades realizadas durante la ejecución del objeto del contrato.
+[P:Normal] * Certificado de afiliación a la ARL con el nivel de riesgo correspondiente a la actividad económica en concordancia al objeto contractual
+[P:Normal] **Nota: Este informe debe ser presentado tres (3) días antes de finalizar el contrato al supervisor de contrato, de acuerdo con el artículo 2.2.4.6.28 numeral 6 y Parágrafo del Decreto 1072/2015.
+[P:Heading 1] AVANCE FINANCIERO DEL CONTRATO
+=== TABLA 7 (3x6) ===
+  | FECHA DEL INFORME | NRO. DE FACTURA | VALOR FACTURADO | VALOR EJECUTADO | SALDO DEL CONTRATO | PORCENTAJE DE EJECUCIÓN FINANCIERA
+  | FECHA DEL INFORME | NRO. DE FACTURA | VALOR FACTURADO | VALOR EJECUTADO | SALDO DEL CONTRATO | PORCENTAJE DE EJECUCIÓN FINANCIERA
+  | 30/07/2026 | 2210 | $ 57.762.500 | $ 57.762.500 | $ 54.327.500 | 51,53%
+[P:Heading 1] RELACIÓN DE PAGOS DE SEGURIDAD SOCIAL
+=== TABLA 8 (1x3) ===
+  | SALUD, PENSIÓN Y ARL | Periodo reportado: / Mes de Junio | Planilla nro. / 9000000001 del 23/07/2026
+[P:Heading 1] MULTAS Y SANCIONES
+[P:Normal] A la fecha de presentación del presente informe, se certifica como supervisor del contrato y de acuerdo a la información reportada, que no se han presentado multas, indemnizaciones, reintegros ni sanciones.
+[P:List Paragraph] CERTIFICACION DE ANTECEDENTES DEL CONTRATISTA.
+[P:Normal] A la fecha de presentación del presente informe, realice la validación de los siguientes antecedentes del contratista:
+[P:Normal] Certificación de antecedentes fiscales
+[P:Normal] Certificación de antecedentes penales
+[P:Normal] Certificación de antecedentes disciplinarios
+[P:Normal] Certificación de registro nacional de medidas correctivas
+[P:Heading 1] JUSTIFICACIÓN PARA LA MODIFICACIÓN
+[P:Normal] N/A
+[P:Heading 1] CERTIFICACIÓN
+[P:Normal] Con la firma del presente informe, en mi calidad de supervisor(a), previa revisión de los documentos en la plataforma SECOP II, certifico el cumplimiento a cabalidad de las obligaciones establecidas en el contrato por parte del contratista y la plena autonomía en desarrollo de sus actividades durante el respectivo periodo. Con base en lo anterior, autorizo el pago conforme lo pactado contractualmente.
+[P:Heading 1] OBSERVACIONES
+[P:Normal] El contratista ha cumplido con las obligaciones a la fecha.
+[P:Normal] Para constancia se firma a los treinta (30) días del mes de julio de 2026.
+=== TABLA 9 (1x2) ===
+  | SUPERVISOR DE EJEMPLO / Supervisor(a) del contrato | N/A / Apoyo a la supervisión
+[P:Normal] Elaboró: Supervisor de Ejemplo – Supervisor

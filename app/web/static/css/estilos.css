@@ -1,0 +1,14 @@
+/*
+  Hoja de entrada modular de estilos — Supervisión de contratos CGAO.
+  Mantiene una sola ruta pública (/estaticos/css/estilos.css) para index.html y verificar_entrega.html.
+*/
+
+@import url("./modulos/tokens.css");
+@import url("./modulos/base.css");
+@import url("./modulos/layout.css");
+@import url("./modulos/componentes.css");
+@import url("./modulos/dashboard.css");
+@import url("./modulos/vistas.css");
+@import url("./modulos/informe.css");
+@import url("./modulos/modales.css");
+@import url("./modulos/entrega.css");

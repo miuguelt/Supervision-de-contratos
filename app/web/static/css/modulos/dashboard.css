@@ -1,0 +1,385 @@
+/* ------------------------------------------------------------------ área Mis contratos */
+
+.barra-busqueda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--paso-1);
+  align-items: flex-end;
+  margin-block-end: 0.65rem;
+}
+
+.barra-busqueda__campo {
+  flex: 1 1 20rem;
+}
+
+.boton--compacto {
+  font-size: 0.86rem;
+  padding: 0.35rem 0.7rem;
+  min-block-size: 2.35rem;
+}
+
+.boton--peligro {
+  color: var(--alta);
+  border-color: #e9b9b9;
+  background: var(--alta-fondo);
+}
+
+.boton--peligro:hover:not(:disabled) {
+  border-color: var(--alta);
+}
+
+.contrato-celda-titulo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.contrato-subdato {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--tinta-suave);
+}
+
+.contrato-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fila-contrato--activo > td {
+  background: #f0f7fa;
+}
+
+/* La fila del contrato que se está abriendo. El reloj y el giro los pone el aviso de la
+   tarjeta; aquí solo se marca de qué fila se trata. */
+.fila-contrato--abriendo > td {
+  background: var(--superficie-alterna);
+}
+
+.fila-contrato--eliminando > td {
+  opacity: 0.6;
+  background: var(--alta-fondo);
+}
+
+.barra-contratos-filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-block-end: 0.75rem;
+  min-inline-size: 0;
+}
+
+.barra-lote-contratos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.65rem 0;
+  margin-block-end: 0.75rem;
+  background: transparent;
+  border-block: 1px solid var(--borde);
+  min-inline-size: 0;
+}
+
+.barra-lote-contratos__resumen {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--tinta);
+}
+
+.columna-seleccion {
+  inline-size: 2.2rem;
+  text-align: center;
+}
+
+.columna-seleccion input[type="checkbox"] {
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+  accent-color: var(--acento-fuerte);
+  cursor: pointer;
+}
+
+.estado-resumen__huerfano {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--alta-fondo);
+  border: 1px solid #e9b9b9;
+  color: var(--alta);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.modal-confirmacion {
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--tinta);
+  box-shadow: 0 20px 50px rgba(17, 37, 48, 0.25);
+  inline-size: min(32rem, calc(100vw - 2rem));
+  max-inline-size: 100%;
+  margin: auto;
+}
+
+.modal-confirmacion::backdrop {
+  background: rgba(17, 37, 48, 0.5);
+}
+
+.modal-confirmacion[hidden] {
+  display: none;
+}
+
+.modal-confirmacion__superficie {
+  display: grid;
+  gap: 0.85rem;
+  padding: var(--paso-2);
+}
+
+.modal-confirmacion__titulo {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--acento-fuerte);
+}
+
+.modal-confirmacion__superficie .prosa {
+  margin: 0;
+}
+
+.modal-confirmacion__detalles {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  font-size: 0.88rem;
+  color: var(--tinta-suave);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.modal-confirmacion__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-block-start: 0.25rem;
+}
+
+.fila-detalle-contrato > td {
+  background: var(--superficie-alterna);
+  padding: var(--paso-1);
+}
+
+.detalle-contrato__titulo {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--acento-fuerte);
+}
+
+.lista-docs-contrato {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.doc-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 8px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  font-size: 0.84rem;
+  max-inline-size: 100%;
+}
+
+.doc-chip__tipo {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  background: #e6f2f6;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+}
+
+.estado-resumen {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.86rem;
+}
+
+.estado-resumen__alerta {
+  color: var(--alta);
+  font-weight: 700;
+}
+
+.estado-resumen__pendiente {
+  color: var(--media);
+  font-weight: 600;
+}
+
+/* Dashboard Maestro-Detalle */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+@media (min-width: 66rem) {
+  .dashboard-grid {
+    grid-template-columns: minmax(22rem, 0.95fr) minmax(0, 1.45fr);
+  }
+}
+
+.panel-resumen__accesos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--borde);
+}
+
+.dashboard-maestro,
+.dashboard-detalle {
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.tabla-contenedor--maestro {
+  max-block-size: 36rem;
+  overflow-y: auto;
+}
+
+.fila-contrato--activa {
+  background: #e7f2f7;
+}
+
+.fila-contrato--activa td {
+  border-block-color: #b7d6e2;
+}
+
+.campo-seleccion-todos {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: var(--tinta-suave);
+}
+
+.dashboard-ficha__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.progreso-global {
+  margin: 0.85rem 0 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.progreso-global__texto {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.progreso-global__pista {
+  inline-size: 100%;
+  block-size: 0.6rem;
+  border-radius: 999px;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  overflow: hidden;
+}
+
+.progreso-global__relleno {
+  block-size: 100%;
+  background: linear-gradient(90deg, var(--acento), var(--informativa));
+  border-radius: 999px;
+  transition: inline-size 0.25s ease;
+}
+
+.dashboard-bloques__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.bloque-item-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radio);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  text-align: start;
+  cursor: pointer;
+  color: var(--tinta);
+  font: inherit;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.bloque-item-card:hover {
+  border-color: var(--acento);
+  box-shadow: 0 3px 10px rgba(21, 83, 106, 0.08);
+  transform: translateY(-1px);
+}
+
+.bloque-item-card--pendiente {
+  border-color: color-mix(in srgb, var(--media) 45%, var(--borde));
+  background: #fffcf5;
+}
+
+.bloque-item-card--ok {
+  border-color: color-mix(in srgb, var(--informativa) 45%, var(--borde));
+  background: #f7fbf8;
+}
+
+.bloque-item-card__titulo {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.bloque-item-card__meta {
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  background: var(--superficie-alterna);
+  color: var(--tinta-suave);
+}
+
+.bloque-item-card--pendiente .bloque-item-card__meta {
+  background: var(--media-fondo);
+  color: var(--media);
+}
+
+.bloque-item-card--ok .bloque-item-card__meta {
+  background: var(--informativa-fondo);
+  color: var(--informativa);
+}
+

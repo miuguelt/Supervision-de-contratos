@@ -1,0 +1,20 @@
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+pydantic==2.9.2
+python-multipart==0.0.20
+jinja2==3.1.4
+pypdf==6.16.1
+pdfplumber==0.11.11
+python-docx==1.2.0
+openpyxl==3.1.5
+httpx==0.28.1
+psycopg[binary]==3.2.4
+python-dotenv==1.0.1
+anthropic==0.97.0
+rapidocr-onnxruntime==1.4.4
+# opencv llega con rapidocr, pero app/adaptadores/extractores.py lo importa directo para
+# corregir la inclinación de la carátula y recortar las regiones de la póliza. Se declara
+# aquí porque es dependencia propia: si algún día se cambia de motor óptico, el
+# preprocesamiento no debe irse con él sin que nadie se dé cuenta.
+opencv-python==5.1.0.95
+zxing-cpp==3.2.0.post1

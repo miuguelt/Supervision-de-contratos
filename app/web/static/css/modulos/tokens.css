@@ -1,0 +1,35 @@
+/*
+  Tokens de diseño — Paleta «brisa nórdica» de descanso visual.
+  Fuente única de variables CSS del sistema (PRODUCT.md / DESIGN.md).
+*/
+
+:root {
+  color-scheme: light;
+
+  /* Paleta de descanso visual: brisa nórdica. */
+  --fondo: #f4f7f9;
+  --superficie: #ffffff;
+  --superficie-alterna: #eef3f6;
+  --borde: #d3dee5;
+  --tinta: #1f2a33;
+  --tinta-suave: #4d5d6b;
+  --acento: #1f6f8b;
+  --acento-fuerte: #15536a;
+  --alta: #9b2c2c;
+  --alta-fondo: #fdecec;
+  --media: #8a5a12;
+  --media-fondo: #fdf4e3;
+  --informativa: #2f6b4f;
+  --informativa-fondo: #ecf6f0;
+  --pendiente-fondo: #fff8d6;
+
+  --radio: 10px;
+  --sombra: 0 1px 2px rgba(31, 42, 51, 0.06), 0 6px 18px rgba(31, 42, 51, 0.05);
+  --paso-1: clamp(0.5rem, 1vw, 1rem);
+  --paso-2: clamp(1rem, 2vw, 2rem);
+  --paso-3: clamp(1.5rem, 3vw, 3rem);
+
+  /* Geometría del marco de aplicación */
+  --ancho-sidebar: 16.5rem;
+  --ancho-sidebar-colapsada: 4.5rem;
+}

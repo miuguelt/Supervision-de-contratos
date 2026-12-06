@@ -1,0 +1,435 @@
+{
+  "clasificacion": "no_marcada",
+  "titulo": "INFORME DE SUPERVISIÓN – CONTRATOS DE BIENES Y SERVICIOS",
+  "contratante": {
+    "valor": "Centro de Gestión Agroempresarial del Oriente",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "numero_contrato": {
+    "valor": "CO1.PCCNTR.0000001 de 2026",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "fecha_suscripcion": {
+    "valor": "19/06/2026",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "objeto": {
+    "valor": "Contratar el mantenimiento preventivo y correctivo del parque automotor, maquinaria, equipo y aulas móviles adscritas al Centro de Gestión Agroempresarial de Oriente",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "contratista": {
+    "valor": "CARLOS ANDRES EJEMPLO PRUEBA",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "documento_contratista": {
+    "valor": "1000000001",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "lugar_ejecucion": {
+    "valor": "Vélez Santander",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "fecha_inicio": {
+    "valor": "19 de junio de 2026",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "plazo_inicial": {
+    "valor": "180 días",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "valor_inicial": {
+    "valor": "$112.090.000",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "prorroga": {
+    "valor": "N/A",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "fecha_terminacion": {
+    "valor": "18 de diciembre de 2026",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "adicion": {
+    "valor": "N/A",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "valor_actual": {
+    "valor": "$112.090.000",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "forma_pago": {
+    "valor": "El pago se efectuará dentro de los treinta (30) días hábiles siguientes a la radicación completa de la factura o documento equivalente (y facturación electrónica cuando el contratista esté obligado), junto con: (i) soporte de entrega y recibo a satisfacción por cada entrega, y (ii) acreditación del cumplimiento de aportes al Sistema de Seguridad Social y parafiscales.",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "numero_informe": {
+    "valor": "01",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "periodo_informe": {
+    "valor": "Desde el 19/06/2026 al 29/07/2026",
+    "origen": null,
+    "resaltado": "ninguno"
+  },
+  "garantias": [
+    {
+      "titulo": "GARANTÍA ÚNICA DE CUMPLIMIENTO",
+      "aseguradora": "SEGUROS DEL ESTADO",
+      "numero_poliza": "00-00-000000001",
+      "certificado": "0",
+      "fecha_expedicion": "2026-06-19",
+      "fecha_aprobacion": "2026-06-19",
+      "amparos": [
+        {
+          "nombre": "Cumplimiento",
+          "desde": "2026-06-19",
+          "hasta": "2027-06-18",
+          "valor": "11209000",
+          "resaltado_valor": "ninguno"
+        },
+        {
+          "nombre": "Devolución del pago anticipado",
+          "desde": null,
+          "hasta": null,
+          "valor": null,
+          "resaltado_valor": "ninguno"
+        },
+        {
+          "nombre": "Calidad y correcto funcionamiento de los bienes",
+          "desde": "2026-06-19",
+          "hasta": "2027-06-18",
+          "valor": "22418000",
+          "resaltado_valor": "ninguno"
+        },
+        {
+          "nombre": "Calidad del servicio",
+          "desde": "2026-06-19",
+          "hasta": "2027-06-18",
+          "valor": "11209000",
+          "resaltado_valor": "ninguno"
+        }
+      ]
+    },
+    {
+      "titulo": "GARANTÍA DE RESPONSABILIDAD CIVIL EXTRACONTRACTUAL",
+      "aseguradora": "SEGUROS DEL ESTADO",
+      "numero_poliza": "00-00-000000002",
+      "certificado": "0",
+      "fecha_expedicion": "2026-06-19",
+      "fecha_aprobacion": "2026-06-19",
+      "amparos": [
+        {
+          "nombre": "Responsabilidad civil extracontractual",
+          "desde": "2026-06-19",
+          "hasta": "2026-12-18",
+          "valor": "350181000",
+          "resaltado_valor": "ninguno"
+        }
+      ]
+    }
+  ],
+  "obligaciones": [
+    {
+      "numero": 1,
+      "texto": "1.Proveer el servicio de óptima calidad objeto del presente contrato, ejecutando los mantenimientos a los vehículos, tractores y aulas propuestos por el SENA y en las condiciones técnicas que permitan entregar cada vehículo en funcionamiento.",
+      "grupo": "general",
+      "actividad": "Las actividades realizadas fueron de optima calidad y cumplieron con las condiciones técnicas.",
+      "evidencia": "Informe de actividades realizadas anexo a este informe.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 2,
+      "texto": "2.Las actividades de mantenimiento deben ser adelantadas por personal calificado para cada una de ellas, para ello, el supervisor del contrato verificará qué personal ha dispuesto el contratista",
+      "grupo": "general",
+      "actividad": "Las actividades de mantenimiento fueron realizadas por personal calificado.",
+      "evidencia": "En documentos del proveedor se encuentra la hoja de vida del ingeniero mecánico.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 3,
+      "texto": "3.Aportar el material y elementos necesarios (repuestos originales) para llevar a buen término cada uno de los mantenimientos efectuados establecidos previamente por la ENTIDAD para el normal uso de los vehículos tractores y aulas.",
+      "grupo": "general",
+      "actividad": "Los repuestos cambiados a los vehículos son originales.",
+      "evidencia": "Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 4,
+      "texto": "4.El contratista se obliga a adjuntar copia del convenio o contrato con empresa que le preste el servicio de residuos peligrosos (filtros, aceites, otros), especiales y residuos RAEES (Residuos de aparatos eléctricos y electrónicos) en caso que se genere, en cumplimiento de lo establecido en el Decreto 1076 de 2015, titulo VI capítulo I sección III.",
+      "grupo": "general",
+      "actividad": "El contratista cuenta con contrato con empresa para el servicio de la recolección de los residuos peligrosos",
+      "evidencia": "El contrato se encuentra en documentos del proveedor.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 5,
+      "texto": "5.Acatar las instrucciones que durante el desarrollo del contrato imparta el SENA por conducto del funcionario que ejercerá la supervisión para la legalización y perfeccionamiento del contrato.",
+      "grupo": "general",
+      "actividad": "El contratista acató las instrucciones dadas por la supervisión",
+      "evidencia": "Acta de recibo a satisfacción que se encuentra en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 6,
+      "texto": "6.En cumplimiento de lo dispuesto en el parágrafo del artículo 1º de la Ley 828 de 2003, el CONTRATISTA deberá efectuar los pagos al sistema general de seguridad social integral.",
+      "grupo": "general",
+      "actividad": "El contratista efectuó el pago de la seguridad social",
+      "evidencia": "Certificado del pago de seguridad social que se encuentra en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 7,
+      "texto": "7.Entregar al SENA las facturas, la certificación del Representante Legal o del Revisor Fiscal de paz y salvo de pagos de seguridad social.",
+      "grupo": "general",
+      "actividad": "El contratista hace entrega de la factura junto con la certificación que se encuentra al día con los pagos",
+      "evidencia": "Certificado del pago de la seguridad social y certificado que se encuentran en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 8,
+      "texto": "8.Indicar la cuenta bancaria para el pago.",
+      "grupo": "general",
+      "actividad": "El contratista hace entrega de la certificación bancaria",
+      "evidencia": "La certificación bancaria se encuentra en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 9,
+      "texto": "9.El contratista se obliga a efectuar el mantenimiento de los vehículos tractores y aulas en tiempo y oportunidad, cuando haya lugar a cambios repuestos o piezas, estos deberán ser originales y deberá hacerse la devolución del repuesto que se cambió.",
+      "grupo": "general",
+      "actividad": "El contratista realizó los mantenimientos en los tiempos solicitados por el supervisor del contrato.",
+      "evidencia": "Acta de recibo a satisfacción que se encuentra en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 10,
+      "texto": "10.Garantizar que los repuestos cambiados sean nuevos, originales, de primera calidad, no remanufacturados y/o repotenciados, en el caso de no ser así, se podrán utilizar repuestos homologados que cumplan con las especificaciones técnicas, siempre y cuando medie autorización del supervisor del contrato",
+      "grupo": "general",
+      "actividad": "Los repuestos cambiados a los vehículos son originales.",
+      "evidencia": "Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 11,
+      "texto": "11.Otorgar garantía técnica de los bienes sustituidos expedida por el fabricante o distribuidor mayorista por un término mínimo de seis (6) meses o en su defecto el autorizado por el fabricante, contados a partir de la entrega, contra posibles defectos de fabricación o daños ocasionados por fallas en el diseño.",
+      "grupo": "general",
+      "actividad": "El contratista garantiza el buen funcionamiento de cada uno de los repuestos cambiados a los vehículos.",
+      "evidencia": "Certificado expedido por el contratista que se encuentra anexo a este informe.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 12,
+      "texto": "12.Efectuar la Revisión tecnicomecánica de los vehículos en Centros de Diagnóstico Automotor – CDA con habilitación por parte del Ministerio de Transporte",
+      "grupo": "general",
+      "actividad": "La revisión tecno mecánica se efectuó en el Centro de diagnóstico autorizado",
+      "evidencia": "Certificado de revisión tecno mecánica anexo a este informe.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 13,
+      "texto": "13.El Contratista deberá permitir el ingreso del supervisor del contrato cuando este lo requiera en el momento de estarse realizando las reparaciones",
+      "grupo": "general",
+      "actividad": "El supervisor pudo ingresar al taller para verificar los mantenimientos realizados a los vehículos.",
+      "evidencia": "Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 14,
+      "texto": "14.Velar por la seguridad y custodia de los vehículos y sus accesorios cuando se encuentren en sus instalaciones y así mismo responder por cualquier pérdida o daño de los mismos.",
+      "grupo": "general",
+      "actividad": "El contratista ha cumplido con la obligación",
+      "evidencia": "Acta de recibo a satisfacción, anexa al archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 15,
+      "texto": "15.El contratista deberá presentar al supervisor del contrato informe sobre la ejecución del contrato que contenga por cada vehículo: el tipo de servicio prestado, diferenciando repuestos y mano de obra, cantidad, valor unitario, valor total, debidamente soportado con facturas y demás documentos que se requieran.",
+      "grupo": "general",
+      "actividad": "El contratista presenta informe con las actividades realizadas a cada vehículo",
+      "evidencia": "Informe anexo a este documento.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 16,
+      "texto": "16.El contratista responderá a los llamados de emergencia de la entidad, para atender reparaciones o servicios de manera inmediata en el lugar donde se requiera.",
+      "grupo": "general",
+      "actividad": "No se ha presentado",
+      "evidencia": "N/A",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 17,
+      "texto": "17.El contratista deberá Informar al supervisor del contrato cualquier irregularidad que advierta en el desarrollo del contrato.",
+      "grupo": "general",
+      "actividad": "No se ha presentado",
+      "evidencia": "N/A",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 18,
+      "texto": "18.El contratista mantendrá indemne al SENA contra todo reclamo, demanda, acción legal y costos que puedan causarse o surgir por daños o perjuicios originados en reclamaciones de terceros y que se deriven de sus actuaciones o la de sus subcontratistas o dependientes durante la ejecución del objeto y de las obligaciones del contrato.",
+      "grupo": "general",
+      "actividad": "No se ha presentado",
+      "evidencia": "N/A",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    },
+    {
+      "numero": 19,
+      "texto": "19.Asumir bajo su absoluta responsabilidad la totalidad de la carga salarial y prestacional de acuerdo con las normas vigentes, del personal que se requiera para el desarrollo del objeto Contractual.",
+      "grupo": "general",
+      "actividad": "El contratista es el responsable de la carga salarial del personal que requiera para el desarrollo del objeto contractual",
+      "evidencia": "Certificado de pago de la seguridad social que se encuentra en el archivo de la gestión financiera.",
+      "origen": null,
+      "resaltado": "ninguno",
+      "incluida": true,
+      "motivo_exclusion": ""
+    }
+  ],
+  "obligaciones_siga": [
+    "1. Presentar informe detallado de las actividades realizadas durante la ejecución del objeto contractual, que incluya:",
+    "* Registro fotográfico de los mantenimientos realizados al parque automotor del Centro de Formación",
+    "* Relación de las sustancias químicas utilizadas en el desarrollo de las actividades objeto del contrato, así mismo, indicar como realiza el procedimiento seguro de maquinaria, productos químicos y aplicación de orden y limpieza.",
+    "* Soporte y/o evidencia de entrega y uso de elementos de protección personal (Epp) durante la ejecución del objeto contractual.",
+    "* Reporte de incidentes y accidentes ocurridos durante el periodo de vigencia del contrato",
+    "* Observaciones y novedades presentadas en las actividades realizadas durante la ejecución del objeto del contrato.",
+    "* Certificado de afiliación a la ARL con el nivel de riesgo correspondiente a la actividad económica en concordancia al objeto contractual",
+    "**Nota: Este informe debe ser presentado tres (3) días antes de finalizar el contrato al supervisor de contrato, de acuerdo con el artículo 2.2.4.6.28 numeral 6 y Parágrafo del Decreto 1072/2015."
+  ],
+  "avance_financiero": [
+    {
+      "fecha": "2026-07-30",
+      "numero_factura": "2210",
+      "valor_facturado": "57762500",
+      "valor_ejecutado": "57762500",
+      "saldo": "54327500",
+      "porcentaje": "51.53"
+    }
+  ],
+  "seguridad_social": [
+    {
+      "conceptos": "SALUD, PENSIÓN Y ARL",
+      "periodo": "Mes de Junio",
+      "planilla": "9000000001 del 23/07/2026",
+      "fecha_pago": null
+    }
+  ],
+  "multas_y_sanciones": "A la fecha de presentación del presente informe, se certifica como supervisor del contrato y de acuerdo a la información reportada, que no se han presentado multas, indemnizaciones, reintegros ni sanciones.",
+  "antecedentes_verificados": [
+    "Certificación de antecedentes fiscales",
+    "Certificación de antecedentes penales",
+    "Certificación de antecedentes disciplinarios",
+    "Certificación de registro nacional de medidas correctivas"
+  ],
+  "justificacion_modificacion": "N/A",
+  "detalle_modificacion": {
+    "activa": false,
+    "tipo": "ninguna",
+    "estado_tramite": "solicitud_previa",
+    "area_solicitante": "",
+    "dependencia_cargo": "",
+    "necesidad_tecnica": "",
+    "fundamento_sectorial": "",
+    "acuerdo_contratista": true,
+    "conserva_condiciones": true,
+    "no_altera_objeto": true,
+    "dias_adicionales": 0,
+    "nueva_fecha_terminacion": null,
+    "fecha_suspension": null,
+    "fecha_reinicio": null,
+    "valor_modificacion": null,
+    "clausula_anterior": "",
+    "clausula_nueva": "",
+    "cesionario_nombre": "",
+    "cesionario_documento": "",
+    "fuente_presupuestal": "",
+    "items": [],
+    "notas_adicionales": ""
+  },
+  "certificacion": "Con la firma del presente informe, en mi calidad de supervisor(a), previa revisión de los documentos en la plataforma SECOP II, certifico el cumplimiento a cabalidad de las obligaciones establecidas en el contrato por parte del contratista y la plena autonomía en desarrollo de sus actividades durante el respectivo periodo. Con base en lo anterior, autorizo el pago conforme lo pactado contractualmente.",
+  "observaciones": "El contratista ha cumplido con las obligaciones a la fecha.",
+  "constancia_firma": "Para constancia se firma a los treinta (30) días del mes de julio de 2026.",
+  "firmas": [
+    {
+      "nombre": "SUPERVISOR DE EJEMPLO",
+      "rol": "Supervisor(a) del contrato"
+    },
+    {
+      "nombre": "N/A",
+      "rol": "Apoyo a la supervisión"
+    }
+  ],
+  "elaboro": "Elaboró: Supervisor de Ejemplo – Supervisor",
+  "borrador_activo": false,
+  "resaltado_siga": [],
+  "resaltado_observaciones": "ninguno",
+  "resaltado_constancia": "ninguno"
+}

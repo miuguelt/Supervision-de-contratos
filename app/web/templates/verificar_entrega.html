@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verificación de entrega — SENA CGAO</title>
+  <link rel="stylesheet" href="/estaticos/css/estilos.css">
+</head>
+<body class="entrega-publica-body">
+  <main class="entrega-publica-contenedor" id="entrega-publica-app" data-token="__TOKEN_ENTREGA__">
+    <header class="tarjeta entrega-publica-cabecera">
+      <p class="vista__ceja">SENA · Centro de Gestión Agroempresarial del Oriente</p>
+      <div class="entrega-publica-cabecera__fila">
+        <div>
+          <h1 id="pub-titulo">Verificación de entrega</h1>
+          <p class="prosa" id="pub-contrato-meta">Cargando información del contrato…</p>
+        </div>
+        <a class="boton boton--compacto" id="pub-btn-reporte-general" target="_blank" rel="noopener" hidden>
+          Imprimir reporte
+        </a>
+      </div>
+    </header>
+
+    <section class="tarjeta" id="pub-error-caja" hidden aria-live="polite">
+      <h2>Enlace no disponible</h2>
+      <p class="prosa" id="pub-error-texto">
+        Este enlace público no existe o fue desactivado por el supervisor.
+      </p>
+    </section>
+
+    <div id="pub-contenido" hidden>
+      <section class="tarjeta entrega-publica-identificacion" aria-labelledby="pub-nombre-titulo">
+        <div class="tarjeta__cabeza">
+          <h2 id="pub-nombre-titulo">¿Quién recibe en sitio?</h2>
+          <span class="tarjeta__insignia" id="pub-estado-recepcion">Recepción abierta</span>
+        </div>
+
+        <div class="entrega-ident-compacta" id="pub-ident-resumen" hidden>
+          <span>Recibe: <strong id="pub-ident-nombre-texto"></strong></span>
+          <button type="button" class="boton boton--compacto" id="pub-btn-editar-nombre">Cambiar nombre</button>
+        </div>
+
+        <div id="pub-ident-formulario">
+          <label class="campo" for="pub-verificador-nombre">
+            <span>Tu nombre completo (obligatorio para registrar entregas o fotos)</span>
+            <input type="text" id="pub-verificador-nombre" autocomplete="name"
+                   placeholder="Ej. Laura Gómez — Almacén">
+          </label>
+        </div>
+
+        <details class="entrega-datos-recibida" id="pub-detalles-recibida">
+          <summary>Datos opcionales de esta recibida (remisión, quien entrega)</summary>
+          <div class="entrega-datos-recibida__grid">
+            <label class="campo" for="pub-recibida-entregado-por">
+              <span>Quien entrega por el contratista</span>
+              <input type="text" id="pub-recibida-entregado-por" placeholder="Ej. Carlos Transportador">
+            </label>
+            <label class="campo" for="pub-recibida-remision">
+              <span>Número de remisión o factura</span>
+              <input type="text" id="pub-recibida-remision" placeholder="Ej. REM-1042">
+            </label>
+            <label class="campo" for="pub-recibida-obs">
+              <span>Observación de la jornada</span>
+              <input type="text" id="pub-recibida-obs" placeholder="Ej. Entrega parcial de equipos">
+            </label>
+          </div>
+          <div class="acciones">
+            <button type="button" class="boton boton--compacto" id="pub-btn-guardar-cabecera">
+              Guardar datos de la recibida
+            </button>
+          </div>
+        </details>
+
+        <p class="aviso" id="pub-aviso-general" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="pub-progreso-titulo">
+        <div class="tarjeta__cabeza">
+          <div class="tarjeta__titulo-grupo">
+            <h2 id="pub-progreso-titulo">Avance acumulado</h2>
+            <span class="tarjeta__insignia" id="pub-resumen-conteo">0 de 0</span>
+          </div>
+          <strong id="pub-porcentaje">0 %</strong>
+        </div>
+        <div class="dashboard-progreso__barra" aria-hidden="true">
+          <div class="dashboard-progreso__relleno" id="pub-barra" style="width: 0%"></div>
+        </div>
+
+        <div class="entrega-pestanas" role="tablist" aria-label="Vistas de entrega">
+          <button type="button" class="boton boton--compacto boton--principal" role="tab"
+                  aria-selected="true" data-pub-vista="elementos" id="pub-tab-elementos">
+            Elementos
+          </button>
+          <button type="button" class="boton boton--compacto" role="tab"
+                  aria-selected="false" data-pub-vista="recibidas" id="pub-tab-recibidas">
+            Recibidas (0)
+          </button>
+        </div>
+      </section>
+
+      <div id="pub-panel-elementos">
+        <section class="tarjeta entrega-controles-lista" aria-label="Buscar y filtrar elementos">
+          <label class="campo entrega-buscador" for="pub-buscar">
+            <span class="solo-lector">Buscar elemento</span>
+            <input type="search" id="pub-buscar" placeholder="Buscar elemento por nombre o número…">
+          </label>
+          <div class="entrega-filtros" role="group" aria-label="Filtrar elementos">
+            <button type="button" class="boton boton--compacto boton--principal" data-pub-filtro="todos">Todos</button>
+            <button type="button" class="boton boton--compacto" data-pub-filtro="pendientes">Por recibir</button>
+            <button type="button" class="boton boton--compacto" data-pub-filtro="en_curso">En esta recibida</button>
+            <button type="button" class="boton boton--compacto" data-pub-filtro="recibidos">Recibidos</button>
+          </div>
+        </section>
+
+        <section class="entrega-lista" id="pub-lista" aria-label="Elementos del contrato"></section>
+      </div>
+
+      <section class="tarjeta" id="pub-panel-recibidas" hidden aria-label="Historial de recibidas">
+        <div class="tarjeta__cabeza">
+          <h2>Historial de recibidas</h2>
+          <a class="boton boton--compacto boton--principal" id="pub-btn-reporte-historial" target="_blank" rel="noopener">
+            Reporte acumulado
+          </a>
+        </div>
+        <div id="pub-recibidas-lista" class="entrega-recibidas-lista"></div>
+      </section>
+    </div>
+  </main>
+
+  <div class="entrega-barra-fija" id="pub-barra-fija" hidden>
+    <div class="entrega-barra-fija__info">
+      <strong id="pub-barra-fija-titulo">Recibida actual</strong>
+      <span id="pub-barra-fija-detalle">Sin registros todavía</span>
+    </div>
+    <button type="button" class="boton boton--principal" id="pub-btn-finalizar-recibida" disabled>
+      Finalizar recibida
+    </button>
+  </div>
+
+  <div class="entrega-toast" id="pub-toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog class="modal-app" id="pub-modal-foto" hidden aria-labelledby="pub-modal-foto-titulo" aria-modal="true">
+    <div class="modal-app__superficie">
+      <header class="modal-app__cabeza">
+        <div>
+          <p class="modal-app__ceja">Evidencia registrada</p>
+          <h2 id="pub-modal-foto-titulo">Foto de entrega</h2>
+        </div>
+        <button type="button" class="boton boton--compacto" id="pub-cerrar-modal-foto">Cerrar</button>
+      </header>
+      <div class="modal-app__cuerpo entrega-modal-foto__cuerpo">
+        <img id="pub-modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
+        <p class="prosa" id="pub-modal-foto-meta"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/estaticos/js/verificar_entrega.js"></script>
+</body>
+</html>

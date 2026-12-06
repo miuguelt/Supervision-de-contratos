@@ -1,0 +1,63 @@
+# Despliegue en VPS/Coolify: únicamente el contenedor de la aplicación conectado
+# a la red externa `coolify`, donde ya reside la base PostgreSQL existente.
+# Los datos persistentes se separan en 4 dominios bajo ${SUPERVISION_DATA_ROOT}
+# sobre almacenamiento cifrado del host (Ley 1581 de 2012), con permisos 0700
+# para UID/GID 10001 (appuser).
+services:
+  supervision:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    expose:
+      - "8065"
+    environment:
+      TZ: "America/Bogota"
+      TMPDIR: "/tmp"
+      SUPERVISION_HOST: "0.0.0.0"
+      SUPERVISION_PUERTO: "8065"
+      SUPERVISION_MOTOR_BD: "postgres"
+      SUPERVISION_SQLITE_RUTA: "/app/datos/supervision.db"
+      SUPERVISION_ALMACEN: "/app/almacen"
+      SUPERVISION_RESPALDOS: "/app/respaldos"
+      SUPERVISION_AUTH_OBLIGATORIA: "true"
+      SUPERVISION_COOKIE_SEGURA: "true"
+      DATABASE_URL: "${DATABASE_URL:?Defina DATABASE_URL en Coolify}"
+      SUPERVISION_SESION_SECRETO: "${SUPERVISION_SESION_SECRETO:?Defina SUPERVISION_SESION_SECRETO en Coolify}"
+    networks:
+      - coolify
+    tmpfs:
+      - /tmp:size=256m,mode=1777,noexec,nosuid
+    volumes:
+      - ${SUPERVISION_DATA_ROOT:?Defina SUPERVISION_DATA_ROOT en Coolify}/almacen:/app/almacen
+      - ${SUPERVISION_DATA_ROOT:?Defina SUPERVISION_DATA_ROOT en Coolify}/respaldos:/app/respaldos
+      - ${SUPERVISION_DATA_ROOT:?Defina SUPERVISION_DATA_ROOT en Coolify}/datos:/app/datos
+      - ${SUPERVISION_DATA_ROOT:?Defina SUPERVISION_DATA_ROOT en Coolify}/logs:/app/logs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8065/salud', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+networks:
+  coolify:
+    external: true

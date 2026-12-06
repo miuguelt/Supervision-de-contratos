@@ -1,0 +1,82 @@
+/*
+  Base tipográfica, accesibilidad y Regla 7.4 de ancho, composición y legibilidad.
+*/
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  font-size: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--tinta);
+  font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans", Arial, sans-serif;
+  font-size: clamp(1rem, 0.96rem + 0.18vw, 1.08rem);
+  line-height: 1.6;
+}
+
+.salto-contenido {
+  position: absolute;
+  inset-inline-start: -100vw;
+  background: var(--acento-fuerte);
+  color: #fff;
+  padding: 0.5rem 1rem;
+  z-index: 60;
+}
+
+.salto-contenido:focus {
+  inset-inline-start: 0;
+}
+
+/* ------------------------------------------------------------------ prosa (Regla 7.4) */
+
+.prosa,
+p,
+li,
+dd,
+legend,
+caption {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+.prosa {
+  text-align: start;
+  text-align-last: start;
+  color: var(--tinta-suave);
+}
+
+/* La justificación depende del ancho real de la región, no del de la pantalla. */
+@container (min-inline-size: 40rem) {
+  .prosa,
+  .hallazgo__descripcion,
+  .hallazgo__recomendacion {
+    text-align: justify;
+    text-align-last: start;
+  }
+}
+
+.pie {
+  padding: 0.9rem clamp(0.9rem, 2vw, 1.5rem) 1.5rem;
+  border-top: 1px solid var(--borde);
+  background: var(--superficie);
+  margin-top: auto;
+  font-size: 0.88rem;
+}
+
+.pie .prosa {
+  margin: 0;
+}
