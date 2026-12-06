@@ -40,15 +40,20 @@ def test_docker_compose_despliega_solo_la_aplicacion_en_red_coolify() -> None:
     assert entorno["TMPDIR"] == "/tmp"
     assert entorno["SUPERVISION_MOTOR_BD"] == "postgres"
 
-    montajes = "\n".join(servicio["volumes"])
+    montajes = servicio["volumes"]
+    volumenes_declarados = datos["volumes"]
     for dominio in ("almacen", "respaldos", "datos", "logs"):
-        assert f"/{dominio}:/app/{dominio}" in montajes
+        nombre_volumen = f"supervision_{dominio}"
+        assert f"{nombre_volumen}:/app/{dominio}" in montajes
+        assert nombre_volumen in volumenes_declarados
 
-    # Variables externas exigidas: DATABASE_URL, SUPERVISION_DATA_ROOT y SUPERVISION_SESION_SECRETO.
+    # Coolify rechaza interpolación de variables (${...}) en el origen de volumes.
+    assert "${" not in "\n".join(montajes)
+
+    # Variables externas exigidas: DATABASE_URL y SUPERVISION_SESION_SECRETO.
     variables_interpoladas = sorted(set(re.findall(r"\$\{([A-Z0-9_]+)", contenido)))
     assert variables_interpoladas == [
         "DATABASE_URL",
-        "SUPERVISION_DATA_ROOT",
         "SUPERVISION_SESION_SECRETO",
     ]
 
