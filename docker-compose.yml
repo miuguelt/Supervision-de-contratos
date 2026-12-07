@@ -18,6 +18,7 @@ services:
       SUPERVISION_HOST: "0.0.0.0"
       SUPERVISION_PUERTO: "8065"
       SUPERVISION_MOTOR_BD: "postgres"
+      SUPERVISION_BD_ESTRICTA: "true"
       SUPERVISION_SQLITE_RUTA: "/app/datos/supervision.db"
       SUPERVISION_ALMACEN: "/app/almacen"
       SUPERVISION_RESPALDOS: "/app/respaldos"

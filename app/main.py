@@ -7,6 +7,7 @@ y el resultado llega en la misma respuesta, sin cola de trabajos que mantener.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html
 import io
@@ -351,6 +352,8 @@ def _repositorio():
         postgres.preparar()
         _estado_persistencia = (ahora, postgres, "")
     except (RepositorioNoDisponible, ValueError) as error:
+        if CONFIGURACION.bd_estricta:
+            raise
         respaldo_db, aviso_sqlite = _asegurar_sqlite()
         aviso = f"{error}. Se usa SQLite local para conservar los datos."
         if aviso_sqlite:
@@ -1197,28 +1200,26 @@ def _resolver_archivo_expediente(identificador: str, nombre: str) -> str:
     raise HTTPException(status_code=404, detail="No se encontró ese archivo en el expediente.")
 
 
-@aplicacion.post("/api/expedientes")
-async def cargar_expediente(archivos: list[UploadFile]) -> dict[str, Any]:
-    """Recibe los documentos del expediente (incluyendo .xml y .zip) y los clasifica."""
+def _procesar_carga_expediente(pares: list[tuple[str, bytes]]) -> dict[str, Any]:
+    """Guarda, descomprime, clasifica y registra en disco un expediente nuevo."""
     identificador = expedientes.crear()
     guardados: list[str] = []
     try:
-        for archivo in archivos:
-            contenido = await archivo.read()
-            if not contenido:
-                continue
-            guardados.extend(
-                expedientes.guardar_carga(
-                    identificador, archivo.filename or "documento", contenido
-                )
-            )
+        for nombre, contenido in pares:
+            guardados.extend(expedientes.guardar_carga(identificador, nombre, contenido))
     except ValueError as error:
         expedientes.eliminar(identificador)
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     if not guardados:
         expedientes.eliminar(identificador)
-        raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Ninguno de los archivos recibidos tiene un formato admitido "
+                "(PDF, Word, Excel, XML, imágenes, ZIP o RAR)."
+            ),
+        )
 
     clasificados = clasificar_documentos(expedientes.archivos(identificador))
     _guardar_inventario(identificador, clasificados)
@@ -1230,19 +1231,10 @@ async def cargar_expediente(archivos: list[UploadFile]) -> dict[str, Any]:
     }
 
 
-@aplicacion.post("/api/expedientes/{identificador}/documentos")
-async def agregar_documentos_expediente(
-    identificador: str, archivos: list[UploadFile]
+def _procesar_documentos_adicionales(
+    identificador: str, pares: list[tuple[str, bytes]]
 ) -> dict[str, Any]:
-    """Agrega documentos adicionales (.pdf, .docx, .xlsx, .xml o .zip) a un expediente."""
-    _verificar_expediente(identificador)
-    if not expedientes.existe(identificador):
-        raise HTTPException(status_code=404, detail="No existe ese expediente.")
-    pares: list[tuple[str, bytes]] = []
-    for archivo in archivos:
-        contenido = await archivo.read()
-        if contenido:
-            pares.append((archivo.filename or "documento", contenido))
+    """Agrega documentos adicionales a un expediente existente y recalcula su inventario."""
     try:
         agregados = expedientes.agregar_archivos(identificador, pares)
     except ValueError as error:
@@ -1250,7 +1242,10 @@ async def agregar_documentos_expediente(
     if not agregados:
         raise HTTPException(
             status_code=400,
-            detail="No se recibieron documentos admitidos o están vacíos.",
+            detail=(
+                "Ninguno de los archivos recibidos tiene un formato admitido "
+                "(PDF, Word, Excel, XML, imágenes, ZIP o RAR)."
+            ),
         )
     carpeta_real = expedientes.resolver_identificador(identificador)
     clasificados = clasificar_documentos(expedientes.archivos(carpeta_real))
@@ -1261,6 +1256,40 @@ async def agregar_documentos_expediente(
         "agregados": len(agregados),
         "documentos": _resumen_clasificados(clasificados),
     }
+
+
+@aplicacion.post("/api/expedientes")
+async def cargar_expediente(archivos: list[UploadFile]) -> dict[str, Any]:
+    """Recibe los documentos del expediente (incluyendo .xml, .zip y .rar) y los clasifica."""
+    pares: list[tuple[str, bytes]] = []
+    for archivo in archivos:
+        contenido = await archivo.read()
+        if contenido:
+            pares.append((archivo.filename or "documento", contenido))
+    if not pares:
+        raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+    return await asyncio.to_thread(_procesar_carga_expediente, pares)
+
+
+@aplicacion.post("/api/expedientes/{identificador}/documentos")
+async def agregar_documentos_expediente(
+    identificador: str, archivos: list[UploadFile]
+) -> dict[str, Any]:
+    """Agrega documentos adicionales (.pdf, .docx, .xlsx, .xml, .zip o .rar) a un expediente."""
+    _verificar_expediente(identificador)
+    if not expedientes.existe(identificador):
+        raise HTTPException(status_code=404, detail="No existe ese expediente.")
+    pares: list[tuple[str, bytes]] = []
+    for archivo in archivos:
+        contenido = await archivo.read()
+        if contenido:
+            pares.append((archivo.filename or "documento", contenido))
+    if not pares:
+        raise HTTPException(
+            status_code=400,
+            detail="No se recibieron documentos admitidos o están vacíos.",
+        )
+    return await asyncio.to_thread(_procesar_documentos_adicionales, identificador, pares)
 
 
 @aplicacion.post("/api/secop/consultar")

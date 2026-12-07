@@ -14,7 +14,7 @@ FROM python:3.12-slim AS runtime
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
+    && apt-get install -y --no-install-recommends tzdata libarchive-tools \
     && ln -snf /usr/share/zoneinfo/America/Bogota /etc/localtime \
     && echo "America/Bogota" > /etc/timezone \
     && rm -rf /var/lib/apt/lists/* \
@@ -45,4 +45,4 @@ EXPOSE 8065
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8065/salud', timeout=3)"]
 
-CMD ["uvicorn", "app.main:aplicacion", "--host", "0.0.0.0", "--port", "8065", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["sh", "-c", "python -m app.adaptadores.inicializar_bd && exec uvicorn app.main:aplicacion --host 0.0.0.0 --port 8065 --proxy-headers --forwarded-allow-ips '*'"]

@@ -143,8 +143,108 @@ def test_extraer_zip_respeta_limites_de_archivos_y_tamano(tmp_path, monkeypatch)
     pesado = io.BytesIO()
     with zipfile.ZipFile(pesado, "w") as zf:
         zf.writestr("grande.xml", "<Invoice>contenido mayor a diez bytes</Invoice>")
-    with pytest.raises(ValueError, match="50 MB"):
+    with pytest.raises(ValueError, match="descomprimidos"):
         expedientes.extraer_zip(identificador, pesado.getvalue())
+
+
+def test_extraer_rar_seguro_admite_documentos_y_valida_errores(tmp_path, monkeypatch) -> None:
+    import io
+    import rarfile
+    from dataclasses import dataclass
+    from app.servicios import ingesta
+
+    @dataclass
+    class EntradaRarFalsa:
+        filename: str
+        contenido: bytes = b""
+        directorio: bool = False
+        protegida: bool = False
+        file_size: int | None = None
+
+        def is_dir(self) -> bool:
+            return self.directorio
+
+        def needs_password(self) -> bool:
+            return self.protegida
+
+        def __post_init__(self) -> None:
+            if self.file_size is None:
+                self.file_size = len(self.contenido)
+
+    class RarFalso:
+        def __init__(self, entradas: list[EntradaRarFalsa]) -> None:
+            self._entradas = entradas
+
+        def __enter__(self) -> "RarFalso":
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        def infolist(self) -> list[EntradaRarFalsa]:
+            return self._entradas
+
+        def open(self, info: EntradaRarFalsa, _modo: str = "r") -> io.BytesIO:
+            return io.BytesIO(info.contenido)
+
+    expedientes = Expedientes(raiz=str(tmp_path))
+    identificador = expedientes.crear()
+    monkeypatch.setattr(ingesta, "_configurar_herramienta_rar", lambda: None)
+
+    # 1. Caso exitoso con subcarpeta, archivo ignorado y __MACOSX
+    entradas_ok = [
+        EntradaRarFalsa("subcarpeta", directorio=True),
+        EntradaRarFalsa("subcarpeta/factura.xml", b"<Invoice />"),
+        EntradaRarFalsa("subcarpeta/script.exe", b"MZ"),
+        EntradaRarFalsa("__MACOSX/._factura.xml", b"basura"),
+    ]
+    monkeypatch.setattr(rarfile, "RarFile", lambda _buf: RarFalso(entradas_ok))
+    guardados = expedientes.guardar_carga(identificador, "expediente.rar", b"Rar!\x1a\x07\x00")
+    assert len(guardados) == 1
+    assert guardados[0].endswith("factura.xml")
+
+    # 2. Path traversal (rar-slip)
+    monkeypatch.setattr(
+        rarfile,
+        "RarFile",
+        lambda _buf: RarFalso([EntradaRarFalsa("../../fuera.pdf", b"%PDF-1.4")]),
+    )
+    with pytest.raises(ValueError, match="Ruta transversal"):
+        expedientes.extraer_rar(identificador, b"Rar!")
+
+    # 3. Protegido con contraseña
+    monkeypatch.setattr(
+        rarfile,
+        "RarFile",
+        lambda _buf: RarFalso([EntradaRarFalsa("secreto.pdf", b"%PDF", protegida=True)]),
+    )
+    with pytest.raises(ValueError, match="contraseña"):
+        expedientes.extraer_rar(identificador, b"Rar!")
+
+    # 4. Límite de bytes descomprimidos
+    monkeypatch.setattr(ingesta, "MAX_BYTES_COMPRIMIDO", 10)
+    monkeypatch.setattr(
+        rarfile,
+        "RarFile",
+        lambda _buf: RarFalso([EntradaRarFalsa("grande.xml", b"<Invoice>muy grande</Invoice>")]),
+    )
+    with pytest.raises(ValueError, match="descomprimidos"):
+        expedientes.extraer_rar(identificador, b"Rar!")
+
+    # 5. Archivo dañado y herramienta ausente
+    def _fallar_danado(_buf):
+        raise rarfile.BadRarFile("corrupto")
+
+    monkeypatch.setattr(rarfile, "RarFile", _fallar_danado)
+    with pytest.raises(ValueError, match="dañado"):
+        expedientes.extraer_rar(identificador, b"no es rar")
+
+    def _fallar_herramienta(_buf):
+        raise rarfile.RarCannotExec("sin herramienta")
+
+    monkeypatch.setattr(rarfile, "RarFile", _fallar_herramienta)
+    with pytest.raises(ValueError, match="herramienta de extracción RAR"):
+        expedientes.extraer_rar(identificador, b"Rar!")
 
 
 def test_agregar_archivos_a_expediente_existente_evita_colisiones(tmp_path) -> None:

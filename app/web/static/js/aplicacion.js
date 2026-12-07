@@ -186,7 +186,16 @@ function conectarEventos() {
       }
       await iniciarNuevoContrato();
       if (inputPrincipal) {
-        inputPrincipal.files = inputModal.files;
+        if (typeof DataTransfer === "function") {
+          const transferencia = new DataTransfer();
+          for (const archivo of inputModal.files) {
+            transferencia.items.add(archivo);
+          }
+          inputPrincipal.files = transferencia.files;
+          inputModal.value = "";
+        } else {
+          inputPrincipal.files = inputModal.files;
+        }
       }
       cerrarModalApp("modal-nuevo-contrato");
       mostrarVista("vista-cargar");
@@ -872,7 +881,29 @@ function conectarEventos() {
     btnModAplicar.addEventListener("click", () => aplicarModificacionAlInforme({ descargarWord: false }));
   }
 
-  const zona = elemento("formulario-carga");
+  conectarZonaArrastre("formulario-carga", "archivos", "aviso-carga");
+  conectarZonaArrastre("formulario-carga-modal", "archivos-modal", "aviso-modal-nuevo");
+}
+
+function anunciarSeleccionArchivos(avisoId, archivos) {
+  const total = archivos ? archivos.length : 0;
+  if (!total) {
+    mostrarAviso(avisoId, "");
+    return;
+  }
+  const etiqueta = total === 1 ? "1 archivo listo para cargar." : `${total} archivos listos para cargar.`;
+  mostrarAviso(avisoId, etiqueta);
+}
+
+function conectarZonaArrastre(formularioId, inputId, avisoId) {
+  const zona = elemento(formularioId);
+  const entrada = elemento(inputId);
+  if (!zona || !entrada) return;
+
+  entrada.addEventListener("change", () => {
+    anunciarSeleccionArchivos(avisoId, entrada.files);
+  });
+
   for (const evento of ["dragenter", "dragover"]) {
     zona.addEventListener(evento, (e) => {
       e.preventDefault();
@@ -886,9 +917,9 @@ function conectarEventos() {
     });
   }
   zona.addEventListener("drop", (e) => {
-    if (e.dataTransfer && e.dataTransfer.files.length) {
-      elemento("archivos").files = e.dataTransfer.files;
-      mostrarAviso("aviso-analisis", `${e.dataTransfer.files.length} archivos listos para cargar.`);
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      entrada.files = e.dataTransfer.files;
+      anunciarSeleccionArchivos(avisoId, e.dataTransfer.files);
     }
   });
 }

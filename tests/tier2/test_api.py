@@ -113,6 +113,15 @@ def test_cargar_un_archivo_vacio_se_rechaza(cliente) -> None:
     assert "vacíos" in respuesta.json()["detail"]
 
 
+def test_cargar_un_archivo_con_formato_no_admitido_devuelve_mensaje_claro(cliente) -> None:
+    respuesta = cliente.post(
+        "/api/expedientes",
+        files=[("archivos", ("programa.exe", b"MZ-binario", "application/octet-stream"))],
+    )
+    assert respuesta.status_code == 400
+    assert "formato admitido" in respuesta.json()["detail"]
+
+
 def test_analizar_un_expediente_inexistente_devuelve_404(cliente) -> None:
     respuesta = cliente.post("/api/expedientes/inexistente/analizar", json={})
     assert respuesta.status_code == 404

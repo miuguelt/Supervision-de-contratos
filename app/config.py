@@ -79,6 +79,9 @@ class Configuracion:
             "postgres" if _texto("DATABASE_URL") else "sqlite",
         ).lower()
     )
+    bd_estricta: bool = field(
+        default_factory=lambda: _booleano("SUPERVISION_BD_ESTRICTA", False)
+    )
     ruta_sqlite: str = field(
         default_factory=lambda: _texto(
             "SUPERVISION_SQLITE_RUTA", os.path.join("datos", "supervision.db")

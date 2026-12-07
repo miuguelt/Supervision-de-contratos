@@ -236,6 +236,20 @@ export function pintarDocumentos(documentos) {
   actualizarResumenMenu();
 }
 
+function mostrarAvisoCarga(mensaje, esError = false) {
+  if (elemento("aviso-carga")) {
+    mostrarAviso("aviso-carga", mensaje, esError);
+  }
+  if (elemento("aviso-analisis")) {
+    mostrarAviso("aviso-analisis", mensaje, esError);
+  }
+}
+
+function conProgresoCarga(mensaje, operacion) {
+  const idVisible = elemento("aviso-carga") ? "aviso-carga" : "aviso-analisis";
+  return conProgreso(idVisible, mensaje, operacion);
+}
+
 async function quitarDocumentoExpediente(nombre) {
   if (!estado.expediente) return;
   try {
@@ -244,11 +258,11 @@ async function quitarDocumentoExpediente(nombre) {
       { method: "DELETE" }
     );
     pintarDocumentos(datos.documentos || []);
-    mostrarAviso("aviso-analisis", `Se quitó «${nombre}» del expediente.`);
+    mostrarAvisoCarga(`Se quitó «${nombre}» del expediente.`);
     cargarHistorico();
     cargarSalud();
   } catch (error) {
-    mostrarAviso("aviso-analisis", error.message, true);
+    mostrarAvisoCarga(error.message, true);
   }
 }
 
@@ -262,8 +276,7 @@ export async function agregarDocumentos(evento) {
   const boton = elemento("boton-agregar-documentos");
   boton.disabled = true;
   try {
-    const datos = await conProgreso(
-      "aviso-analisis",
+    const datos = await conProgresoCarga(
       "Agregando y clasificando los documentos adicionales",
       () =>
         pedir(`/api/expedientes/${estado.expediente}/documentos`, {
@@ -272,14 +285,13 @@ export async function agregarDocumentos(evento) {
         })
     );
     pintarDocumentos(datos.documentos);
-    mostrarAviso(
-      "aviso-analisis",
+    mostrarAvisoCarga(
       `Se agregaron documentos. Total en el expediente: ${datos.documentos.length}.`
     );
     cargarHistorico();
     cargarSalud();
   } catch (error) {
-    mostrarAviso("aviso-analisis", error.message, true);
+    mostrarAvisoCarga(error.message, true);
   } finally {
     entrada.value = "";
     boton.disabled = !estado.expediente;
@@ -289,8 +301,8 @@ export async function agregarDocumentos(evento) {
 export async function cargarArchivos(evento) {
   evento.preventDefault();
   const entrada = elemento("archivos");
-  if (!entrada.files.length) {
-    mostrarAviso("aviso-analisis", "Selecciona al menos un archivo.", true);
+  if (!entrada || !entrada.files || !entrada.files.length) {
+    mostrarAvisoCarga("Selecciona al menos un archivo.", true);
     return;
   }
   const cuerpo = new FormData();
@@ -298,10 +310,9 @@ export async function cargarArchivos(evento) {
     cuerpo.append("archivos", archivo);
   }
   const boton = elemento("boton-cargar");
-  boton.disabled = true;
+  if (boton) boton.disabled = true;
   try {
-    const datos = await conProgreso(
-      "aviso-analisis",
+    const datos = await conProgresoCarga(
       "Leyendo y clasificando los documentos; la primera vez puede tardar un minuto",
       () => pedir("/api/expedientes", { method: "POST", body: cuerpo })
     );
@@ -311,22 +322,21 @@ export async function cargarArchivos(evento) {
     estado.analisis = "";
     recordarContratoActivo(estado.borradorId);
     pintarDocumentos(datos.documentos);
-    mostrarAviso("aviso-analisis", `${datos.documentos.length} documentos listos y respaldados.`);
+    mostrarAvisoCarga(`${datos.documentos.length} documentos listos y respaldados.`);
     cargarHistorico();
     cargarSalud();
   } catch (error) {
-    mostrarAviso("aviso-analisis", error.message, true);
+    mostrarAvisoCarga(error.message, true);
   } finally {
-    boton.disabled = false;
+    if (boton) boton.disabled = false;
   }
 }
 
 export async function cargarEjemplo() {
   const boton = elemento("boton-ejemplo");
-  boton.disabled = true;
+  if (boton) boton.disabled = true;
   try {
-    const datos = await conProgreso(
-      "aviso-analisis",
+    const datos = await conProgresoCarga(
       "Cargando el expediente de ejemplo",
       () => pedir("/api/expedientes/ejemplo", { method: "POST" })
     );
@@ -336,13 +346,13 @@ export async function cargarEjemplo() {
     estado.analisis = "";
     recordarContratoActivo(estado.borradorId);
     pintarDocumentos(datos.documentos);
-    mostrarAviso("aviso-analisis", `${datos.documentos.length} documentos de ejemplo listos.`);
+    mostrarAvisoCarga(`${datos.documentos.length} documentos de ejemplo listos.`);
     cargarHistorico();
     cargarSalud();
   } catch (error) {
-    mostrarAviso("aviso-analisis", error.message, true);
+    mostrarAvisoCarga(error.message, true);
   } finally {
-    boton.disabled = false;
+    if (boton) boton.disabled = false;
   }
 }
 

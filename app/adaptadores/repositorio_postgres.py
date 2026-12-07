@@ -215,18 +215,23 @@ class RepositorioPostgres:
                 f"{self.configuracion.puerto}: {error}"
             ) from error
 
-    def preparar(self) -> None:
-        """Crea la base y el esquema si no existen. Es idempotente."""
-        self._crear_base_si_falta()
+    def preparar(self) -> bool:
+        """Crea la base y el esquema si no existen.
+
+        Devuelve ``True`` si creó la base de datos nueva o ``False`` si ya existía
+        y se omitió su creación. Es idempotente.
+        """
+        creada = self._crear_base_si_falta()
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
                 cursor.execute(ESQUEMA)
             conexion.commit()
+        return creada
 
-    def _crear_base_si_falta(self) -> None:
+    def _crear_base_si_falta(self) -> bool:
         try:
             with psycopg.connect(self.configuracion.conninfo()):
-                return
+                return False
         except psycopg.OperationalError as error:
             if "does not exist" not in str(error) and "no existe" not in str(error):
                 raise RepositorioNoDisponible(
@@ -238,6 +243,7 @@ class RepositorioPostgres:
             ) as conexion:
                 with conexion.cursor() as cursor:
                     cursor.execute(f'CREATE DATABASE "{self.configuracion.base}"')
+            return True
         except psycopg.Error as error:
             raise RepositorioNoDisponible(
                 f"No se pudo crear la base {self.configuracion.base}: {error}"

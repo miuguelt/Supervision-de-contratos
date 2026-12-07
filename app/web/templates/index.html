@@ -247,7 +247,7 @@
 
           <p class="aviso" id="aviso-contratos" role="status" aria-live="polite"></p>
           <input type="file" id="archivos-contrato-directo" multiple
-                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg" hidden
+                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.rar,.png,.jpg,.jpeg" hidden
                  aria-label="Seleccionar archivos adicionales para el contrato seleccionado">
 
           <div class="tabla-contenedor tabla-contenedor--maestro">
@@ -405,7 +405,7 @@
       </div>
       <p class="prosa">
         Se admiten archivos PDF, Word, Excel, XML de factura electrónica DIAN, imágenes (PNG, JPG)
-        y paquetes ZIP con documentos del expediente: estudios previos, estudio de mercado,
+        y paquetes comprimidos ZIP o RAR con documentos del expediente: estudios previos, estudio de mercado,
         cotizaciones, invitación pública, matriz de riesgos, certificado de disponibilidad
         presupuestal, informe de evaluación, exportación del SECOP II y, cuando el contrato ya esté
         en ejecución, pólizas, aprobación de garantías, facturas, planillas de seguridad social,
@@ -417,7 +417,7 @@
             <strong>Arrastra los archivos aquí</strong>
             <span>o selecciónalos desde tu equipo</span>
             <input type="file" id="archivos" name="archivos" multiple
-                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg">
+                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.rar,.png,.jpg,.jpeg">
           </label>
           <p id="ayuda-carga" class="ayuda">
             Los archivos quedan en la carpeta local del expediente. Nada se envía a terceros,
@@ -431,6 +431,7 @@
               Usar el expediente de ejemplo
             </button>
           </div>
+          <p class="aviso" id="aviso-carga" role="status" aria-live="polite"></p>
         </form>
 
         <div id="documentos" class="tabla-contenedor" hidden>
@@ -477,7 +478,7 @@
           </div>
           <div class="acciones">
             <input type="file" id="archivos-adicionales" multiple
-                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg" hidden
+                   accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.rar,.png,.jpg,.jpeg" hidden
                    aria-label="Seleccionar más documentos para agregar al expediente">
             <button type="button" class="boton" id="boton-agregar-documentos" disabled>
               Agregar más documentos
@@ -1717,7 +1718,7 @@
     </header>
     <div class="modal-app__cuerpo">
       <p class="prosa">
-        Carga los documentos del proceso o del contrato (PDF, Word, Excel, XML DIAN, imágenes o ZIP del SECOP II).
+        Carga los documentos del proceso o del contrato (PDF, Word, Excel, XML DIAN, imágenes, ZIP o RAR del SECOP II).
         El sistema creará el nuevo expediente automáticamente y lo abrirá en el flujo de trabajo.
       </p>
       <form id="formulario-carga-modal" class="zona-carga zona-carga--modal">
@@ -1725,7 +1726,7 @@
           <strong>Arrastra los archivos aquí</strong>
           <span>o selecciónalos desde tu equipo</span>
           <input type="file" id="archivos-modal" name="archivos" multiple
-                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.png,.jpg,.jpeg">
+                 accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.rar,.png,.jpg,.jpeg">
         </label>
         <p class="aviso" id="aviso-modal-nuevo" role="status" aria-live="polite"></p>
         <div class="acciones">

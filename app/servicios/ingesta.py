@@ -12,14 +12,17 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
 import uuid
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, IO
+
+import rarfile
 
 from app.adaptadores.clasificador import clasificar, clasificar_por_nombre, requiere_tablas
 from app.adaptadores.extractores import leer_documento
@@ -38,8 +41,24 @@ EXTENSIONES_ADMITIDAS = (
     ".jpg",
     ".jpeg",
 )
-MAX_ARCHIVOS_ZIP = 100
-MAX_BYTES_ZIP = 50 * 1024 * 1024  # 50 MB
+def _limite_entero_entorno(nombre: str, por_defecto: int) -> int:
+    """Lee un límite entero positivo desde una variable de entorno."""
+    bruto = (os.environ.get(nombre) or "").strip()
+    if not bruto:
+        return por_defecto
+    try:
+        valor = int(bruto)
+    except ValueError:
+        return por_defecto
+    return valor if valor > 0 else por_defecto
+
+
+MAX_ARCHIVOS_COMPRIMIDO = _limite_entero_entorno("SUPERVISION_MAX_ARCHIVOS_COMPRIMIDO", 200)
+MAX_BYTES_COMPRIMIDO = _limite_entero_entorno(
+    "SUPERVISION_MAX_BYTES_COMPRIMIDO", 150 * 1024 * 1024
+)  # 150 MB
+MAX_ARCHIVOS_ZIP = MAX_ARCHIVOS_COMPRIMIDO
+MAX_BYTES_ZIP = MAX_BYTES_COMPRIMIDO
 CARPETA_FUENTES = "fuentes"
 CARPETA_SALIDAS = "salidas"
 # Los Excel de materiales y las facturas de la modificación se guardan aparte: son
@@ -97,19 +116,58 @@ def nombre_seguro(nombre: str) -> str:
     return limpio or "documento"
 
 
-def _validar_ruta_zip(carpeta: str, nombre_entrada: str) -> str:
-    """Valida que una entrada de un archivo .zip no escape de la carpeta destino."""
+def _validar_ruta_comprimido(
+    carpeta: str, nombre_entrada: str, etiqueta: str = "ZIP"
+) -> str:
+    """Valida que una entrada de un paquete comprimido no escape de la carpeta destino."""
     normalizada = nombre_entrada.replace("\\", "/")
     if normalizada.startswith("/") or re.match(r"^[A-Za-z]:", normalizada):
-        raise ValueError(f"Ruta no permitida dentro del ZIP: {nombre_entrada}")
+        raise ValueError(f"Ruta no permitida dentro del {etiqueta}: {nombre_entrada}")
     partes = PurePosixPath(normalizada).parts
     if any(parte == ".." for parte in partes):
-        raise ValueError(f"Ruta transversal no permitida dentro del ZIP: {nombre_entrada}")
+        raise ValueError(f"Ruta transversal no permitida dentro del {etiqueta}: {nombre_entrada}")
     raiz_real = os.path.abspath(carpeta)
     objetivo = os.path.abspath(os.path.join(raiz_real, *partes))
     if os.path.commonpath([raiz_real, objetivo]) != raiz_real:
         raise ValueError(f"Ruta fuera de la carpeta del expediente: {nombre_entrada}")
     return nombre_seguro(normalizada)
+
+
+def _validar_ruta_zip(carpeta: str, nombre_entrada: str) -> str:
+    """Compatibilidad para validación de rutas dentro de archivos .zip."""
+    return _validar_ruta_comprimido(carpeta, nombre_entrada, etiqueta="ZIP")
+
+
+def _configurar_herramienta_rar() -> None:
+    """Configura la herramienta de extracción RAR (incluyendo ``tar.exe``/``bsdtar`` en Windows)."""
+    try:
+        rarfile.tool_setup()
+        return
+    except rarfile.RarCannotExec:
+        pass
+
+    candidatos = [shutil.which("bsdtar"), shutil.which("tar")]
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        candidatos.append(os.path.join(system_root, "System32", "tar.exe"))
+
+    for candidato in candidatos:
+        if not candidato or not os.path.isfile(candidato):
+            continue
+        try:
+            salida = subprocess.run(
+                [candidato, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+        except OSError:
+            continue
+        if "bsdtar" in (salida.stdout or "").lower() or "libarchive" in (salida.stdout or "").lower():
+            rarfile.BSDTAR_TOOL = candidato
+            rarfile.tool_setup(force=True)
+            return
 
 
 def _destino_unico(carpeta: str, nombre: str) -> str:
@@ -193,12 +251,15 @@ class Expedientes:
     def guardar_carga(
         self, identificador: str, nombre: str, contenido: bytes
     ) -> tuple[str, ...]:
-        """Guarda un archivo individual o extrae de forma segura un paquete .zip."""
+        """Guarda un archivo individual o extrae de forma segura un paquete .zip o .rar."""
         if not contenido:
             return ()
-        if nombre.lower().endswith(".zip"):
+        nombre_min = nombre.lower()
+        if nombre_min.endswith(".zip"):
             return self.extraer_zip(identificador, contenido)
-        if not nombre.lower().endswith(EXTENSIONES_ADMITIDAS):
+        if nombre_min.endswith(".rar"):
+            return self.extraer_rar(identificador, contenido)
+        if not nombre_min.endswith(EXTENSIONES_ADMITIDAS):
             return ()
         carpeta = self._ruta_fuentes(identificador)
         os.makedirs(carpeta, exist_ok=True)
@@ -207,50 +268,135 @@ class Expedientes:
             archivo.write(contenido)
         return (destino,)
 
-    def extraer_zip(self, identificador: str, contenido: bytes) -> tuple[str, ...]:
-        """Extrae archivos admitidos desde un .zip protegiendo contra zip-slip y zip-bomb."""
+    @staticmethod
+    def _mensaje_limite_bytes(etiqueta: str, max_bytes: int) -> str:
+        if max_bytes >= 1024 * 1024:
+            return f"El {etiqueta} supera el límite de {max_bytes // (1024 * 1024)} MB descomprimidos."
+        return f"El {etiqueta} supera el límite de {max_bytes} bytes descomprimidos."
+
+    def _extraer_comprimido(
+        self,
+        identificador: str,
+        entradas: Iterable[tuple[str, bool, int, Callable[[], IO[bytes]]]],
+        *,
+        etiqueta: str,
+        max_archivos: int,
+        max_bytes: int,
+    ) -> tuple[str, ...]:
+        """Extrae archivos admitidos desde un paquete comprimido controlando ruta, cantidad y tamaño."""
         carpeta = self._ruta_fuentes(identificador)
         os.makedirs(carpeta, exist_ok=True)
         guardados: list[str] = []
         total_bytes = 0
         total_archivos = 0
+        for nombre_entrada, es_dir, tamano_declarado, abrir_flujo in entradas:
+            if es_dir:
+                continue
+            normalizada = nombre_entrada.replace("\\", "/")
+            if normalizada.startswith("__MACOSX/"):
+                continue
+            nombre_limpio = _validar_ruta_comprimido(carpeta, nombre_entrada, etiqueta=etiqueta)
+            total_archivos += 1
+            if total_archivos > max_archivos:
+                raise ValueError(
+                    f"El {etiqueta} supera el máximo de {max_archivos} archivos permitidos."
+                )
+            if tamano_declarado < 0 or total_bytes + tamano_declarado > max_bytes:
+                raise ValueError(self._mensaje_limite_bytes(etiqueta, max_bytes))
+            if not nombre_limpio.lower().endswith(EXTENSIONES_ADMITIDAS):
+                continue
+            with abrir_flujo() as origen:
+                datos = origen.read(max_bytes - total_bytes + 1)
+            total_bytes += len(datos)
+            if total_bytes > max_bytes:
+                raise ValueError(self._mensaje_limite_bytes(etiqueta, max_bytes))
+            destino = _destino_unico(carpeta, nombre_limpio)
+            with open(destino, "wb") as salida:
+                salida.write(datos)
+            guardados.append(destino)
+        return tuple(guardados)
+
+    def extraer_zip(self, identificador: str, contenido: bytes) -> tuple[str, ...]:
+        """Extrae archivos admitidos desde un .zip protegiendo contra zip-slip y zip-bomb."""
         try:
             archivo_zip = zipfile.ZipFile(io.BytesIO(contenido))
         except zipfile.BadZipFile as error:
             raise ValueError("El archivo ZIP está dañado o no es válido.") from error
 
         with archivo_zip as zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                normalizada = info.filename.replace("\\", "/")
-                if normalizada.startswith("__MACOSX/"):
-                    continue
-                nombre_limpio = _validar_ruta_zip(carpeta, info.filename)
-                total_archivos += 1
-                if total_archivos > MAX_ARCHIVOS_ZIP:
-                    raise ValueError(
-                        f"El ZIP supera el máximo de {MAX_ARCHIVOS_ZIP} archivos permitidos."
+            entradas = (
+                (
+                    info.filename,
+                    info.is_dir(),
+                    info.file_size,
+                    lambda info=info: zf.open(info, "r"),
+                )
+                for info in zf.infolist()
+            )
+            return self._extraer_comprimido(
+                identificador,
+                entradas,
+                etiqueta="ZIP",
+                max_archivos=MAX_ARCHIVOS_ZIP,
+                max_bytes=MAX_BYTES_ZIP,
+            )
+
+    def extraer_rar(self, identificador: str, contenido: bytes) -> tuple[str, ...]:
+        """Extrae archivos admitidos desde un .rar protegiendo contra rar-slip y rar-bomb."""
+        _configurar_herramienta_rar()
+        try:
+            archivo_rar = rarfile.RarFile(io.BytesIO(contenido))
+        except rarfile.PasswordRequired as error:
+            raise ValueError(
+                "El archivo RAR está protegido con contraseña y no se puede descomprimir."
+            ) from error
+        except rarfile.RarCannotExec as error:
+            raise ValueError(
+                "No hay una herramienta de extracción RAR disponible en este entorno."
+            ) from error
+        except (rarfile.BadRarFile, rarfile.NotRarFile, rarfile.Error) as error:
+            raise ValueError("El archivo RAR está dañado o no es válido.") from error
+
+        def _abrir_entrada_rar(rf: rarfile.RarFile, info: rarfile.RarInfo) -> IO[bytes]:
+            if info.needs_password():
+                raise ValueError(
+                    "El archivo RAR está protegido con contraseña y no se puede descomprimir."
+                )
+            return rf.open(info, "r")
+
+        with archivo_rar as rf:
+            try:
+                entradas = (
+                    (
+                        info.filename,
+                        info.is_dir(),
+                        info.file_size,
+                        lambda info=info: _abrir_entrada_rar(rf, info),
                     )
-                if info.file_size < 0 or total_bytes + info.file_size > MAX_BYTES_ZIP:
-                    raise ValueError("El ZIP supera el límite de 50 MB descomprimidos.")
-                if not nombre_limpio.lower().endswith(EXTENSIONES_ADMITIDAS):
-                    continue
-                with zf.open(info, "r") as origen:
-                    datos = origen.read(MAX_BYTES_ZIP - total_bytes + 1)
-                total_bytes += len(datos)
-                if total_bytes > MAX_BYTES_ZIP:
-                    raise ValueError("El ZIP supera el límite de 50 MB descomprimidos.")
-                destino = _destino_unico(carpeta, nombre_limpio)
-                with open(destino, "wb") as salida:
-                    salida.write(datos)
-                guardados.append(destino)
-        return tuple(guardados)
+                    for info in rf.infolist()
+                )
+                return self._extraer_comprimido(
+                    identificador,
+                    entradas,
+                    etiqueta="RAR",
+                    max_archivos=MAX_ARCHIVOS_COMPRIMIDO,
+                    max_bytes=MAX_BYTES_COMPRIMIDO,
+                )
+            except rarfile.PasswordRequired as error:
+                raise ValueError(
+                    "El archivo RAR está protegido con contraseña y no se puede descomprimir."
+                ) from error
+            except rarfile.RarCannotExec as error:
+                raise ValueError(
+                    "No hay una herramienta de extracción RAR disponible en este entorno."
+                ) from error
+            except (rarfile.BadRarFile, rarfile.NotRarFile, rarfile.Error) as error:
+                raise ValueError("El archivo RAR está dañado o no es válido.") from error
 
     def agregar_archivos(
         self, identificador: str, archivos: Iterable[tuple[str, bytes]]
     ) -> tuple[str, ...]:
-        """Agrega documentos adicionales (incluyendo .zip y .xml) a un expediente existente."""
+        """Agrega documentos adicionales (incluyendo .zip, .rar y .xml) a un expediente existente."""
         if not self.existe(identificador):
             raise FileNotFoundError(f"No existe el expediente {identificador}.")
         guardados: list[str] = []

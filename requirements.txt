@@ -18,3 +18,4 @@ rapidocr-onnxruntime==1.4.4
 # preprocesamiento no debe irse con él sin que nadie se dé cuenta.
 opencv-python==5.1.0.95
 zxing-cpp==3.2.0.post1
+rarfile==4.2

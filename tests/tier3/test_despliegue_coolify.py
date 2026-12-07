@@ -39,6 +39,7 @@ def test_docker_compose_despliega_solo_la_aplicacion_en_red_coolify() -> None:
     assert entorno["TZ"] == "America/Bogota"
     assert entorno["TMPDIR"] == "/tmp"
     assert entorno["SUPERVISION_MOTOR_BD"] == "postgres"
+    assert entorno["SUPERVISION_BD_ESTRICTA"] == "true"
 
     montajes = servicio["volumes"]
     volumenes_declarados = datos["volumes"]
@@ -51,8 +52,8 @@ def test_docker_compose_despliega_solo_la_aplicacion_en_red_coolify() -> None:
     assert "${" not in "\n".join(montajes)
 
     # Variables externas exigidas: DATABASE_URL y SUPERVISION_SESION_SECRETO.
-    variables_interpoladas = sorted(set(re.findall(r"\$\{([A-Z0-9_]+)", contenido)))
-    assert variables_interpoladas == [
+    variables_exigidas = sorted(set(re.findall(r"\$\{([A-Z0-9_]+):\?", contenido)))
+    assert variables_exigidas == [
         "DATABASE_URL",
         "SUPERVISION_SESION_SECRETO",
     ]
@@ -68,5 +69,7 @@ def test_dockerfile_cumple_estandar_zona_horaria_y_usuario_no_privilegiado() -> 
     assert "USER appuser" in contenido
     assert "HEALTHCHECK" in contenido
     assert "--proxy-headers" in contenido
+    assert "app.adaptadores.inicializar_bd" in contenido
+    assert contenido.index("app.adaptadores.inicializar_bd") < contenido.index("uvicorn")
     assert "ejemplos/" not in contenido
     assert "doc/" not in contenido
