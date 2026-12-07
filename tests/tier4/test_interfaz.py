@@ -888,6 +888,9 @@ def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
     pagina.set_viewport_size({"width": ancho, "height": 900})
     pagina.wait_for_timeout(150)
 
+    idioma = pagina.evaluate("() => document.documentElement.lang")
+    assert idioma.lower().startswith("es")
+
     medidas = pagina.evaluate(
         """() => Array.from(document.querySelectorAll('main .tarjeta > p.prosa')).map((p) => {
             const estilo = getComputedStyle(p);
@@ -909,10 +912,32 @@ def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
     assert medidas
     for medida in medidas:
         assert medida["ancho"] >= medida["interior"] - 1
-        assert medida["division"] == "none"
         assert medida["corte"] == "normal"
-        esperada = "justify" if medida["interior"] >= 640 else "start"
-        assert medida["alineacion"] == esperada
+        if medida["interior"] >= 480:
+            assert medida["alineacion"] == "justify"
+            assert medida["division"] == "auto"
+        else:
+            assert medida["alineacion"] == "start"
+            assert medida["division"] == "none"
+
+    no_narrativos = pagina.evaluate(
+        """() => Array.from(
+            document.querySelectorAll('h1, h2, button, .boton, .vista__ceja, .barra-lateral__rotulo')
+        )
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => {
+                const estilo = getComputedStyle(el);
+                return {
+                    tag: el.tagName.toLowerCase(),
+                    alineacion: estilo.textAlign,
+                    division: estilo.hyphens,
+                };
+            })"""
+    )
+    assert no_narrativos
+    for item in no_narrativos:
+        assert item["division"] == "none"
+        assert item["alineacion"] != "justify"
 
 
 def test_el_texto_se_lee_completo_con_zoom_al_doscientos(pagina) -> None:

@@ -76,14 +76,40 @@ def _dependencias_ausentes() -> tuple[str, ...]:
     return tuple(faltan)
 
 
+def _apartar_el_almacen_del_equipo() -> None:
+    """Apunta la base, el almacén y los respaldos a carpetas temporales de la sesión.
+
+    Varias pruebas de servicios recargan ``app.main`` con las variables de entorno puestas
+    en una carpeta temporal y, al terminar, restauran las variables y lo vuelven a recargar.
+    Esa última recarga dejaba el módulo apuntando a la base del equipo, y lo que ocurriera
+    después —una prueba posterior, un hilo que todavía no había terminado— escribía ahí. La
+    guarda ``la_base_del_equipo_no_se_toca`` lo detectaba, pero cuando el daño ya estaba
+    hecho.
+
+    Fijarlas antes de recoger las pruebas quita el problema de raíz: restaurar «lo que
+    había» ya no es la base del equipo, sino una carpeta temporal. Se hace en
+    ``pytest_configure`` y no en una fixture para que ningún módulo de prueba pueda leer el
+    entorno antes.
+    """
+    import tempfile
+
+    base = tempfile.mkdtemp(prefix="supervision-pruebas-")
+    os.environ["SUPERVISION_SQLITE_RUTA"] = os.path.join(base, "datos", "supervision.db")
+    os.environ["SUPERVISION_ALMACEN"] = os.path.join(base, "almacen")
+    os.environ["SUPERVISION_RESPALDOS"] = os.path.join(base, "respaldos")
+    os.environ["SUPERVISION_PRUEBAS_BASE"] = base
+
+
 def pytest_configure(config) -> None:
-    """Avisa de las dependencias que faltan antes de la primera prueba.
+    """Aparta el almacén del equipo y avisa de las dependencias que faltan.
 
     El aviso se escribe en el informe del terminal y no en el encabezado, porque la
     configuración del proyecto corre con ``-q`` y el encabezado no se imprime. Cuando no
     falta nada no escribe nada: el aviso solo aparece si hace falta.
     """
     import sys
+
+    _apartar_el_almacen_del_equipo()
 
     faltan = _dependencias_ausentes()
     if not faltan:
@@ -104,6 +130,15 @@ def pytest_configure(config) -> None:
             informe.write_line(linea)
         else:  # pragma: no cover - solo si se corre sin informe de terminal
             print(linea, file=sys.stderr)
+
+
+def pytest_unconfigure(config) -> None:
+    """Borra la carpeta temporal de la sesión, si quedó algo escrito en ella."""
+    import shutil
+
+    base = os.environ.pop("SUPERVISION_PRUEBAS_BASE", "")
+    if base and os.path.isdir(base):
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def _huella(ruta: str) -> tuple[float, int] | None:

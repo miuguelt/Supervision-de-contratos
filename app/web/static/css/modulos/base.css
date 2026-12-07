@@ -38,12 +38,7 @@ body {
 
 /* ------------------------------------------------------------------ prosa (Regla 7.4) */
 
-.prosa,
-p,
-li,
-dd,
-legend,
-caption {
+:where(.prosa, p, li, dd, legend, caption) {
   inline-size: 100%;
   max-inline-size: 100%;
   min-inline-size: 0;
@@ -51,22 +46,95 @@ caption {
   word-break: normal;
   overflow-wrap: break-word;
   hyphens: none;
+  -webkit-hyphens: none;
+}
+
+:where(.prosa, p, li, dd) {
+  text-align: start;
+  text-align-last: start;
+  text-justify: inter-word;
 }
 
 .prosa {
-  text-align: start;
-  text-align-last: start;
   color: var(--tinta-suave);
 }
 
-/* La justificación depende del ancho real de la región, no del de la pantalla. */
-@container (min-inline-size: 40rem) {
-  .prosa,
-  .hallazgo__descripcion,
-  .hallazgo__recomendacion {
+/* La justificación y separación silábica dependen del ancho real de la región (>= 30rem). */
+@container (min-inline-size: 30rem) {
+  :where(
+    .prosa,
+    .hallazgo__descripcion,
+    .hallazgo__recomendacion,
+    main p,
+    main li,
+    main dd,
+    .modal-app p,
+    .modal-app li,
+    .modal-app dd,
+    .visor-modal p,
+    .visor-modal li,
+    .visor-modal dd
+  ) {
     text-align: justify;
     text-align-last: start;
+    text-justify: inter-word;
+    hyphens: auto;
+    -webkit-hyphens: auto;
   }
+}
+
+/* Elementos no narrativos conservan su alineación propia y no dividen palabras. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+button,
+.boton,
+code,
+pre,
+.codigo,
+.mono,
+.hallazgo__regla,
+.modal-acceso__nota-google,
+.zona-carga__etiqueta :is(p, li),
+.entrega-toast {
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+nav :is(p, li),
+[role="tablist"] :is(p, li),
+.barra-lateral :is(p, li),
+.barra-superior :is(p, li),
+.vista__ceja,
+.panel-resumen__ceja,
+.modal-app__ceja,
+.visor-modal__ceja,
+.barra-lateral__rotulo,
+.entrega-publica-meta,
+.entrega-tarjeta__meta,
+.entrega-tarjeta__traza,
+.contrato-subdato,
+.barra-lote-contratos__resumen,
+.aviso,
+.menu-aviso,
+.tarjeta__insignia,
+.insignia,
+.etiqueta,
+.chip,
+.pildora-filtro,
+.entrega-cifra :is(p, dd),
+.entrega-metrica :is(p, dd),
+.resumen__ficha :is(p, dd),
+.vacio :is(p, li),
+.vista-vacia :is(p, li),
+table :is(p, li, dd) {
+  text-align: start;
+  text-align-last: start;
+  hyphens: none;
+  -webkit-hyphens: none;
 }
 
 .pie {

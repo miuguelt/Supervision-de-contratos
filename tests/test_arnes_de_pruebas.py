@@ -50,3 +50,33 @@ def test_un_modulo_inexistente_se_reporta_como_ausente(monkeypatch) -> None:
     )
 
     assert conftest._dependencias_ausentes() == ("paquete-inventado",)
+
+
+def test_la_base_el_almacen_y_los_respaldos_apuntan_fuera_del_proyecto() -> None:
+    """Ninguna prueba debe poder escribir en los datos reales del supervisor.
+
+    Antes bastaba con que un módulo restaurara las variables de entorno y recargara
+    ``app.main`` para que el módulo quedara apuntando a la base del equipo. Ahora las
+    variables se apartan antes de recoger las pruebas, así que «lo que había» también es
+    temporal.
+    """
+    import os
+
+    raiz = os.path.abspath(conftest.RAIZ)
+    for variable in (
+        "SUPERVISION_SQLITE_RUTA",
+        "SUPERVISION_ALMACEN",
+        "SUPERVISION_RESPALDOS",
+    ):
+        valor = os.environ.get(variable, "")
+        assert valor, f"{variable} debería estar apartada durante las pruebas"
+        assert not os.path.abspath(valor).startswith(raiz), f"{variable} apunta a {valor}"
+
+
+def test_la_carpeta_apartada_queda_registrada_para_borrarse() -> None:
+    import os
+
+    base = os.environ.get("SUPERVISION_PRUEBAS_BASE", "")
+
+    assert base, "la carpeta de la sesión debería estar registrada"
+    assert os.path.isdir(base)

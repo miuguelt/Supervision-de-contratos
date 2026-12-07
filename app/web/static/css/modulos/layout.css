@@ -459,6 +459,7 @@
 }
 
 .vista {
+  container-type: inline-size;
   inline-size: 100%;
   max-inline-size: 100%;
   min-inline-size: 0;
@@ -475,6 +476,12 @@
   gap: 0.75rem 1.25rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--borde);
+}
+
+.vista__cabecera > :first-child {
+  flex: 1 1 22rem;
+  min-inline-size: 0;
+  container-type: inline-size;
 }
 
 .vista__cabecera h1 {

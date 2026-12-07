@@ -109,12 +109,65 @@
     }
 
     .hoja {
+      container-type: inline-size;
+      inline-size: 100%;
       max-inline-size: 62rem;
       margin: 1rem auto 2rem;
       background: var(--superficie);
       border: 1px solid var(--borde);
       border-radius: 10px;
       padding: 1.5rem 1.75rem;
+    }
+
+    :where(.hoja p, .hoja li, .hoja dd) {
+      inline-size: 100%;
+      max-inline-size: 100%;
+      min-inline-size: 0;
+      text-align: start;
+      text-align-last: start;
+      text-justify: inter-word;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
+      hyphens: none;
+      -webkit-hyphens: none;
+    }
+
+    @container (min-inline-size: 30rem) {
+      :where(.hoja p, .hoja li, .hoja dd) {
+        text-align: justify;
+        text-align-last: start;
+        text-justify: inter-word;
+        hyphens: auto;
+        -webkit-hyphens: auto;
+      }
+    }
+
+    h1,
+    h2,
+    h3,
+    button,
+    .btn,
+    code,
+    pre,
+    .membrete__ceja,
+    .membrete__sub,
+    .resumen-cifra,
+    .num,
+    .insignia,
+    .firma-caja,
+    .barra-acciones,
+    figcaption,
+    table :is(p, li, dd) {
+      hyphens: none;
+      -webkit-hyphens: none;
+    }
+
+    .membrete__ceja,
+    .membrete__sub,
+    table :is(p, li, dd) {
+      text-align: start;
+      text-align-last: start;
     }
 
     .membrete {
