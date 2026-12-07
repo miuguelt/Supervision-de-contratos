@@ -409,13 +409,13 @@ function asegurarModalCamaraDOM() {
     <div class="modal-app__superficie modal-camara__superficie">
       <header class="modal-app__cabeza modal-camara__cabeza">
         <div class="modal-camara__titulo-bloque">
-          <p class="modal-app__ceja" id="modal-camara-ceja">Registro fotográfico del elemento</p>
           <h2 id="modal-camara-titulo">Tomar fotos</h2>
+          <span class="modal-camara__meta" id="modal-camara-ceja"></span>
         </div>
         <button type="button" class="boton boton--compacto" id="camara-btn-cerrar">Cerrar</button>
       </header>
       <div class="modal-app__cuerpo modal-camara__cuerpo">
-        <div class="modal-camara__escena">
+        <div class="modal-camara__escena" id="camara-escena">
           <div class="camara-estado-fila">
             <p class="aviso" id="camara-estado" role="status" aria-live="polite"></p>
             <button type="button" class="boton boton--compacto" id="camara-btn-reintentar" hidden>
@@ -427,38 +427,37 @@ function asegurarModalCamaraDOM() {
             <video id="camara-video" autoplay playsinline muted></video>
             <div class="camara-visor-flash" id="camara-visor-flash" aria-hidden="true"></div>
           </div>
-          <div class="camara-controles-vivo" id="camara-controles-vivo">
-            <button type="button" class="boton boton--principal camara-btn-disparo" id="camara-btn-disparar">
-              Tomar foto
-            </button>
-            <button type="button" class="boton boton--compacto" id="camara-btn-voltear">
-              Cambiar cámara
-            </button>
-          </div>
+        </div>
+        <div class="camara-barra">
           <div class="camara-respaldo" id="camara-respaldo">
             <label class="boton boton--compacto camara-respaldo__btn" id="camara-lbl-nativa">
               Abrir cámara del celular
               <input type="file" id="camara-input-nativa" class="solo-lector" accept="image/*" capture="environment">
             </label>
             <label class="boton boton--compacto camara-respaldo__btn" id="camara-lbl-galeria">
-              Elegir de galería o PDF
-              <input type="file" id="camara-input-galeria" class="solo-lector" accept="image/*,.pdf" multiple>
+              <span class="camara-galeria-largo">Elegir de galería o PDF</span>
+              <span class="camara-galeria-corto" aria-hidden="true">Galería o PDF</span>
+              <input type="file" id="camara-input-galeria" class="solo-lector" accept="image/*,.pdf" multiple aria-label="Elegir de galería o PDF">
             </label>
+          </div>
+          <div class="camara-controles-vivo" id="camara-controles-vivo">
+            <button type="button" class="boton boton--principal camara-btn-disparo" id="camara-btn-disparar">
+              Tomar foto
+            </button>
+            <button type="button" class="boton boton--compacto camara-btn-voltear" id="camara-btn-voltear" aria-label="Cambiar cámara">
+              <span class="camara-voltear-largo">Cambiar cámara</span>
+              <span class="camara-voltear-corto" aria-hidden="true">Cambiar</span>
+            </button>
           </div>
         </div>
         <footer class="modal-camara__pie">
           <div class="camara-tira-caja" id="camara-tira-caja" hidden>
-            <div class="camara-tira__cabeza">
-              <p class="camara-tira__titulo" id="camara-tira-titulo">Fotos listas para guardar (0)</p>
-              <span class="camara-tira__pista">Toca una miniatura para ampliarla</span>
-            </div>
-            <div class="camara-tira" id="camara-tira"></div>
+            <p class="solo-lector" id="camara-tira-titulo">Fotos listas para guardar (0)</p>
+            <div class="camara-tira" id="camara-tira" title="Toca una miniatura para ampliarla"></div>
           </div>
-          <div class="acciones camara-pie">
-            <button type="button" class="boton boton--principal camara-btn-guardar" id="camara-btn-guardar" disabled>
-              Guardar fotos
-            </button>
-          </div>
+          <button type="button" class="boton boton--principal camara-btn-guardar" id="camara-btn-guardar" disabled>
+            Guardar fotos
+          </button>
         </footer>
       </div>
     </div>
@@ -489,13 +488,15 @@ export function abrirModalCamara({ titulo, fotosExistentes = 0, onSubirFotos }) 
   const btnGuardar = dialogo.querySelector("#camara-btn-guardar");
   const btnCerrar = dialogo.querySelector("#camara-btn-cerrar");
 
-  if (tituloEl) tituloEl.textContent = titulo || "Tomar fotos";
+  if (tituloEl) {
+    tituloEl.textContent = titulo || "Tomar fotos";
+    tituloEl.title = titulo || "Tomar fotos";
+  }
   if (cejaEl) {
     cejaEl.textContent =
-      fotosExistentes > 0
-        ? `Registro fotográfico · ${fotosExistentes} ya guardada(s)`
-        : "Registro fotográfico del elemento";
+      fotosExistentes > 0 ? `${fotosExistentes} ya guardada(s)` : "";
   }
+  dialogo.classList.remove("modal-camara--vivo");
 
   if (dialogo._camaraAbort) {
     dialogo._camaraAbort.abort();
@@ -634,13 +635,17 @@ export function abrirModalCamara({ titulo, fotosExistentes = 0, onSubirFotos }) 
     }
   }
 
-  function ponerEstado(texto, esAlerta = false) {
+  // Con la cámara en vivo, los avisos informativos solo se anuncian al lector de
+  // pantalla; las alertas y la carga sí se muestran como etiqueta sobre el visor.
+  function ponerEstado(texto, esAlerta = false, { discreto = false } = {}) {
     if (!estadoEl) return;
     estadoEl.textContent = texto;
     estadoEl.classList.toggle("aviso--error", esAlerta);
+    estadoEl.classList.toggle("solo-lector", discreto && !esAlerta);
   }
 
   function modoRespaldo({ mostrarReintentar = false, mensaje = "", esAlerta = false } = {}) {
+    dialogo.classList.remove("modal-camara--vivo");
     if (visorCaja) visorCaja.hidden = true;
     if (controlesVivo) controlesVivo.hidden = true;
     if (btnReintentar) btnReintentar.hidden = !mostrarReintentar;
@@ -718,6 +723,7 @@ export function abrirModalCamara({ titulo, fotosExistentes = 0, onSubirFotos }) 
         return;
       }
       flujoActual = stream;
+      dialogo.classList.add("modal-camara--vivo");
       if (visorCaja) visorCaja.hidden = false;
       if (controlesVivo) controlesVivo.hidden = false;
       if (lenteBadge) {
@@ -766,7 +772,9 @@ export function abrirModalCamara({ titulo, fotosExistentes = 0, onSubirFotos }) 
       ponerEstado(
         facingMode === "environment"
           ? "Cámara trasera lista. Toca «Tomar foto» tantas veces como necesites."
-          : "Cámara frontal lista. Toca «Tomar foto» tantas veces como necesites."
+          : "Cámara frontal lista. Toca «Tomar foto» tantas veces como necesites.",
+        false,
+        { discreto: true }
       );
     } catch (err) {
       const nombre = String(err?.name || "");
@@ -888,7 +896,9 @@ export function abrirModalCamara({ titulo, fotosExistentes = 0, onSubirFotos }) 
       }
     }
     actualizarTira();
-    ponerEstado(`Foto #${capturas.length} agregada. Toma otra o toca «Guardar».`);
+    ponerEstado(`Foto #${capturas.length} agregada. Toma otra o toca «Guardar».`, false, {
+      discreto: true,
+    });
   }
 
   function agregarArchivosATira(lista) {

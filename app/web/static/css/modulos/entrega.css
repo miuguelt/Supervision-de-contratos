@@ -812,44 +812,66 @@ a.boton {
   background: var(--alta);
 }
 
-/* Modal de cámara en vivo y tira de fotos */
+/* Modal de cámara en vivo y tira de fotos.
+   El visor se queda con todo el alto que no usan la cabecera, la barra de
+   acciones y el pie, y muestra el cuadro completo (object-fit: contain). */
 .modal-camara {
-  max-inline-size: min(42rem, calc(100vw - 1.5rem));
   inline-size: 100%;
-  max-block-size: 92dvh;
+  max-inline-size: min(60rem, calc(100vw - 1.5rem));
+  block-size: min(94dvh, 56rem);
+  max-block-size: 94dvh;
 }
 
 .modal-camara__superficie {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 100%;
   max-inline-size: 100%;
-  max-block-size: 92dvh;
+  max-block-size: none;
   overflow: hidden;
 }
 
 .modal-camara__cabeza {
+  align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 1.1rem;
-  max-block-size: 24dvh;
-  overflow-y: auto;
-  align-items: flex-start;
+  padding: 0.55rem 0.75rem 0.55rem 1.1rem;
 }
 
 .modal-camara__titulo-bloque {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
   flex: 1 1 auto;
   min-inline-size: 0;
 }
 
 .modal-camara__titulo-bloque h2 {
-  font-size: clamp(0.98rem, 0.92rem + 0.3vw, 1.15rem);
-  line-height: 1.28;
-  overflow-wrap: break-word;
-  hyphens: none;
+  margin: 0;
+  min-inline-size: 0;
+  font-size: clamp(0.98rem, 0.92rem + 0.3vw, 1.12rem);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modal-camara__meta {
+  flex: 0 0 auto;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--tinta-suave);
+  white-space: nowrap;
+}
+
+.modal-camara__meta:empty {
+  display: none;
 }
 
 .modal-camara__cuerpo {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0;
   gap: 0;
   overflow: hidden;
@@ -858,21 +880,20 @@ a.boton {
 }
 
 .modal-camara__escena {
-  overflow-y: auto;
-  padding: 0.85rem 1.15rem;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  padding: 0.85rem 1.1rem;
+  min-block-size: 0;
   min-inline-size: 0;
+  overflow-y: auto;
 }
 
-.modal-camara__pie {
-  border-top: 1px solid var(--borde);
-  background: var(--superficie);
-  padding: 0.7rem 1.15rem calc(0.75rem + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+.modal-camara--vivo .modal-camara__escena {
+  padding: 0;
+  overflow: hidden;
+  background: #0f1720;
 }
 
 .camara-estado-fila {
@@ -883,15 +904,41 @@ a.boton {
   justify-content: space-between;
 }
 
+/* En vivo, el estado flota sobre el borde inferior del visor y no le resta alto. */
+.modal-camara--vivo .camara-estado-fila {
+  position: absolute;
+  inset-inline: 0.6rem;
+  inset-block-end: 0.6rem;
+  z-index: 3;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.modal-camara--vivo .camara-estado-fila > * {
+  pointer-events: auto;
+}
+
+.modal-camara--vivo #camara-estado:not(.solo-lector) {
+  max-inline-size: 100%;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 32, 0.82);
+  color: #ffffff;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.modal-camara--vivo #camara-estado.aviso--error {
+  background: var(--alta);
+}
+
 .camara-visor-caja {
   position: relative;
-  width: 100%;
-  border-radius: 10px;
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-block-size: 10rem;
   overflow: hidden;
-  border: 1px solid var(--borde);
   background: #0f1720;
-  display: grid;
-  place-items: center;
 }
 
 .camara-lente-badge {
@@ -908,9 +955,11 @@ a.boton {
 }
 
 .camara-visor-caja video {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: 100%;
-  max-height: 42vh;
+  inline-size: 100%;
+  block-size: 100%;
   object-fit: contain;
 }
 
@@ -927,22 +976,22 @@ a.boton {
   opacity: 0.72;
 }
 
-.camara-controles-vivo {
+/* Barra de acciones: respaldo arriba cuando no hay cámara en vivo; una sola
+   fila (galería, disparador y cambio de lente) cuando sí la hay. */
+.camara-barra {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
   align-items: center;
-  justify-content: space-between;
-}
-
-.camara-btn-disparo {
-  flex: 1 1 12rem;
-  min-height: 48px;
+  gap: 0.6rem;
+  padding: 0.65rem 1.1rem;
+  border-top: 1px solid var(--borde);
+  background: var(--superficie);
 }
 
 .camara-respaldo {
   display: flex;
   flex-wrap: wrap;
+  flex: 1 1 100%;
   gap: 0.5rem;
 }
 
@@ -956,39 +1005,93 @@ a.boton {
   text-align: center;
 }
 
-.camara-tira__cabeza {
+.camara-controles-vivo {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem 0.75rem;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.6rem;
+  min-inline-size: 0;
 }
 
-.camara-tira__titulo {
-  margin: 0;
-  font-size: 0.9rem;
-  font-weight: 700;
+.camara-btn-disparo {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-height: 48px;
 }
 
-.camara-tira__pista {
-  font-size: 0.78rem;
-  color: var(--tinta-suave);
+.camara-btn-voltear {
+  flex: 0 0 auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.camara-galeria-corto,
+.camara-voltear-corto {
+  display: none;
+}
+
+.modal-camara--vivo .camara-barra {
+  flex-wrap: nowrap;
+}
+
+.modal-camara--vivo .camara-respaldo {
+  flex: 0 0 auto;
+}
+
+.modal-camara--vivo #camara-lbl-nativa {
+  display: none;
+}
+
+.modal-camara--vivo .camara-respaldo__btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.modal-camara--vivo .camara-galeria-largo {
+  display: none;
+}
+
+.modal-camara--vivo .camara-galeria-corto {
+  display: inline;
+}
+
+/* Pie: miniaturas a la izquierda y botón de guardar a la derecha. */
+.modal-camara__pie {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 1.1rem calc(0.6rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--borde);
+  background: var(--superficie-alterna);
+}
+
+.camara-tira-caja {
+  flex: 1 1 auto;
+  min-inline-size: 0;
 }
 
 .camara-tira {
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
-  gap: 0.7rem;
-  padding: 0.6rem 0.45rem 0.25rem 0.2rem;
+  gap: 0.6rem;
+  padding: 0.45rem 0.5rem 0.2rem 0.1rem;
   -webkit-overflow-scrolling: touch;
 }
 
 .camara-tira__item {
   position: relative;
   flex: 0 0 auto;
-  width: 80px;
-  height: 80px;
+  width: 56px;
+  height: 56px;
+}
+
+.camara-tira__item .entrega-miniatura__borrar {
+  top: -6px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  font-size: 0.9rem;
 }
 
 .camara-tira__vista {
@@ -996,7 +1099,7 @@ a.boton {
   height: 100%;
   padding: 0;
   border: 1px solid var(--borde);
-  border-radius: 9px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--superficie-alterna);
   cursor: pointer;
@@ -1014,22 +1117,23 @@ a.boton {
   width: 100%;
   height: 100%;
   border: 1px solid var(--borde);
-  border-radius: 9px;
-  background: var(--superficie-alterna);
+  border-radius: 8px;
+  background: var(--superficie);
   color: var(--acento-fuerte);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   display: grid;
   place-items: center;
 }
 
-.camara-pie {
-  margin-block-start: 0;
+.camara-btn-guardar {
+  flex: 1 1 auto;
+  min-height: 46px;
 }
 
-.camara-btn-guardar {
-  width: 100%;
-  min-height: 46px;
+.camara-tira-caja:not([hidden]) + .camara-btn-guardar {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* Visor carrusel de fotos */
@@ -1228,27 +1332,38 @@ a.boton {
   }
 
   .modal-camara__superficie {
-    block-size: 100dvh;
-    max-block-size: 100dvh;
     border-radius: 0;
     border: 0;
   }
 
   .modal-camara__cabeza {
-    max-block-size: 22dvh;
-    padding: 0.6rem 0.85rem;
+    padding: 0.45rem 0.6rem 0.45rem 0.85rem;
   }
 
   .modal-camara__escena {
     padding: 0.65rem 0.85rem;
   }
 
-  .modal-camara__pie {
-    padding: 0.65rem 0.85rem calc(0.75rem + env(safe-area-inset-bottom));
+  .camara-barra {
+    gap: 0.5rem;
+    padding: 0.55rem 0.85rem;
   }
 
-  .camara-visor-caja video {
-    max-height: 30dvh;
+  .modal-camara--vivo .camara-respaldo__btn,
+  .camara-btn-voltear {
+    padding-inline: 0.7rem;
+  }
+
+  .camara-voltear-largo {
+    display: none;
+  }
+
+  .camara-voltear-corto {
+    display: inline;
+  }
+
+  .modal-camara__pie {
+    padding: 0.5rem 0.85rem calc(0.6rem + env(safe-area-inset-bottom));
   }
 
   .modal-visor-foto {
