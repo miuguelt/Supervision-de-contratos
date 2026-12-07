@@ -2,7 +2,8 @@
 <html lang="es-CO">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6f8b">
   <title>Verificación de entrega — SENA CGAO</title>
   <link rel="stylesheet" href="/estaticos/css/estilos.css">
 </head>
@@ -11,14 +12,18 @@
     <header class="tarjeta entrega-publica-cabecera">
       <p class="vista__ceja">SENA · Centro de Gestión Agroempresarial del Oriente</p>
       <div class="entrega-publica-cabecera__fila">
-        <div>
+        <div class="entrega-publica-cabecera__titulo">
           <h1 id="pub-titulo">Verificación de entrega</h1>
-          <p class="prosa" id="pub-contrato-meta">Cargando información del contrato…</p>
+          <p class="entrega-publica-meta" id="pub-contrato-meta">Cargando información del contrato…</p>
         </div>
         <a class="boton boton--compacto" id="pub-btn-reporte-general" target="_blank" rel="noopener" hidden>
           Imprimir reporte
         </a>
       </div>
+      <details class="entrega-objeto-detalle" id="pub-objeto-detalle" hidden>
+        <summary>Ver objeto del contrato</summary>
+        <p class="prosa" id="pub-objeto-texto"></p>
+      </details>
     </header>
 
     <section class="tarjeta" id="pub-error-caja" hidden aria-live="polite">
@@ -40,11 +45,14 @@
           <button type="button" class="boton boton--compacto" id="pub-btn-editar-nombre">Cambiar nombre</button>
         </div>
 
-        <div id="pub-ident-formulario">
+        <div id="pub-ident-formulario" class="entrega-ident-formulario">
           <label class="campo" for="pub-verificador-nombre">
             <span>Tu nombre completo (obligatorio para registrar entregas o fotos)</span>
-            <input type="text" id="pub-verificador-nombre" autocomplete="name"
-                   placeholder="Ej. Laura Gómez — Almacén">
+            <div class="entrega-ident-fila">
+              <input type="text" id="pub-verificador-nombre" autocomplete="name"
+                     placeholder="Ej. Laura Gómez — Almacén">
+              <button type="button" class="boton boton--principal" id="pub-btn-confirmar-nombre">Listo</button>
+            </div>
           </label>
         </div>
 
@@ -71,7 +79,7 @@
           </div>
         </details>
 
-        <p class="aviso" id="pub-aviso-general" role="status" aria-live="polite"></p>
+        <p class="aviso" id="pub-aviso-general" role="status" aria-live="polite" hidden></p>
       </section>
 
       <section class="tarjeta" aria-labelledby="pub-progreso-titulo">
@@ -80,16 +88,39 @@
             <h2 id="pub-progreso-titulo">Avance acumulado</h2>
             <span class="tarjeta__insignia" id="pub-resumen-conteo">0 de 0</span>
           </div>
-          <strong id="pub-porcentaje">0 %</strong>
+          <strong class="entrega-porcentaje-num" id="pub-porcentaje">0 %</strong>
         </div>
         <div class="dashboard-progreso__barra" aria-hidden="true">
           <div class="dashboard-progreso__relleno" id="pub-barra" style="width: 0%"></div>
+        </div>
+
+        <div class="entrega-resumen-cifras" id="pub-metricas-resumen">
+          <div class="entrega-cifra">
+            <span>Recibidos</span>
+            <strong id="pub-metrica-recibidos">0</strong>
+          </div>
+          <div class="entrega-cifra">
+            <span>Parciales</span>
+            <strong id="pub-metrica-parciales">0</strong>
+          </div>
+          <div class="entrega-cifra">
+            <span>Pendientes</span>
+            <strong id="pub-metrica-pendientes">0</strong>
+          </div>
+          <div class="entrega-cifra">
+            <span>Fotos</span>
+            <strong id="pub-metrica-fotos">0</strong>
+          </div>
         </div>
 
         <div class="entrega-pestanas" role="tablist" aria-label="Vistas de entrega">
           <button type="button" class="boton boton--compacto boton--principal" role="tab"
                   aria-selected="true" data-pub-vista="elementos" id="pub-tab-elementos">
             Elementos
+          </button>
+          <button type="button" class="boton boton--compacto" role="tab"
+                  aria-selected="false" data-pub-vista="fotos" id="pub-tab-fotos">
+            Fotos (0)
           </button>
           <button type="button" class="boton boton--compacto" role="tab"
                   aria-selected="false" data-pub-vista="recibidas" id="pub-tab-recibidas">
@@ -102,7 +133,7 @@
         <section class="tarjeta entrega-controles-lista" aria-label="Buscar y filtrar elementos">
           <label class="campo entrega-buscador" for="pub-buscar">
             <span class="solo-lector">Buscar elemento</span>
-            <input type="search" id="pub-buscar" placeholder="Buscar elemento por nombre o número…">
+            <input type="search" id="pub-buscar" placeholder="Buscar elemento o número…">
           </label>
           <div class="entrega-filtros" role="group" aria-label="Filtrar elementos">
             <button type="button" class="boton boton--compacto boton--principal" data-pub-filtro="todos">Todos</button>
@@ -114,6 +145,20 @@
 
         <section class="entrega-lista" id="pub-lista" aria-label="Elementos del contrato"></section>
       </div>
+
+      <section class="tarjeta" id="pub-panel-fotos" hidden aria-label="Galería de fotos de entrega">
+        <div class="tarjeta__cabeza">
+          <div class="tarjeta__titulo-grupo">
+            <h2>Fotos tomadas</h2>
+            <span class="tarjeta__insignia" id="pub-fotos-conteo">0</span>
+          </div>
+          <div class="entrega-filtros-compactos" role="group" aria-label="Filtrar fotos">
+            <button type="button" class="boton boton--compacto boton--principal" data-pub-fotos-filtro="todas">Todas</button>
+            <button type="button" class="boton boton--compacto" data-pub-fotos-filtro="en_curso">Esta recibida</button>
+          </div>
+        </div>
+        <div id="pub-fotos-lista" class="entrega-galeria-consolidada"></div>
+      </section>
 
       <section class="tarjeta" id="pub-panel-recibidas" hidden aria-label="Historial de recibidas">
         <div class="tarjeta__cabeza">
@@ -139,18 +184,36 @@
 
   <div class="entrega-toast" id="pub-toast" role="status" aria-live="polite" hidden></div>
 
-  <dialog class="modal-app" id="pub-modal-foto" hidden aria-labelledby="pub-modal-foto-titulo" aria-modal="true">
-    <div class="modal-app__superficie">
+  <dialog class="modal-app modal-visor-foto" id="pub-modal-foto" hidden aria-labelledby="pub-modal-foto-titulo" aria-modal="true">
+    <div class="modal-app__superficie modal-visor-foto__superficie">
       <header class="modal-app__cabeza">
         <div>
           <p class="modal-app__ceja">Evidencia registrada</p>
           <h2 id="pub-modal-foto-titulo">Foto de entrega</h2>
         </div>
-        <button type="button" class="boton boton--compacto" id="pub-cerrar-modal-foto">Cerrar</button>
+        <div class="acciones">
+          <a id="pub-modal-foto-descargar" class="boton boton--compacto" download hidden>Descargar</a>
+          <button type="button" class="boton boton--compacto" id="pub-cerrar-modal-foto">Cerrar</button>
+        </div>
       </header>
       <div class="modal-app__cuerpo entrega-modal-foto__cuerpo">
-        <img id="pub-modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
-        <p class="prosa" id="pub-modal-foto-meta"></p>
+        <div class="visor-foto-carrusel" id="pub-modal-foto-carrusel" hidden>
+          <button type="button" class="boton boton--compacto" id="pub-modal-foto-prev">‹ Anterior</button>
+          <span class="visor-foto-carrusel__contador" id="pub-modal-foto-contador">1 de 1</span>
+          <button type="button" class="boton boton--compacto" id="pub-modal-foto-sig">Siguiente ›</button>
+        </div>
+        <div class="visor-foto-marco">
+          <img id="pub-modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
+          <p class="aviso aviso--error" id="pub-modal-foto-error" hidden>
+            No fue posible cargar la fotografía en pantalla.
+          </p>
+        </div>
+        <div class="visor-foto-pie">
+          <p class="prosa" id="pub-modal-foto-meta"></p>
+          <button type="button" class="boton boton--compacto boton--peligro" id="pub-modal-foto-eliminar" hidden>
+            Eliminar foto
+          </button>
+        </div>
       </div>
     </div>
   </dialog>

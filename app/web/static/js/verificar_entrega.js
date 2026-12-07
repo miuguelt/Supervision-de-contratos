@@ -7,6 +7,7 @@
 import {
   abrirModalCamara,
   abrirModalFinalizarRecibida,
+  abrirVisorFotos,
   prepararArchivosParaSubida,
 } from "./modulos/entrega_captura.js";
 
@@ -16,6 +17,7 @@ const pubEstado = {
   token: "",
   datos: null,
   filtro: "todos",
+  filtroFotos: "todas",
   busqueda: "",
   vista: "elementos",
   abiertoParcialId: "",
@@ -24,6 +26,29 @@ const pubEstado = {
 
 function pubEl(id) {
   return document.getElementById(id);
+}
+
+function crearIconoCamara() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path1 = document.createElementNS(ns, "path");
+  path1.setAttribute("d", "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z");
+  const circle = document.createElementNS(ns, "circle");
+  circle.setAttribute("cx", "12");
+  circle.setAttribute("cy", "13");
+  circle.setAttribute("r", "4");
+  svg.append(path1, circle);
+  return svg;
 }
 
 function pubAviso(texto, esError = false) {
@@ -49,7 +74,7 @@ function pubAviso(texto, esError = false) {
     toast.hidden = false;
     pubEstado.toastTimer = setTimeout(() => {
       toast.hidden = true;
-    }, 4200);
+    }, esError ? 4500 : 2800);
   }
 }
 
@@ -118,29 +143,23 @@ function mapaPartidasEnCurso() {
   return mapa;
 }
 
-function abrirModalFotoPublica(url, titulo, meta) {
-  const modal = pubEl("pub-modal-foto");
-  const img = pubEl("pub-modal-foto-imagen");
-  const t = pubEl("pub-modal-foto-titulo");
-  const m = pubEl("pub-modal-foto-meta");
-  if (!modal || !img) return;
-  if (t) t.textContent = titulo || "Foto de entrega";
-  if (m) m.textContent = meta || "";
-  img.src = url;
-  img.hidden = false;
-  modal.hidden = false;
-  if (typeof modal.showModal === "function" && !modal.open) {
-    modal.showModal();
+function construirListaFotosVisor(elemento, activa, cerrada) {
+  const fotos = [];
+  for (const ev of elemento.evidencias || []) {
+    if (!(ev.tipo_mime || "").startsWith("image/")) continue;
+    const urlEv = `/api/publico/entregas/${encodeURIComponent(pubEstado.token)}/evidencias/${encodeURIComponent(ev.archivo)}`;
+    fotos.push({
+      url: urlEv,
+      urlDescarga: `${urlEv}?descargar=true`,
+      nombreArchivo: ev.nombre_original || ev.archivo,
+      titulo: `${elemento.numero}. ${elemento.descripcion}`,
+      meta: `Subido por ${ev.subido_por || "Sin nombre"} el ${formatearFechaCorta(ev.subido_en)}`,
+      puedeEliminar: Boolean(!cerrada && activa && ev.recibida_id === activa.identificador),
+      elementoId: elemento.identificador,
+      evidenciaId: ev.identificador,
+    });
   }
-}
-
-function cerrarModalFotoPublica() {
-  const modal = pubEl("pub-modal-foto");
-  if (!modal) return;
-  if (typeof modal.close === "function" && modal.open) {
-    modal.close();
-  }
-  modal.hidden = true;
+  return fotos;
 }
 
 async function enviarPartidaPublica(elementoId, { cantidad, observacion, permitirExcedente = false }) {
@@ -184,7 +203,7 @@ async function enviarPartidaPublica(elementoId, { cantidad, observacion, permiti
     pubEstado.datos = datos;
     pubEstado.abiertoParcialId = "";
     pubAviso("Registro guardado en la recibida actual.");
-    pintarEntregaPublica();
+    pintarEntregaPublica({ preservarScroll: true });
   } catch (error) {
     pubAviso(error.message, true);
   }
@@ -214,7 +233,7 @@ async function guardarCabeceraRecibidaPublica() {
     }
     pubEstado.datos = datos;
     pubAviso("Datos de la recibida guardados.");
-    pintarEntregaPublica();
+    pintarEntregaPublica({ preservarScroll: true });
   } catch (error) {
     pubAviso(error.message, true);
   }
@@ -243,7 +262,7 @@ async function subirEvidenciasPublicas(elementoId, archivos) {
   }
   pubEstado.datos = datos;
   pubAviso("Evidencia guardada en la recibida actual.");
-  pintarEntregaPublica();
+  pintarEntregaPublica({ preservarScroll: true });
 }
 
 async function eliminarEvidenciaPublica(elementoId, evidenciaId) {
@@ -259,9 +278,11 @@ async function eliminarEvidenciaPublica(elementoId, evidenciaId) {
     }
     pubEstado.datos = datos;
     pubAviso("Foto eliminada.");
-    pintarEntregaPublica();
+    pintarEntregaPublica({ preservarScroll: true });
+    return true;
   } catch (error) {
     pubAviso(error.message, true);
+    return false;
   }
 }
 
@@ -296,6 +317,152 @@ async function finalizarRecibidaPublicaFlow(carga) {
       "_blank",
       "noopener"
     );
+  }
+}
+
+function crearMiniaturaEvidencia({ ev, elem, activa, cerrada, fotosVisor, esPublica = true }) {
+  const urlEv = `/api/publico/entregas/${encodeURIComponent(pubEstado.token)}/evidencias/${encodeURIComponent(ev.archivo)}`;
+  const itemGal = document.createElement("div");
+  itemGal.className = "entrega-miniatura";
+  const esDeRecibidaActual = Boolean(activa && ev.recibida_id === activa.identificador);
+
+  if ((ev.tipo_mime || "").startsWith("image/")) {
+    const btnImg = document.createElement("button");
+    btnImg.type = "button";
+    btnImg.className = "entrega-miniatura__btn";
+    btnImg.setAttribute("aria-label", `Ver foto de ${elem.descripcion}`);
+    const img = document.createElement("img");
+    img.src = urlEv;
+    img.alt = ev.nombre_original || `Evidencia fotográfica de ${elem.descripcion}`;
+    img.decoding = "async";
+    img.addEventListener("error", () => {
+      itemGal.classList.add("entrega-miniatura--error");
+    });
+    btnImg.append(img);
+    if (esDeRecibidaActual) {
+      const marca = document.createElement("span");
+      marca.className = "entrega-miniatura__etiqueta";
+      marca.textContent = "Hoy";
+      btnImg.append(marca);
+    }
+    btnImg.addEventListener("click", () => {
+      const idx = Math.max(
+        0,
+        fotosVisor.findIndex((f) => f.evidenciaId === ev.identificador)
+      );
+      abrirVisorFotos({
+        modalId: "pub-modal-foto",
+        fotos: fotosVisor,
+        indiceInicial: idx,
+        onEliminar: (fotoVisor) =>
+          eliminarEvidenciaPublica(fotoVisor.elementoId, fotoVisor.evidenciaId),
+      });
+    });
+    itemGal.append(btnImg);
+  } else {
+    const enlacePdf = document.createElement("a");
+    enlacePdf.href = urlEv;
+    enlacePdf.target = "_blank";
+    enlacePdf.rel = "noopener";
+    enlacePdf.className = "boton boton--compacto";
+    enlacePdf.textContent = ev.nombre_original || "Ver soporte PDF";
+    itemGal.append(enlacePdf);
+  }
+
+  if (esPublica && !cerrada && esDeRecibidaActual) {
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "entrega-miniatura__borrar";
+    btnDel.setAttribute("aria-label", `Eliminar foto ${ev.nombre_original || ev.archivo}`);
+    btnDel.textContent = "×";
+    btnDel.addEventListener("click", () => eliminarEvidenciaPublica(elem.identificador, ev.identificador));
+    itemGal.append(btnDel);
+  }
+  return itemGal;
+}
+
+function pintarGaleriaPublica() {
+  const cont = pubEl("pub-fotos-lista");
+  const conteoEl = pubEl("pub-fotos-conteo");
+  if (!cont) return;
+  cont.replaceChildren();
+
+  const verif = pubEstado.datos?.verificacion || {};
+  const cerrada = Boolean(verif.cerrada);
+  const activa = recibidaEnCursoPublica();
+  const soloEnCurso = pubEstado.filtroFotos === "en_curso";
+
+  let totalMostradas = 0;
+  const grupos = [];
+
+  for (const elem of verif.elementos || []) {
+    const evs = (elem.evidencias || []).filter((ev) => {
+      if (!soloEnCurso) return true;
+      return Boolean(activa && ev.recibida_id === activa.identificador);
+    });
+    if (evs.length) {
+      totalMostradas += evs.length;
+      grupos.push({ elem, evs });
+    }
+  }
+
+  if (conteoEl) conteoEl.textContent = String(totalMostradas);
+
+  if (!grupos.length) {
+    const vacio = document.createElement("div");
+    vacio.className = "entrega-estado-vacio";
+    const p = document.createElement("p");
+    p.className = "prosa";
+    p.textContent = soloEnCurso
+      ? "Aún no has tomado fotos en esta recibida."
+      : "Todavía no hay fotos registradas en este contrato. Ve a «Elementos» y toca «Tomar fotos».";
+    vacio.append(p);
+    cont.append(vacio);
+    return;
+  }
+
+  for (const { elem, evs } of grupos) {
+    const grupo = document.createElement("article");
+    grupo.className = "entrega-galeria-grupo";
+
+    const cabeza = document.createElement("div");
+    cabeza.className = "tarjeta__cabeza";
+    const h3 = document.createElement("h3");
+    h3.textContent = `${elem.numero}. ${elem.descripcion}`;
+    cabeza.append(h3);
+
+    if (!cerrada) {
+      const btnMasFotos = document.createElement("button");
+      btnMasFotos.type = "button";
+      btnMasFotos.className = "boton boton--compacto";
+      btnMasFotos.textContent = "+ Fotos";
+      btnMasFotos.addEventListener("click", () => {
+        const verificador = obtenerNombreVerificador();
+        if (!verificador) return;
+        abrirModalCamara({
+          titulo: `${elem.numero}. ${elem.descripcion}`,
+          fotosExistentes: (elem.evidencias || []).length,
+          onSubirFotos: (archivos) => subirEvidenciasPublicas(elem.identificador, archivos),
+        });
+      });
+      cabeza.append(btnMasFotos);
+    }
+
+    const rejilla = document.createElement("div");
+    rejilla.className = "entrega-galeria entrega-galeria--amplia";
+    const fotosVisor = construirListaFotosVisor(
+      { ...elem, evidencias: evs },
+      activa,
+      cerrada
+    );
+    for (const ev of evs) {
+      rejilla.append(
+        crearMiniaturaEvidencia({ ev, elem, activa, cerrada, fotosVisor })
+      );
+    }
+
+    grupo.append(cabeza, rejilla);
+    cont.append(grupo);
   }
 }
 
@@ -363,9 +530,10 @@ function pintarRecibidasPublicas() {
   }
 }
 
-function pintarEntregaPublica() {
+function pintarEntregaPublica({ preservarScroll = false } = {}) {
   const datos = pubEstado.datos;
   if (!datos) return;
+  const scrollPrevio = preservarScroll ? window.scrollY : null;
   const verif = datos.verificacion || {};
   const resumen = datos.resumen || {};
   const cerrada = Boolean(verif.cerrada);
@@ -374,8 +542,18 @@ function pintarEntregaPublica() {
 
   const meta = pubEl("pub-contrato-meta");
   if (meta) {
-    const partes = [datos.contrato || datos.numero_proceso || "Contrato", datos.contratista, datos.objeto].filter(Boolean);
+    const partes = [datos.contrato || datos.numero_proceso || "Contrato", datos.contratista].filter(
+      Boolean
+    );
     meta.textContent = partes.join(" · ");
+  }
+
+  const objDetalle = pubEl("pub-objeto-detalle");
+  const objTexto = pubEl("pub-objeto-texto");
+  if (objDetalle && objTexto) {
+    const tieneObj = Boolean(datos.objeto && datos.objeto.trim());
+    objDetalle.hidden = !tieneObj;
+    objTexto.textContent = datos.objeto || "";
   }
 
   const btnRepGen = pubEl("pub-btn-reporte-general");
@@ -413,17 +591,62 @@ function pintarEntregaPublica() {
     conteoEl.textContent = `${resumen.recibidos || 0} de ${resumen.total || 0} recibidos`;
   }
 
+  const totalEvidencias = Number(resumen.total_evidencias || 0);
+  const mRec = pubEl("pub-metrica-recibidos");
+  const mParc = pubEl("pub-metrica-parciales");
+  const mPend = pubEl("pub-metrica-pendientes");
+  const mFotos = pubEl("pub-metrica-fotos");
+  if (mRec) mRec.textContent = String(resumen.recibidos || 0);
+  if (mParc) mParc.textContent = String(resumen.parciales || 0);
+  if (mPend) mPend.textContent = String(resumen.pendientes || 0);
+  if (mFotos) mFotos.textContent = String(totalEvidencias);
+
+  const tabElem = pubEl("pub-tab-elementos");
+  const tabFotos = pubEl("pub-tab-fotos");
   const tabRec = pubEl("pub-tab-recibidas");
+  if (tabFotos) {
+    tabFotos.textContent = `Fotos (${totalEvidencias})`;
+  }
   if (tabRec) {
     tabRec.textContent = `Recibidas (${(verif.recibidas || []).length})`;
   }
-  const tabElem = pubEl("pub-tab-elementos");
   const panelElem = pubEl("pub-panel-elementos");
+  const panelFotos = pubEl("pub-panel-fotos");
   const panelRec = pubEl("pub-panel-recibidas");
   if (panelElem) panelElem.hidden = pubEstado.vista !== "elementos";
+  if (panelFotos) panelFotos.hidden = pubEstado.vista !== "fotos";
   if (panelRec) panelRec.hidden = pubEstado.vista !== "recibidas";
-  if (tabElem) tabElem.classList.toggle("boton--principal", pubEstado.vista === "elementos");
-  if (tabRec) tabRec.classList.toggle("boton--principal", pubEstado.vista === "recibidas");
+
+  for (const [tab, vistaClave] of [
+    [tabElem, "elementos"],
+    [tabFotos, "fotos"],
+    [tabRec, "recibidas"],
+  ]) {
+    if (!tab) continue;
+    const activaTab = pubEstado.vista === vistaClave;
+    tab.classList.toggle("boton--principal", activaTab);
+    tab.setAttribute("aria-selected", String(activaTab));
+  }
+
+  const todosElems = verif.elementos || [];
+  const conteosFiltros = {
+    todos: todosElems.length,
+    pendientes: todosElems.filter((e) => e.estado !== "recibido").length,
+    en_curso: todosElems.filter((e) => partidasActivas.has(e.identificador)).length,
+    recibidos: todosElems.filter((e) => e.estado === "recibido").length,
+  };
+  const nombresFiltros = {
+    todos: "Todos",
+    pendientes: "Por recibir",
+    en_curso: "En esta recibida",
+    recibidos: "Recibidos",
+  };
+  for (const btnFiltro of document.querySelectorAll("[data-pub-filtro]")) {
+    const claveFiltro = btnFiltro.dataset.pubFiltro || "todos";
+    if (nombresFiltros[claveFiltro]) {
+      btnFiltro.textContent = `${nombresFiltros[claveFiltro]} (${conteosFiltros[claveFiltro] || 0})`;
+    }
+  }
 
   // Barra inferior fija para cerrar la recibida en curso
   const barraFija = pubEl("pub-barra-fija");
@@ -433,7 +656,7 @@ function pintarEntregaPublica() {
   if (barraFija) {
     barraFija.hidden = cerrada;
     if (activa) {
-      const fotosEnCurso = (verif.elementos || []).reduce(
+      const fotosEnCurso = todosElems.reduce(
         (acc, e) =>
           acc + (e.evidencias || []).filter((ev) => ev.recibida_id === activa.identificador).length,
         0
@@ -447,11 +670,12 @@ function pintarEntregaPublica() {
     } else {
       const siguienteNum = ((verif.recibidas || []).length || 0) + 1;
       if (barraTitulo) barraTitulo.textContent = `Lista para Recibida #${siguienteNum}`;
-      if (barraDetalle) barraDetalle.textContent = "Toca ✓ Todo, ± Parcial o Cámara en cualquier ítem";
+      if (barraDetalle) barraDetalle.textContent = "Marca un ítem o toma fotos para iniciar";
       if (btnFinalizar) btnFinalizar.disabled = true;
     }
   }
 
+  pintarGaleriaPublica();
   pintarRecibidasPublicas();
 
   const lista = pubEl("pub-lista");
@@ -459,7 +683,7 @@ function pintarEntregaPublica() {
   lista.replaceChildren();
 
   const termino = pubEstado.busqueda.trim().toLowerCase();
-  const elementos = (verif.elementos || []).filter((elem) => {
+  const elementos = todosElems.filter((elem) => {
     if (pubEstado.filtro === "pendientes" && elem.estado === "recibido") return false;
     if (pubEstado.filtro === "recibidos" && elem.estado !== "recibido") return false;
     if (pubEstado.filtro === "en_curso" && !partidasActivas.has(elem.identificador)) return false;
@@ -478,241 +702,247 @@ function pintarEntregaPublica() {
     p.textContent = "No hay elementos para mostrar con el filtro actual.";
     vacio.append(p);
     lista.append(vacio);
-    return;
+  } else {
+    for (const elem of elementos) {
+      const contratado = Number(elem.cantidad_contratada || 0);
+      const acumulado = Number(elem.cantidad_recibida || 0);
+      const pendiente = Math.max(0, contratado - acumulado);
+      const partidaActual = partidasActivas.get(elem.identificador);
+      const cantEnCurso = partidaActual ? Number(partidaActual.cantidad || 0) : 0;
+      const totalFotos = (elem.evidencias || []).length;
+
+      const tarjeta = document.createElement("article");
+      tarjeta.className = `tarjeta entrega-tarjeta entrega-tarjeta--${elem.estado}`;
+
+      const cabecera = document.createElement("div");
+      cabecera.className = "entrega-tarjeta__cabecera";
+
+      const info = document.createElement("div");
+      info.className = "entrega-tarjeta__info";
+      const titulo = document.createElement("h3");
+      titulo.textContent = `${elem.numero}. ${elem.descripcion}`;
+      info.append(titulo);
+
+      const estadoBadge = document.createElement("span");
+      estadoBadge.className = `tarjeta__insignia entrega-badge--${elem.estado}`;
+      estadoBadge.textContent =
+        elem.estado === "recibido" ? "Recibido" : elem.estado === "parcial" ? "Parcial" : "Pendiente";
+
+      cabecera.append(info, estadoBadge);
+
+      // Banda clara de cifras en campo
+      const metricas = document.createElement("div");
+      metricas.className = "entrega-metricas-grid";
+
+      const crearMetrica = (rotulo, valor, claseExtra = "") => {
+        const box = document.createElement("div");
+        box.className = `entrega-metrica ${claseExtra}`.trim();
+        const span = document.createElement("span");
+        span.className = "entrega-metrica__rotulo";
+        span.textContent = rotulo;
+        const strong = document.createElement("strong");
+        strong.className = "entrega-metrica__valor";
+        strong.textContent = valor;
+        box.append(span, strong);
+        return box;
+      };
+
+      metricas.append(
+        crearMetrica("Contratado", `${elem.cantidad_contratada} ${elem.unidad || "UND"}`),
+        crearMetrica("Acumulado", String(acumulado)),
+        crearMetrica("Pendiente", String(pendiente), pendiente > 0 ? "entrega-metrica--pendiente" : "")
+      );
+      if (cantEnCurso > 0) {
+        const boxEnCurso = document.createElement("div");
+        boxEnCurso.className = "entrega-metrica entrega-metrica--activa";
+        const span = document.createElement("span");
+        span.className = "entrega-metrica__rotulo";
+        span.textContent = "En esta recibida: ";
+        const strong = document.createElement("strong");
+        strong.className = "entrega-metrica__valor";
+        strong.textContent = `+${cantEnCurso}`;
+        boxEnCurso.append(span, strong);
+        metricas.append(boxEnCurso);
+      }
+
+      const accionesRapidas = document.createElement("div");
+      accionesRapidas.className = "entrega-acciones-movil";
+
+      const btnTodo = document.createElement("button");
+      btnTodo.type = "button";
+      btnTodo.className = `entrega-chulo ${elem.estado === "recibido" ? "entrega-chulo--activo" : ""}`;
+      btnTodo.disabled = cerrada;
+      btnTodo.setAttribute("aria-pressed", String(elem.estado === "recibido"));
+      if (cantEnCurso > 0 && elem.estado === "recibido") {
+        btnTodo.textContent = "✓ Recibido";
+      } else if (pendiente > 0 && acumulado > 0) {
+        btnTodo.textContent = `✓ Todo (+${pendiente})`;
+      } else {
+        btnTodo.textContent = elem.estado === "recibido" ? "✓ Recibido" : "✓ Marcar recibido";
+      }
+      btnTodo.addEventListener("click", () => {
+        if (cantEnCurso > 0 && elem.estado === "recibido") {
+          enviarPartidaPublica(elem.identificador, { cantidad: 0 });
+        } else {
+          const cantObjetivo = pendiente > 0 ? cantEnCurso + pendiente : contratado;
+          enviarPartidaPublica(elem.identificador, { cantidad: cantObjetivo });
+        }
+      });
+
+      const btnParcial = document.createElement("button");
+      btnParcial.type = "button";
+      btnParcial.className = "boton entrega-btn-tactil";
+      btnParcial.disabled = cerrada;
+      btnParcial.setAttribute(
+        "aria-expanded",
+        String(pubEstado.abiertoParcialId === elem.identificador)
+      );
+      btnParcial.textContent = cantEnCurso > 0 ? `± Parcial (${cantEnCurso})` : "± Parcial";
+      btnParcial.addEventListener("click", () => {
+        pubEstado.abiertoParcialId =
+          pubEstado.abiertoParcialId === elem.identificador ? "" : elem.identificador;
+        pintarEntregaPublica({ preservarScroll: true });
+      });
+
+      const btnFoto = document.createElement("button");
+      btnFoto.type = "button";
+      btnFoto.className = "boton boton--principal entrega-btn-tactil entrega-btn-camara";
+      btnFoto.disabled = cerrada;
+      const lblFoto = document.createElement("span");
+      lblFoto.textContent = totalFotos > 0 ? `Fotos (${totalFotos})` : "Tomar fotos";
+      btnFoto.append(crearIconoCamara(), lblFoto);
+      btnFoto.addEventListener("click", () => {
+        const verificador = obtenerNombreVerificador();
+        if (!verificador) return;
+        abrirModalCamara({
+          titulo: `${elem.numero}. ${elem.descripcion}`,
+          fotosExistentes: totalFotos,
+          onSubirFotos: (archivos) => subirEvidenciasPublicas(elem.identificador, archivos),
+        });
+      });
+
+      // Respaldo de input file directo en tarjeta para accesibilidad y compatibilidad directa
+      const inputRapido = document.createElement("input");
+      inputRapido.type = "file";
+      inputRapido.accept = "image/*";
+      inputRapido.setAttribute("capture", "environment");
+      inputRapido.className = "entrega-input-camara-nativa solo-lector";
+      inputRapido.tabIndex = -1;
+      inputRapido.setAttribute("aria-hidden", "true");
+      inputRapido.addEventListener("change", () => {
+        if (inputRapido.files && inputRapido.files.length) {
+          subirEvidenciasPublicas(elem.identificador, Array.from(inputRapido.files)).catch((err) =>
+            pubAviso(err.message, true)
+          );
+          inputRapido.value = "";
+        }
+      });
+
+      accionesRapidas.append(btnTodo, btnParcial, btnFoto, inputRapido);
+
+      // Panel rápido de cantidad parcial
+      const panelParcial = document.createElement("div");
+      panelParcial.className = "entrega-parcial-panel";
+      panelParcial.hidden = pubEstado.abiertoParcialId !== elem.identificador;
+
+      const filaStep = document.createElement("div");
+      filaStep.className = "entrega-stepper";
+
+      const btnMenos = document.createElement("button");
+      btnMenos.type = "button";
+      btnMenos.className = "boton entrega-stepper__btn";
+      btnMenos.setAttribute("aria-label", `Restar 1 a ${elem.descripcion}`);
+      btnMenos.textContent = "−";
+
+      const inputCant = document.createElement("input");
+      inputCant.type = "number";
+      inputCant.min = "0";
+      inputCant.step = "any";
+      inputCant.inputMode = "decimal";
+      inputCant.value = cantEnCurso > 0 ? String(cantEnCurso) : pendiente > 0 ? String(pendiente) : "0";
+      inputCant.setAttribute("aria-label", `Cantidad recibida hoy para ${elem.descripcion}`);
+
+      const btnMas = document.createElement("button");
+      btnMas.type = "button";
+      btnMas.className = "boton entrega-stepper__btn";
+      btnMas.setAttribute("aria-label", `Sumar 1 a ${elem.descripcion}`);
+      btnMas.textContent = "+";
+
+      btnMenos.addEventListener("click", () => {
+        const actual = Number(inputCant.value || 0);
+        inputCant.value = String(Math.max(0, actual - 1));
+      });
+      btnMas.addEventListener("click", () => {
+        const actual = Number(inputCant.value || 0);
+        inputCant.value = String(actual + 1);
+      });
+
+      filaStep.append(btnMenos, inputCant, btnMas);
+
+      const atajos = document.createElement("div");
+      atajos.className = "entrega-atajos";
+      for (const incremento of [1, 5, 10]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "boton boton--compacto";
+        b.textContent = `+${incremento}`;
+        b.addEventListener("click", () => {
+          inputCant.value = String(Number(inputCant.value || 0) + incremento);
+        });
+        atajos.append(b);
+      }
+      const bCero = document.createElement("button");
+      bCero.type = "button";
+      bCero.className = "boton boton--compacto";
+      bCero.textContent = "Dejar en 0";
+      bCero.addEventListener("click", () => {
+        inputCant.value = "0";
+      });
+      atajos.append(bCero);
+
+      const inputNota = document.createElement("input");
+      inputNota.type = "text";
+      inputNota.className = "entrega-nota-parcial";
+      inputNota.value = partidaActual?.observacion || elem.observacion || "";
+      inputNota.placeholder = "Observación opcional (estado, lote, faltante…)";
+
+      const btnGuardarParcial = document.createElement("button");
+      btnGuardarParcial.type = "button";
+      btnGuardarParcial.className = "boton boton--principal";
+      btnGuardarParcial.textContent = "Guardar cantidad en esta recibida";
+      btnGuardarParcial.addEventListener("click", () => {
+        enviarPartidaPublica(elem.identificador, {
+          cantidad: inputCant.value.trim() || "0",
+          observacion: inputNota.value.trim(),
+        });
+      });
+
+      panelParcial.append(filaStep, atajos, inputNota, btnGuardarParcial);
+
+      const evidenciasBox = document.createElement("div");
+      evidenciasBox.className = "entrega-evidencias";
+      const galeria = document.createElement("div");
+      galeria.className = "entrega-galeria";
+      const fotosVisor = construirListaFotosVisor(elem, activa, cerrada);
+      for (const ev of elem.evidencias || []) {
+        galeria.append(
+          crearMiniaturaEvidencia({ ev, elem, activa, cerrada, fotosVisor })
+        );
+      }
+      if ((elem.evidencias || []).length) {
+        evidenciasBox.append(galeria);
+      }
+
+      tarjeta.append(cabecera, metricas, accionesRapidas, panelParcial);
+      if (evidenciasBox.childElementCount) {
+        tarjeta.append(evidenciasBox);
+      }
+      lista.append(tarjeta);
+    }
   }
 
-  for (const elem of elementos) {
-    const contratado = Number(elem.cantidad_contratada || 0);
-    const acumulado = Number(elem.cantidad_recibida || 0);
-    const pendiente = Math.max(0, contratado - acumulado);
-    const partidaActual = partidasActivas.get(elem.identificador);
-    const cantEnCurso = partidaActual ? Number(partidaActual.cantidad || 0) : 0;
-    const totalFotos = (elem.evidencias || []).length;
-
-    const tarjeta = document.createElement("article");
-    tarjeta.className = `tarjeta entrega-tarjeta entrega-tarjeta--${elem.estado}`;
-
-    const cabecera = document.createElement("div");
-    cabecera.className = "entrega-tarjeta__cabecera";
-
-    const info = document.createElement("div");
-    info.className = "entrega-tarjeta__info";
-    const titulo = document.createElement("h3");
-    titulo.textContent = `${elem.numero}. ${elem.descripcion}`;
-
-    const metaTxt = document.createElement("p");
-    metaTxt.className = "entrega-tarjeta__meta";
-    metaTxt.textContent = `Contratado: ${elem.cantidad_contratada} ${elem.unidad || "UND"} · Acumulado: ${acumulado} · Pendiente: ${pendiente}`;
-    if (cantEnCurso > 0) {
-      metaTxt.textContent += ` · En esta recibida: +${cantEnCurso}`;
-    }
-    info.append(titulo, metaTxt);
-
-    const estadoBadge = document.createElement("span");
-    estadoBadge.className = `tarjeta__insignia entrega-badge--${elem.estado}`;
-    estadoBadge.textContent =
-      elem.estado === "recibido" ? "Recibido" : elem.estado === "parcial" ? "Parcial" : "Pendiente";
-
-    cabecera.append(info, estadoBadge);
-
-    const accionesRapidas = document.createElement("div");
-    accionesRapidas.className = "entrega-acciones-movil";
-
-    const btnTodo = document.createElement("button");
-    btnTodo.type = "button";
-    btnTodo.className = `entrega-chulo ${elem.estado === "recibido" ? "entrega-chulo--activo" : ""}`;
-    btnTodo.disabled = cerrada;
-    btnTodo.setAttribute("aria-pressed", String(elem.estado === "recibido"));
-    if (cantEnCurso > 0 && elem.estado === "recibido") {
-      btnTodo.textContent = "✓ Recibido";
-    } else if (pendiente > 0 && acumulado > 0) {
-      btnTodo.textContent = `✓ Todo (+${pendiente})`;
-    } else {
-      btnTodo.textContent = elem.estado === "recibido" ? "✓ Recibido" : "✓ Marcar recibido";
-    }
-    btnTodo.addEventListener("click", () => {
-      if (cantEnCurso > 0 && elem.estado === "recibido") {
-        enviarPartidaPublica(elem.identificador, { cantidad: 0 });
-      } else {
-        const cantObjetivo = pendiente > 0 ? cantEnCurso + pendiente : contratado;
-        enviarPartidaPublica(elem.identificador, { cantidad: cantObjetivo });
-      }
-    });
-
-    const btnParcial = document.createElement("button");
-    btnParcial.type = "button";
-    btnParcial.className = "boton entrega-btn-tactil";
-    btnParcial.disabled = cerrada;
-    btnParcial.textContent = cantEnCurso > 0 ? `± Parcial (${cantEnCurso})` : "± Parcial";
-    btnParcial.addEventListener("click", () => {
-      pubEstado.abiertoParcialId =
-        pubEstado.abiertoParcialId === elem.identificador ? "" : elem.identificador;
-      pintarEntregaPublica();
-    });
-
-    const btnFoto = document.createElement("button");
-    btnFoto.type = "button";
-    btnFoto.className = "boton boton--principal entrega-btn-tactil";
-    btnFoto.disabled = cerrada;
-    btnFoto.textContent = totalFotos > 0 ? `Fotos (${totalFotos})` : "Tomar fotos";
-    btnFoto.addEventListener("click", () => {
-      const verificador = obtenerNombreVerificador();
-      if (!verificador) return;
-      abrirModalCamara({
-        titulo: `${elem.numero}. ${elem.descripcion}`,
-        onSubirFotos: (archivos) => subirEvidenciasPublicas(elem.identificador, archivos),
-      });
-    });
-
-    // Respaldo de input file directo en tarjeta para accesibilidad y compatibilidad directa
-    const inputRapido = document.createElement("input");
-    inputRapido.type = "file";
-    inputRapido.accept = "image/*";
-    inputRapido.setAttribute("capture", "environment");
-    inputRapido.className = "entrega-input-camara-nativa";
-    inputRapido.hidden = true;
-    inputRapido.addEventListener("change", () => {
-      if (inputRapido.files && inputRapido.files.length) {
-        subirEvidenciasPublicas(elem.identificador, Array.from(inputRapido.files)).catch((err) =>
-          pubAviso(err.message, true)
-        );
-        inputRapido.value = "";
-      }
-    });
-
-    accionesRapidas.append(btnTodo, btnParcial, btnFoto, inputRapido);
-
-    // Panel rápido de cantidad parcial
-    const panelParcial = document.createElement("div");
-    panelParcial.className = "entrega-parcial-panel";
-    panelParcial.hidden = pubEstado.abiertoParcialId !== elem.identificador;
-
-    const filaStep = document.createElement("div");
-    filaStep.className = "entrega-stepper";
-
-    const btnMenos = document.createElement("button");
-    btnMenos.type = "button";
-    btnMenos.className = "boton entrega-stepper__btn";
-    btnMenos.textContent = "−";
-
-    const inputCant = document.createElement("input");
-    inputCant.type = "number";
-    inputCant.min = "0";
-    inputCant.step = "any";
-    inputCant.inputMode = "decimal";
-    inputCant.value = cantEnCurso > 0 ? String(cantEnCurso) : pendiente > 0 ? String(pendiente) : "0";
-    inputCant.setAttribute("aria-label", `Cantidad recibida hoy para ${elem.descripcion}`);
-
-    const btnMas = document.createElement("button");
-    btnMas.type = "button";
-    btnMas.className = "boton entrega-stepper__btn";
-    btnMas.textContent = "+";
-
-    btnMenos.addEventListener("click", () => {
-      const actual = Number(inputCant.value || 0);
-      inputCant.value = String(Math.max(0, actual - 1));
-    });
-    btnMas.addEventListener("click", () => {
-      const actual = Number(inputCant.value || 0);
-      inputCant.value = String(actual + 1);
-    });
-
-    filaStep.append(btnMenos, inputCant, btnMas);
-
-    const atajos = document.createElement("div");
-    atajos.className = "entrega-atajos";
-    for (const incremento of [1, 5, 10]) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "boton boton--compacto";
-      b.textContent = `+${incremento}`;
-      b.addEventListener("click", () => {
-        inputCant.value = String(Number(inputCant.value || 0) + incremento);
-      });
-      atajos.append(b);
-    }
-    const bCero = document.createElement("button");
-    bCero.type = "button";
-    bCero.className = "boton boton--compacto";
-    bCero.textContent = "Dejar en 0";
-    bCero.addEventListener("click", () => {
-      inputCant.value = "0";
-    });
-    atajos.append(bCero);
-
-    const inputNota = document.createElement("input");
-    inputNota.type = "text";
-    inputNota.className = "entrega-nota-parcial";
-    inputNota.value = partidaActual?.observacion || elem.observacion || "";
-    inputNota.placeholder = "Observación opcional (estado, lote, faltante…)";
-
-    const btnGuardarParcial = document.createElement("button");
-    btnGuardarParcial.type = "button";
-    btnGuardarParcial.className = "boton boton--principal";
-    btnGuardarParcial.textContent = "Guardar cantidad en esta recibida";
-    btnGuardarParcial.addEventListener("click", () => {
-      enviarPartidaPublica(elem.identificador, {
-        cantidad: inputCant.value.trim() || "0",
-        observacion: inputNota.value.trim(),
-      });
-    });
-
-    panelParcial.append(filaStep, atajos, inputNota, btnGuardarParcial);
-
-    const evidenciasBox = document.createElement("div");
-    evidenciasBox.className = "entrega-evidencias";
-    const galeria = document.createElement("div");
-    galeria.className = "entrega-galeria";
-    for (const ev of elem.evidencias || []) {
-      const urlEv = `/api/publico/entregas/${encodeURIComponent(pubEstado.token)}/evidencias/${encodeURIComponent(ev.archivo)}`;
-      const itemGal = document.createElement("div");
-      itemGal.className = "entrega-miniatura";
-      if ((ev.tipo_mime || "").startsWith("image/")) {
-        const btnImg = document.createElement("button");
-        btnImg.type = "button";
-        btnImg.className = "entrega-miniatura__btn";
-        const img = document.createElement("img");
-        img.src = urlEv;
-        img.alt = ev.nombre_original || "Evidencia fotográfica";
-        img.loading = "lazy";
-        btnImg.append(img);
-        btnImg.addEventListener("click", () => {
-          abrirModalFotoPublica(
-            urlEv,
-            `${elem.numero}. ${elem.descripcion}`,
-            `Subido por ${ev.subido_por || "Sin nombre"} el ${formatearFechaCorta(ev.subido_en)}`
-          );
-        });
-        itemGal.append(btnImg);
-      } else {
-        const enlacePdf = document.createElement("a");
-        enlacePdf.href = urlEv;
-        enlacePdf.target = "_blank";
-        enlacePdf.rel = "noopener";
-        enlacePdf.className = "boton boton--compacto";
-        enlacePdf.textContent = ev.nombre_original || "Ver soporte PDF";
-        itemGal.append(enlacePdf);
-      }
-      if (!cerrada && activa && ev.recibida_id === activa.identificador) {
-        const btnDel = document.createElement("button");
-        btnDel.type = "button";
-        btnDel.className = "entrega-miniatura__borrar";
-        btnDel.setAttribute("aria-label", `Eliminar foto ${ev.nombre_original || ev.archivo}`);
-        btnDel.textContent = "×";
-        btnDel.addEventListener("click", () => eliminarEvidenciaPublica(elem.identificador, ev.identificador));
-        itemGal.append(btnDel);
-      }
-      galeria.append(itemGal);
-    }
-    if ((elem.evidencias || []).length) {
-      evidenciasBox.append(galeria);
-    }
-
-    tarjeta.append(cabecera, accionesRapidas, panelParcial);
-    if (evidenciasBox.childElementCount) {
-      tarjeta.append(evidenciasBox);
-    }
-    lista.append(tarjeta);
+  if (scrollPrevio !== null) {
+    window.scrollTo({ top: scrollPrevio, behavior: "auto" });
   }
 }
 
@@ -729,8 +959,18 @@ async function iniciarEntregaPublica() {
     campoNombre.addEventListener("blur", () => {
       if (campoNombre.value.trim()) obtenerNombreVerificador();
     });
+    campoNombre.addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter") {
+        evento.preventDefault();
+        obtenerNombreVerificador();
+      }
+    });
     actualizarResumenIdentificacion(false);
   }
+
+  pubEl("pub-btn-confirmar-nombre")?.addEventListener("click", () => {
+    obtenerNombreVerificador();
+  });
 
   pubEl("pub-btn-editar-nombre")?.addEventListener("click", () => {
     actualizarResumenIdentificacion(true);
@@ -761,6 +1001,16 @@ async function iniciarEntregaPublica() {
     });
   }
 
+  for (const btn of document.querySelectorAll("[data-pub-fotos-filtro]")) {
+    btn.addEventListener("click", () => {
+      pubEstado.filtroFotos = btn.dataset.pubFotosFiltro || "todas";
+      for (const otro of document.querySelectorAll("[data-pub-fotos-filtro]")) {
+        otro.classList.toggle("boton--principal", otro === btn);
+      }
+      pintarGaleriaPublica();
+    });
+  }
+
   pubEl("pub-btn-finalizar-recibida")?.addEventListener("click", () => {
     const activa = recibidaEnCursoPublica();
     if (!activa) return;
@@ -784,9 +1034,6 @@ async function iniciarEntregaPublica() {
       onConfirmar: finalizarRecibidaPublicaFlow,
     });
   });
-
-  const btnCerrar = pubEl("pub-cerrar-modal-foto");
-  if (btnCerrar) btnCerrar.addEventListener("click", cerrarModalFotoPublica);
 
   try {
     const resp = await fetch(`/api/publico/entregas/${encodeURIComponent(pubEstado.token)}`);

@@ -31,7 +31,7 @@ from app.puertos.repositorio import AnalisisGuardado
 from app.servicios.ingesta import CARPETA_ENTREGAS, Expedientes, nombre_seguro
 from app.servicios.respaldos import sha256_bytes
 
-EXTENSIONES_IMAGEN = (".jpg", ".jpeg", ".png", ".webp")
+EXTENSIONES_IMAGEN = (".jpg", ".jpeg", ".jfif", ".png", ".webp")
 EXTENSIONES_EVIDENCIA = (*EXTENSIONES_IMAGEN, ".pdf")
 MAX_BYTES_EVIDENCIA = 20 * 1024 * 1024  # 20 MB por archivo antes de optimizar
 MAX_BYTES_FIRMA = 2 * 1024 * 1024  # 2 MB por firma táctil
@@ -44,6 +44,30 @@ _ENTORNO_PLANTILLAS = Environment(
     loader=FileSystemLoader(PLANTILLAS_WEB),
     autoescape=select_autoescape(["html", "xml"]),
 )
+
+
+def _parece_imagen_por_bytes(contenido: bytes) -> bool:
+    """Detecta imágenes válidas por firma mágica cuando el navegador omite MIME y extensión."""
+    if len(contenido) < 12:
+        return contenido.startswith(b"\xff\xd8\xff") or contenido.startswith(b"\x89PNG\r\n\x1a\n")
+    return (
+        contenido.startswith(b"\xff\xd8\xff")
+        or contenido.startswith(b"\x89PNG\r\n\x1a\n")
+        or (contenido[:4] == b"RIFF" and contenido[8:12] == b"WEBP")
+        or contenido.startswith((b"GIF87a", b"GIF89a"))
+    )
+
+
+def _es_heic_heif(nombre: str, tipo_mime: str, contenido: bytes) -> bool:
+    """Identifica contenedores HEIC/HEIF de dispositivos móviles para dar guía clara si fallan."""
+    ext = os.path.splitext(nombre.lower())[1]
+    mime = tipo_mime.lower()
+    if ext in {".heic", ".heif"} or mime in {"image/heic", "image/heif", "image/heic-sequence"}:
+        return True
+    if len(contenido) >= 12 and contenido[4:8] == b"ftyp":
+        marca = contenido[8:12].lower()
+        return marca in {b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"}
+    return False
 
 
 def _es_imagen(nombre: str, tipo_mime: str) -> bool:
@@ -72,7 +96,8 @@ def optimizar_evidencia(
             raise ValueError("El archivo PDF no tiene un encabezado válido.")
         return contenido, ".pdf", "application/pdf"
 
-    if not _es_imagen(nombre, tipo_mime):
+    es_heic = _es_heic_heif(nombre, tipo_mime, contenido)
+    if not (_es_imagen(nombre, tipo_mime) or _parece_imagen_por_bytes(contenido) or es_heic):
         raise ValueError("Formato no admitido. Sube una imagen (JPG, PNG, WEBP) o PDF.")
 
     try:
@@ -96,6 +121,11 @@ def optimizar_evidencia(
             rgb.save(salida, format="JPEG", quality=CALIDAD_JPEG, optimize=True)
             return salida.getvalue(), ".jpg", "image/jpeg"
     except Exception as error:
+        if es_heic:
+            raise ValueError(
+                "El formato HEIC/HEIF de este dispositivo no se pudo convertir. "
+                "Toma la foto con la cámara de la aplicación o súbela en JPG o PNG."
+            ) from error
         raise ValueError(f"No se pudo procesar la imagen de evidencia: {error}") from error
 
 

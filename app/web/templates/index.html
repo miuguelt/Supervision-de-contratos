@@ -2,7 +2,7 @@
 <html lang="es-CO">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Supervisión de contratos — Centro de Gestión Agroempresarial del Oriente</title>
   <link rel="stylesheet" href="/estaticos/css/estilos.css">
 </head>
@@ -1580,6 +1580,24 @@
               <div class="dashboard-progreso__relleno" id="entrega-barra" style="width: 0%"></div>
             </div>
             <p class="prosa" id="entrega-resumen-texto">0 de 0 elementos recibidos · 0 evidencias.</p>
+            <div class="entrega-resumen-cifras" id="entrega-metricas-resumen">
+              <div class="entrega-cifra">
+                <span>Recibidos</span>
+                <strong id="entrega-metrica-recibidos">0</strong>
+              </div>
+              <div class="entrega-cifra">
+                <span>Parciales</span>
+                <strong id="entrega-metrica-parciales">0</strong>
+              </div>
+              <div class="entrega-cifra">
+                <span>Pendientes</span>
+                <strong id="entrega-metrica-pendientes">0</strong>
+              </div>
+              <div class="entrega-cifra">
+                <span>Fotos</span>
+                <strong id="entrega-metrica-fotos">0</strong>
+              </div>
+            </div>
             <div class="entrega-filtros" role="group" aria-label="Filtrar elementos de entrega">
               <button type="button" class="boton boton--compacto boton--principal" data-entrega-filtro="todos">Todos</button>
               <button type="button" class="boton boton--compacto" data-entrega-filtro="pendientes">Por recibir</button>
@@ -1658,7 +1676,7 @@
 
           <label class="campo entrega-buscador" for="entrega-buscar">
             <span class="solo-lector">Buscar elemento del contrato</span>
-            <input type="search" id="entrega-buscar" placeholder="Buscar elemento por descripción o número…">
+            <input type="search" id="entrega-buscar" placeholder="Buscar elemento o número…">
           </label>
 
           <form class="entrega-form-nuevo" id="entrega-form-nuevo" hidden>
@@ -1689,6 +1707,16 @@
 
           <p class="aviso" id="aviso-entrega" role="status" aria-live="polite"></p>
           <div id="entrega-lista" class="entrega-lista"></div>
+        </section>
+
+        <section class="tarjeta" id="entrega-galeria-tarjeta" aria-labelledby="titulo-entrega-galeria">
+          <div class="tarjeta__cabeza">
+            <div class="tarjeta__titulo-grupo">
+              <h2 id="titulo-entrega-galeria">Galería de fotos y soportes</h2>
+              <span class="tarjeta__insignia" id="entrega-conteo-fotos">0</span>
+            </div>
+          </div>
+          <div id="entrega-galeria-consolidada" class="entrega-galeria-consolidada"></div>
         </section>
       </div>
     </section>
@@ -2224,8 +2252,8 @@
   </div>
 </dialog>
 
-<dialog class="modal-app" id="modal-foto-entrega" hidden aria-labelledby="modal-foto-titulo" aria-modal="true">
-  <div class="modal-app__superficie">
+<dialog class="modal-app modal-visor-foto" id="modal-foto-entrega" hidden aria-labelledby="modal-foto-titulo" aria-modal="true">
+  <div class="modal-app__superficie modal-visor-foto__superficie">
     <header class="modal-app__cabeza">
       <div>
         <p class="modal-app__ceja">Evidencia de entrega</p>
@@ -2237,8 +2265,23 @@
       </div>
     </header>
     <div class="modal-app__cuerpo entrega-modal-foto__cuerpo">
-      <img id="modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
-      <p class="prosa" id="modal-foto-meta"></p>
+      <div class="visor-foto-carrusel" id="modal-foto-carrusel" hidden>
+        <button type="button" class="boton boton--compacto" id="modal-foto-prev">‹ Anterior</button>
+        <span class="visor-foto-carrusel__contador" id="modal-foto-contador">1 de 1</span>
+        <button type="button" class="boton boton--compacto" id="modal-foto-sig">Siguiente ›</button>
+      </div>
+      <div class="visor-foto-marco">
+        <img id="modal-foto-imagen" alt="Evidencia fotográfica del elemento entregado" hidden>
+        <p class="aviso aviso--error" id="modal-foto-error" hidden>
+          No fue posible cargar la fotografía en pantalla.
+        </p>
+      </div>
+      <div class="visor-foto-pie">
+        <p class="prosa" id="modal-foto-meta"></p>
+        <button type="button" class="boton boton--compacto boton--peligro" id="modal-foto-eliminar" hidden>
+          Eliminar foto
+        </button>
+      </div>
     </div>
   </div>
 </dialog>

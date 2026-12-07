@@ -505,3 +505,48 @@ def test_recibidas_parciales_qr_firmas_y_reportes_imprimibles(entorno_api) -> No
     assert resp_anular.status_code == 200
     assert resp_anular.json()["verificacion"]["elementos"][0]["cantidad_recibida"] == "1"
     assert resp_anular.json()["verificacion"]["elementos"][0]["estado"] == "parcial"
+
+
+def test_evidencia_imagen_sin_extension_y_rechazo_heic_invalido(entorno_api) -> None:
+    cliente, main_mod = entorno_api
+    clave = _sembrar_contrato(main_mod)
+
+    assert cliente.get(f"/api/analisis/{clave}/entrega").status_code == 200
+    resp_enlace = cliente.post(
+        f"/api/analisis/{clave}/entrega/enlace",
+        json={"activo": True},
+    )
+    assert resp_enlace.status_code == 200
+    token = resp_enlace.json()["verificacion"]["token_publico"]
+    elem_id = resp_enlace.json()["verificacion"]["elementos"][0]["identificador"]
+
+    # Imagen PNG válida enviada sin extensión ni Content-Type de imagen
+    png_crudo = _imagen_png_bytes(800, 600, "RGB")
+    resp_ok = cliente.post(
+        f"/api/publico/entregas/{token}/elementos/{elem_id}/evidencias",
+        data={"subido_por": "Marta Almacén"},
+        files={"archivos": ("captura", png_crudo, "application/octet-stream")},
+    )
+    assert resp_ok.status_code == 200
+    ev = resp_ok.json()["verificacion"]["elementos"][0]["evidencias"][0]
+    assert ev["tipo_mime"] == "image/jpeg"
+    assert ev["archivo"].endswith(".jpg")
+
+    # Archivo HEIC no decodificable entrega un mensaje claro en español de Colombia
+    heic_falso = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+    resp_heic = cliente.post(
+        f"/api/publico/entregas/{token}/elementos/{elem_id}/evidencias",
+        data={"subido_por": "Marta Almacén"},
+        files={"archivos": ("foto_iphone.heic", heic_falso, "image/heic")},
+    )
+    assert resp_heic.status_code == 400
+    assert "HEIC/HEIF" in resp_heic.json()["detail"]
+
+    # Archivo binario no reconocido es rechazado
+    resp_bad = cliente.post(
+        f"/api/publico/entregas/{token}/elementos/{elem_id}/evidencias",
+        data={"subido_por": "Marta Almacén"},
+        files={"archivos": ("desconocido.bin", b"NO_ES_IMAGEN_NI_PDF", "application/octet-stream")},
+    )
+    assert resp_bad.status_code == 400
+    assert "Formato no admitido" in resp_bad.json()["detail"]

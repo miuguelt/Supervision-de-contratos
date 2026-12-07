@@ -1,11 +1,12 @@
-/* Módulo entrega.js — gestión de recibidas parciales, cámara en vivo, QR, firma táctil y reportes. */
+/* Módulo entrega.js — gestión de recibidas parciales, cámara en vivo, galería, QR, firma táctil y reportes. */
 
 import { actualizarPanelResumen, actualizarResumenMenu } from "./dashboard.js";
 import { elemento, estado, mostrarAviso, pedir, texto } from "./estado.js";
-import { abrirModalApp, confirmarAccion } from "./navegacion.js";
+import { confirmarAccion } from "./navegacion.js";
 import {
   abrirModalCamara,
   abrirModalFinalizarRecibida,
+  abrirVisorFotos,
   prepararArchivosParaSubida,
 } from "./entrega_captura.js";
 
@@ -28,6 +29,29 @@ function formatearFechaEntrega(iso) {
   }
 }
 
+function crearIconoCamara() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path1 = document.createElementNS(ns, "path");
+  path1.setAttribute("d", "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z");
+  const circle = document.createElementNS(ns, "circle");
+  circle.setAttribute("cx", "12");
+  circle.setAttribute("cy", "13");
+  circle.setAttribute("r", "4");
+  svg.append(path1, circle);
+  return svg;
+}
+
 function recibidaEnCursoSupervisor() {
   const recibidas = estado.entrega?.verificacion?.recibidas || [];
   return recibidas.find((r) => r.estado === "en_curso") || null;
@@ -41,6 +65,25 @@ function mapaPartidasEnCursoSupervisor() {
     mapa.set(p.elemento_id, p);
   }
   return mapa;
+}
+
+function construirListaFotosVisorSupervisor(clave, elem, cerrada) {
+  const fotos = [];
+  for (const ev of elem.evidencias || []) {
+    if (!(ev.tipo_mime || "").startsWith("image/")) continue;
+    const urlEv = `/api/analisis/${encodeURIComponent(clave)}/entrega/evidencias/${encodeURIComponent(ev.archivo)}`;
+    fotos.push({
+      url: urlEv,
+      urlDescarga: `${urlEv}?descargar=true`,
+      nombreArchivo: ev.nombre_original || ev.archivo,
+      titulo: `${elem.numero}. ${elem.descripcion}`,
+      meta: `${ev.subido_por || "Supervisor"} · ${formatearFechaEntrega(ev.subido_en)}`,
+      puedeEliminar: !cerrada,
+      elementoId: elem.identificador,
+      evidenciaId: ev.identificador,
+    });
+  }
+  return fotos;
 }
 
 export async function cargarEntrega({ silencioso = false } = {}) {
@@ -105,7 +148,7 @@ async function registrarPartidaSupervisor(
     }
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", "Registro actualizado en la recibida en curso.");
-    pintarEntrega();
+    pintarEntrega({ preservarScroll: true });
   } catch (error) {
     mostrarAviso("aviso-entrega", error.message, true);
   }
@@ -130,18 +173,18 @@ async function subirEvidenciasSupervisor(elementoId, archivos) {
   }
   estado.entrega = datos;
   mostrarAviso("aviso-entrega", "Evidencia agregada al elemento.");
-  pintarEntrega();
+  pintarEntrega({ preservarScroll: true });
 }
 
 async function eliminarEvidenciaSupervisor(elementoId, evidenciaId) {
   const clave = claveContratoEntrega();
-  if (!clave) return;
+  if (!clave) return false;
   const confirmar = await confirmarAccion({
     titulo: "Eliminar evidencia",
     mensaje: "¿Seguro que deseas eliminar esta foto o soporte del elemento?",
     textoConfirmar: "Eliminar evidencia",
   });
-  if (!confirmar) return;
+  if (!confirmar) return false;
   try {
     const datos = await pedir(
       `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos/${encodeURIComponent(elementoId)}/evidencias/${encodeURIComponent(evidenciaId)}`,
@@ -149,9 +192,11 @@ async function eliminarEvidenciaSupervisor(elementoId, evidenciaId) {
     );
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", "Evidencia eliminada.");
-    pintarEntrega();
+    pintarEntrega({ preservarScroll: true });
+    return true;
   } catch (error) {
     mostrarAviso("aviso-entrega", error.message, true);
+    return false;
   }
 }
 
@@ -171,7 +216,7 @@ async function eliminarElementoManualUI(elem) {
     );
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", "Elemento retirado de la lista.");
-    pintarEntrega();
+    pintarEntrega({ preservarScroll: true });
   } catch (error) {
     mostrarAviso("aviso-entrega", error.message, true);
   }
@@ -187,7 +232,7 @@ async function reabrirRecibidaUI(recibida) {
     );
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", `Recibida #${recibida.numero} reabierta para edición.`);
-    pintarEntrega();
+    pintarEntrega({ preservarScroll: true });
   } catch (error) {
     mostrarAviso("aviso-entrega", error.message, true);
   }
@@ -214,25 +259,138 @@ async function anularRecibidaUI(recibida) {
     );
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", `Recibida #${recibida.numero} anulada.`);
-    pintarEntrega();
+    pintarEntrega({ preservarScroll: true });
   } catch (error) {
     mostrarAviso("aviso-entrega", error.message, true);
   }
 }
 
-function abrirModalFotoEntrega(url, titulo, meta) {
-  const img = elemento("modal-foto-imagen");
-  const tituloEl = elemento("modal-foto-titulo");
-  const metaEl = elemento("modal-foto-meta");
-  const descargarEl = elemento("modal-foto-descargar");
-  if (tituloEl) tituloEl.textContent = titulo || "Evidencia de entrega";
-  if (metaEl) metaEl.textContent = meta || "";
-  if (descargarEl) descargarEl.href = `${url}${url.includes("?") ? "&" : "?"}descargar=true`;
-  if (img) {
-    img.src = url;
-    img.hidden = false;
+function crearMiniaturaSupervisor({ clave, ev, elem, activa, cerrada, fotosVisor }) {
+  const urlEv = `/api/analisis/${encodeURIComponent(clave)}/entrega/evidencias/${encodeURIComponent(ev.archivo)}`;
+  const itemGal = document.createElement("div");
+  itemGal.className = "entrega-miniatura";
+  const esDeRecibidaActual = Boolean(activa && ev.recibida_id === activa.identificador);
+
+  if ((ev.tipo_mime || "").startsWith("image/")) {
+    const btnImg = document.createElement("button");
+    btnImg.type = "button";
+    btnImg.className = "entrega-miniatura__btn";
+    btnImg.setAttribute("aria-label", `Ver foto de ${elem.descripcion}`);
+    const img = document.createElement("img");
+    img.src = urlEv;
+    img.alt = ev.nombre_original || `Evidencia fotográfica de ${elem.descripcion}`;
+    img.decoding = "async";
+    img.addEventListener("error", () => {
+      itemGal.classList.add("entrega-miniatura--error");
+    });
+    btnImg.append(img);
+    if (esDeRecibidaActual) {
+      const marca = document.createElement("span");
+      marca.className = "entrega-miniatura__etiqueta";
+      marca.textContent = "Actual";
+      btnImg.append(marca);
+    }
+    btnImg.addEventListener("click", () => {
+      const idx = Math.max(
+        0,
+        fotosVisor.findIndex((f) => f.evidenciaId === ev.identificador)
+      );
+      abrirVisorFotos({
+        modalId: "modal-foto-entrega",
+        fotos: fotosVisor,
+        indiceInicial: idx,
+        onEliminar: (fotoVisor) =>
+          eliminarEvidenciaSupervisor(fotoVisor.elementoId, fotoVisor.evidenciaId),
+      });
+    });
+    itemGal.append(btnImg);
+  } else {
+    const aPdf = document.createElement("a");
+    aPdf.href = urlEv;
+    aPdf.target = "_blank";
+    aPdf.rel = "noopener";
+    aPdf.className = "boton boton--compacto";
+    aPdf.textContent = ev.nombre_original || "PDF";
+    itemGal.append(aPdf);
   }
-  abrirModalApp("modal-foto-entrega");
+
+  if (!cerrada) {
+    const btnDelEv = document.createElement("button");
+    btnDelEv.type = "button";
+    btnDelEv.className = "entrega-miniatura__borrar";
+    btnDelEv.setAttribute("aria-label", `Eliminar evidencia ${ev.nombre_original || ev.archivo}`);
+    btnDelEv.textContent = "×";
+    btnDelEv.addEventListener("click", () =>
+      eliminarEvidenciaSupervisor(elem.identificador, ev.identificador)
+    );
+    itemGal.append(btnDelEv);
+  }
+  return itemGal;
+}
+
+function pintarGaleriaConsolidadaSupervisor(clave, verif, activa, cerrada) {
+  const cont = elemento("entrega-galeria-consolidada");
+  const conteoEl = elemento("entrega-conteo-fotos");
+  if (!cont) return;
+  cont.replaceChildren();
+
+  let total = 0;
+  const grupos = [];
+  for (const elem of verif.elementos || []) {
+    const evs = elem.evidencias || [];
+    if (evs.length) {
+      total += evs.length;
+      grupos.push({ elem, evs });
+    }
+  }
+  if (conteoEl) conteoEl.textContent = String(total);
+
+  if (!grupos.length) {
+    const p = document.createElement("p");
+    p.className = "prosa";
+    p.textContent =
+      "Aún no hay fotografías o soportes cargados en este contrato. Usa «Tomar fotos» en cualquier elemento.";
+    cont.append(p);
+    return;
+  }
+
+  for (const { elem, evs } of grupos) {
+    const grupo = document.createElement("article");
+    grupo.className = "entrega-galeria-grupo";
+
+    const cabeza = document.createElement("div");
+    cabeza.className = "tarjeta__cabeza";
+    const h3 = document.createElement("h3");
+    h3.textContent = `${elem.numero}. ${elem.descripcion}`;
+    cabeza.append(h3);
+
+    if (!cerrada) {
+      const btnMas = document.createElement("button");
+      btnMas.type = "button";
+      btnMas.className = "boton boton--compacto";
+      btnMas.textContent = "+ Fotos";
+      btnMas.addEventListener("click", () => {
+        abrirModalCamara({
+          titulo: `${elem.numero}. ${elem.descripcion}`,
+          fotosExistentes: evs.length,
+          onSubirFotos: (archivos) => subirEvidenciasSupervisor(elem.identificador, archivos),
+        });
+      });
+      cabeza.append(btnMas);
+    }
+
+    const galeria = document.createElement("div");
+    galeria.className = "entrega-galeria entrega-galeria--amplia";
+    const fotosVisor = construirListaFotosVisorSupervisor(clave, elem, cerrada);
+    for (const ev of evs) {
+      galeria.append(
+        crearMiniaturaSupervisor({ clave, ev, elem, activa, cerrada, fotosVisor })
+      );
+    }
+
+    grupo.append(cabeza, galeria);
+    cont.append(grupo);
+  }
 }
 
 function pintarHistorialRecibidasSupervisor(clave, verif, cerrada) {
@@ -324,7 +482,8 @@ function pintarHistorialRecibidasSupervisor(clave, verif, cerrada) {
   }
 }
 
-export function pintarEntrega() {
+export function pintarEntrega({ preservarScroll = false } = {}) {
+  const scrollPrevio = preservarScroll ? window.scrollY : null;
   const clave = claveContratoEntrega();
   const vacio = elemento("entrega-vacio");
   const contenido = elemento("entrega-contenido");
@@ -365,6 +524,7 @@ export function pintarEntrega() {
   const cerrada = Boolean(verif.cerrada);
   const activa = recibidaEnCursoSupervisor();
   const partidasActivas = mapaPartidasEnCursoSupervisor();
+  const todosElems = verif.elementos || [];
 
   const insigniaEstado = elemento("entrega-insignia-estado");
   if (insigniaEstado) {
@@ -378,7 +538,30 @@ export function pintarEntrega() {
     elemento("entrega-resumen-texto"),
     `${resumen.recibidos || 0} de ${resumen.total || 0} elementos recibidos · ${resumen.parciales || 0} parciales · ${resumen.total_evidencias || 0} evidencias.`
   );
-  texto(elemento("entrega-conteo-lista"), String((verif.elementos || []).length));
+  texto(elemento("entrega-metrica-recibidos"), String(resumen.recibidos || 0));
+  texto(elemento("entrega-metrica-parciales"), String(resumen.parciales || 0));
+  texto(elemento("entrega-metrica-pendientes"), String(resumen.pendientes || 0));
+  texto(elemento("entrega-metrica-fotos"), String(resumen.total_evidencias || 0));
+  texto(elemento("entrega-conteo-lista"), String(todosElems.length));
+
+  const conteosFiltros = {
+    todos: todosElems.length,
+    pendientes: todosElems.filter((e) => e.estado !== "recibido").length,
+    en_curso: todosElems.filter((e) => partidasActivas.has(e.identificador)).length,
+    recibidos: todosElems.filter((e) => e.estado === "recibido").length,
+  };
+  const nombresFiltros = {
+    todos: "Todos",
+    pendientes: "Por recibir",
+    en_curso: "En esta recibida",
+    recibidos: "Recibidos",
+  };
+  for (const btnFiltro of document.querySelectorAll("[data-entrega-filtro]")) {
+    const claveFiltro = btnFiltro.dataset.entregaFiltro || "todos";
+    if (nombresFiltros[claveFiltro]) {
+      btnFiltro.textContent = `${nombresFiltros[claveFiltro]} (${conteosFiltros[claveFiltro] || 0})`;
+    }
+  }
 
   const recBarra = elemento("entrega-recibida-barra");
   const recBarraTxt = elemento("entrega-recibida-barra-texto");
@@ -386,7 +569,7 @@ export function pintarEntrega() {
   if (recBarra) {
     recBarra.hidden = cerrada || !activa;
     if (activa) {
-      const fotosEnCurso = (verif.elementos || []).reduce(
+      const fotosEnCurso = todosElems.reduce(
         (acc, e) =>
           acc + (e.evidencias || []).filter((ev) => ev.recibida_id === activa.identificador).length,
         0
@@ -442,12 +625,13 @@ export function pintarEntrega() {
   }
 
   pintarHistorialRecibidasSupervisor(clave, verif, cerrada);
+  pintarGaleriaConsolidadaSupervisor(clave, verif, activa, cerrada);
 
   const lista = elemento("entrega-lista");
   if (lista) {
     lista.replaceChildren();
     const termino = (estado.busquedaEntrega || "").trim().toLowerCase();
-    const filtrados = (verif.elementos || []).filter((elem) => {
+    const filtrados = todosElems.filter((elem) => {
       if (estado.filtroEntrega === "pendientes" && elem.estado === "recibido") return false;
       if (estado.filtroEntrega === "recibidos" && elem.estado !== "recibido") return false;
       if (estado.filtroEntrega === "en_curso" && !partidasActivas.has(elem.identificador)) {
@@ -463,7 +647,7 @@ export function pintarEntrega() {
     if (!filtrados.length) {
       const vaciaP = document.createElement("p");
       vaciaP.className = "prosa";
-      vaciaP.textContent = (verif.elementos || []).length
+      vaciaP.textContent = todosElems.length
         ? "No hay elementos en este filtro o búsqueda."
         : "Este contrato aún no tiene ítems extraídos. Usa «+ Agregar elemento» o «Sincronizar del contrato» después de analizar.";
       lista.append(vaciaP);
@@ -497,7 +681,7 @@ export function pintarEntrega() {
               ? "✓ Recibido"
               : elem.estado === "parcial"
                 ? "◐ Parcial"
-                : "Marcar recibido";
+                : "✓ Marcar recibido";
         }
         btnCheck.addEventListener("click", () => {
           if (cantEnCurso > 0 && elem.estado === "recibido") {
@@ -512,31 +696,16 @@ export function pintarEntrega() {
         info.className = "entrega-tarjeta__info";
         const h3 = document.createElement("h3");
         h3.textContent = `${elem.numero}. ${elem.descripcion}`;
-        const meta = document.createElement("p");
-        meta.className = "entrega-tarjeta__meta";
-        const partesMeta = [
-          `Contratado: ${elem.cantidad_contratada} ${elem.unidad || "UND"}`,
-          `Acumulado: ${acumulado}`,
-          `Pendiente: ${pendiente}`,
-          elem.origen_item === "manual"
-            ? "Manual"
-            : elem.origen_item === "adicion"
-              ? "Adición"
-              : "Contrato",
-        ];
-        if (cantEnCurso > 0) {
-          partesMeta.push(`En esta recibida: +${cantEnCurso}`);
-        }
-        if (elem.verificado_por) {
-          const canal = elem.via_publica ? "enlace público" : "supervisor";
-          partesMeta.push(
-            `Verificó: ${elem.verificado_por} (${canal}${elem.verificado_en ? `, ${formatearFechaEntrega(elem.verificado_en)}` : ""})`
-          );
-        }
-        meta.textContent = partesMeta.join(" · ");
-        info.append(h3, meta);
+        info.append(h3);
 
-        cabecera.append(btnCheck, info);
+        const cabeceraAcciones = document.createElement("div");
+        cabeceraAcciones.className = "entrega-tarjeta__estado-grupo";
+
+        const estadoBadge = document.createElement("span");
+        estadoBadge.className = `tarjeta__insignia entrega-badge--${elem.estado}`;
+        estadoBadge.textContent =
+          elem.estado === "recibido" ? "Recibido" : elem.estado === "parcial" ? "Parcial" : "Pendiente";
+        cabeceraAcciones.append(estadoBadge);
 
         if (elem.origen_item === "manual" && !cerrada) {
           const btnBorrarElem = document.createElement("button");
@@ -544,7 +713,58 @@ export function pintarEntrega() {
           btnBorrarElem.className = "boton boton--compacto boton--peligro";
           btnBorrarElem.textContent = "Quitar";
           btnBorrarElem.addEventListener("click", () => eliminarElementoManualUI(elem));
-          cabecera.append(btnBorrarElem);
+          cabeceraAcciones.append(btnBorrarElem);
+        }
+
+        cabecera.append(btnCheck, info, cabeceraAcciones);
+
+        // Banda legible de cifras
+        const metricas = document.createElement("div");
+        metricas.className = "entrega-metricas-grid";
+        const crearMetrica = (rotulo, valor, claseExtra = "") => {
+          const box = document.createElement("div");
+          box.className = `entrega-metrica ${claseExtra}`.trim();
+          const span = document.createElement("span");
+          span.className = "entrega-metrica__rotulo";
+          span.textContent = rotulo;
+          const strong = document.createElement("strong");
+          strong.className = "entrega-metrica__valor";
+          strong.textContent = valor;
+          box.append(span, strong);
+          return box;
+        };
+        metricas.append(
+          crearMetrica("Contratado", `${elem.cantidad_contratada} ${elem.unidad || "UND"}`),
+          crearMetrica("Acumulado", String(acumulado)),
+          crearMetrica("Pendiente", String(pendiente), pendiente > 0 ? "entrega-metrica--pendiente" : ""),
+          crearMetrica(
+            "Origen",
+            elem.origen_item === "manual"
+              ? "Manual"
+              : elem.origen_item === "adicion"
+                ? "Adición"
+                : "Contrato"
+          )
+        );
+        if (cantEnCurso > 0) {
+          const boxEnCurso = document.createElement("div");
+          boxEnCurso.className = "entrega-metrica entrega-metrica--activa";
+          const span = document.createElement("span");
+          span.className = "entrega-metrica__rotulo";
+          span.textContent = "En esta recibida: ";
+          const strong = document.createElement("strong");
+          strong.className = "entrega-metrica__valor";
+          strong.textContent = `+${cantEnCurso}`;
+          boxEnCurso.append(span, strong);
+          metricas.append(boxEnCurso);
+        }
+
+        let trazaEl = null;
+        if (elem.verificado_por) {
+          const canal = elem.via_publica ? "enlace público" : "supervisor";
+          trazaEl = document.createElement("p");
+          trazaEl.className = "entrega-tarjeta__traza";
+          trazaEl.textContent = `Verificó: ${elem.verificado_por} (${canal}${elem.verificado_en ? `, ${formatearFechaEntrega(elem.verificado_en)}` : ""})`;
         }
 
         const controles = document.createElement("div");
@@ -552,29 +772,60 @@ export function pintarEntrega() {
 
         const labelCant = document.createElement("label");
         labelCant.className = "campo entrega-campo-cantidad";
-        labelCant.innerHTML = "<span>En esta recibida</span>";
+        const spanCant = document.createElement("span");
+        spanCant.textContent = "En esta recibida";
+        const stepperMini = document.createElement("div");
+        stepperMini.className = "entrega-stepper-mini";
+
+        const btnMenos = document.createElement("button");
+        btnMenos.type = "button";
+        btnMenos.className = "boton entrega-stepper-mini__btn";
+        btnMenos.disabled = cerrada;
+        btnMenos.setAttribute("aria-label", `Restar 1 a ${elem.descripcion}`);
+        btnMenos.textContent = "−";
+
         const inputCant = document.createElement("input");
         inputCant.type = "number";
         inputCant.min = "0";
         inputCant.step = "any";
+        inputCant.inputMode = "decimal";
         inputCant.disabled = cerrada;
         inputCant.value = cantEnCurso > 0 ? String(cantEnCurso) : "";
         inputCant.placeholder = String(pendiente > 0 ? pendiente : contratado);
-        labelCant.append(inputCant);
+
+        const btnMas = document.createElement("button");
+        btnMas.type = "button";
+        btnMas.className = "boton entrega-stepper-mini__btn";
+        btnMas.disabled = cerrada;
+        btnMas.setAttribute("aria-label", `Sumar 1 a ${elem.descripcion}`);
+        btnMas.textContent = "+";
+
+        btnMenos.addEventListener("click", () => {
+          const base = Number(inputCant.value || cantEnCurso || 0);
+          inputCant.value = String(Math.max(0, base - 1));
+        });
+        btnMas.addEventListener("click", () => {
+          const base = Number(inputCant.value || cantEnCurso || 0);
+          inputCant.value = String(base + 1);
+        });
+
+        stepperMini.append(btnMenos, inputCant, btnMas);
+        labelCant.append(spanCant, stepperMini);
 
         const labelNota = document.createElement("label");
         labelNota.className = "campo entrega-campo-nota";
-        labelNota.innerHTML = "<span>Observación</span>";
+        const spanNota = document.createElement("span");
+        spanNota.textContent = "Observación";
         const inputNota = document.createElement("input");
         inputNota.type = "text";
         inputNota.disabled = cerrada;
         inputNota.value = partidaActual?.observacion || elem.observacion || "";
         inputNota.placeholder = "Novedad, serie o estado físico";
-        labelNota.append(inputNota);
+        labelNota.append(spanNota, inputNota);
 
         const btnGuardarDet = document.createElement("button");
         btnGuardarDet.type = "button";
-        btnGuardarDet.className = "boton boton--compacto";
+        btnGuardarDet.className = "boton entrega-btn-guardar-fila";
         btnGuardarDet.disabled = cerrada;
         btnGuardarDet.textContent = "Guardar";
         btnGuardarDet.addEventListener("click", () => {
@@ -595,10 +846,13 @@ export function pintarEntrega() {
           const btnCam = document.createElement("button");
           btnCam.type = "button";
           btnCam.className = "boton boton--compacto entrega-boton-foto";
-          btnCam.textContent = totalFotos > 0 ? `Tomar fotos (${totalFotos})` : "Tomar fotos";
+          const lblCam = document.createElement("span");
+          lblCam.textContent = totalFotos > 0 ? `Fotos (${totalFotos})` : "Tomar fotos";
+          btnCam.append(crearIconoCamara(), lblCam);
           btnCam.addEventListener("click", () => {
             abrirModalCamara({
               titulo: `${elem.numero}. ${elem.descripcion}`,
+              fotosExistentes: totalFotos,
               onSubirFotos: (archivos) => subirEvidenciasSupervisor(elem.identificador, archivos),
             });
           });
@@ -608,7 +862,9 @@ export function pintarEntrega() {
           inpFoto.accept = "image/*,.pdf";
           inpFoto.setAttribute("capture", "environment");
           inpFoto.multiple = true;
-          inpFoto.hidden = true;
+          inpFoto.className = "solo-lector";
+          inpFoto.tabIndex = -1;
+          inpFoto.setAttribute("aria-hidden", "true");
           inpFoto.addEventListener("change", () => {
             if (inpFoto.files && inpFoto.files.length) {
               subirEvidenciasSupervisor(elem.identificador, Array.from(inpFoto.files)).catch((err) =>
@@ -623,52 +879,19 @@ export function pintarEntrega() {
 
         const galeria = document.createElement("div");
         galeria.className = "entrega-galeria";
+        const fotosVisor = construirListaFotosVisorSupervisor(clave, elem, cerrada);
         for (const ev of elem.evidencias || []) {
-          const urlEv = `/api/analisis/${encodeURIComponent(clave)}/entrega/evidencias/${encodeURIComponent(ev.archivo)}`;
-          const itemGal = document.createElement("div");
-          itemGal.className = "entrega-miniatura";
-          if ((ev.tipo_mime || "").startsWith("image/")) {
-            const btnImg = document.createElement("button");
-            btnImg.type = "button";
-            btnImg.className = "entrega-miniatura__btn";
-            const img = document.createElement("img");
-            img.src = urlEv;
-            img.alt = ev.nombre_original || "Evidencia fotográfica";
-            img.loading = "lazy";
-            btnImg.append(img);
-            btnImg.addEventListener("click", () => {
-              abrirModalFotoEntrega(
-                urlEv,
-                `${elem.numero}. ${elem.descripcion}`,
-                `${ev.subido_por || "Supervisor"} · ${formatearFechaEntrega(ev.subido_en)}`
-              );
-            });
-            itemGal.append(btnImg);
-          } else {
-            const aPdf = document.createElement("a");
-            aPdf.href = urlEv;
-            aPdf.target = "_blank";
-            aPdf.rel = "noopener";
-            aPdf.className = "boton boton--compacto";
-            aPdf.textContent = ev.nombre_original || "PDF";
-            itemGal.append(aPdf);
-          }
-          if (!cerrada) {
-            const btnDelEv = document.createElement("button");
-            btnDelEv.type = "button";
-            btnDelEv.className = "entrega-miniatura__borrar";
-            btnDelEv.setAttribute("aria-label", `Eliminar evidencia ${ev.nombre_original || ev.archivo}`);
-            btnDelEv.textContent = "×";
-            btnDelEv.addEventListener("click", () =>
-              eliminarEvidenciaSupervisor(elem.identificador, ev.identificador)
-            );
-            itemGal.append(btnDelEv);
-          }
-          galeria.append(itemGal);
+          galeria.append(
+            crearMiniaturaSupervisor({ clave, ev, elem, activa, cerrada, fotosVisor })
+          );
         }
-        evBox.append(galeria);
+        if (galeria.childElementCount) {
+          evBox.append(galeria);
+        }
 
-        tarjeta.append(cabecera, controles, evBox);
+        tarjeta.append(cabecera, metricas);
+        if (trazaEl) tarjeta.append(trazaEl);
+        tarjeta.append(controles, evBox);
         lista.append(tarjeta);
       }
     }
@@ -676,6 +899,9 @@ export function pintarEntrega() {
 
   actualizarResumenMenu();
   actualizarPanelResumen();
+  if (scrollPrevio !== null) {
+    window.scrollTo({ top: scrollPrevio, behavior: "auto" });
+  }
 }
 
 export function conectarEventosEntrega() {
@@ -706,7 +932,7 @@ export function conectarEventosEntrega() {
         );
         estado.entrega = datos;
         mostrarAviso("aviso-entrega", "Lista sincronizada con el contrato.");
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
       } catch (error) {
         mostrarAviso("aviso-entrega", error.message, true);
       }
@@ -777,7 +1003,7 @@ export function conectarEventosEntrega() {
         );
         estado.entrega = datos;
         mostrarAviso("aviso-entrega", `Recibida #${activa.numero} finalizada.`);
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
         window.open(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/reporte?recibida_id=${encodeURIComponent(activa.identificador)}`,
           "_blank",
@@ -831,7 +1057,7 @@ export function conectarEventosEntrega() {
         if (inputCant) inputCant.value = "1";
         formNuevo.hidden = true;
         mostrarAviso("aviso-entrega", "Elemento agregado a la lista de entrega.");
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
       } catch (error) {
         mostrarAviso("aviso-entrega", error.message, true);
       }
@@ -860,7 +1086,7 @@ export function conectarEventosEntrega() {
           "aviso-entrega",
           !activoActual ? "Enlace público activado." : "Enlace público desactivado."
         );
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
       } catch (error) {
         mostrarAviso("aviso-entrega", error.message, true);
       }
@@ -889,7 +1115,7 @@ export function conectarEventosEntrega() {
         );
         estado.entrega = datos;
         mostrarAviso("aviso-entrega", "Se generó un nuevo enlace público.");
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
       } catch (error) {
         mostrarAviso("aviso-entrega", error.message, true);
       }
@@ -918,7 +1144,7 @@ export function conectarEventosEntrega() {
           "aviso-entrega",
           !cerradaActual ? "Recepción cerrada para edición." : "Recepción reabierta."
         );
-        pintarEntrega();
+        pintarEntrega({ preservarScroll: true });
       } catch (error) {
         mostrarAviso("aviso-entrega", error.message, true);
       }

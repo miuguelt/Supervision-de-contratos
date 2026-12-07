@@ -253,3 +253,174 @@ def test_entrega_movil_camara_multifoto_parciales_firma_y_reporte(pagina, servid
         assert not desborde_movil
     finally:
         contexto_pub.close()
+
+
+def test_entrega_movil_responsividad_tira_previa_galeria_y_respaldo_camara(
+    pagina, servidor, tmp_path
+) -> None:
+    # 1. Analizar ejemplo y activar enlace público
+    pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
+    pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
+    pagina.click("#boton-ejemplo")
+    pagina.wait_for_selector("#documentos:not([hidden])", timeout=180000)
+    pagina.click(".nav-vista[data-vista-destino='vista-analizar']")
+    pagina.wait_for_selector("#vista-analizar:not([hidden])", timeout=10000)
+    pagina.click("#boton-analizar")
+    pagina.wait_for_selector("#seccion-hallazgos:not([hidden])", state="attached", timeout=180000)
+
+    pagina.click(".nav-vista[data-vista-destino='vista-entrega']")
+    pagina.wait_for_selector("#entrega-contenido:not([hidden])", timeout=10000)
+    pagina.wait_for_selector("#entrega-lista .entrega-tarjeta", timeout=10000)
+
+    # Verificar vista del supervisor en celular (390px) y tableta (768px) sin desbordamiento
+    for ancho, alto in ((390, 844), (768, 1024), (1440, 900)):
+        pagina.set_viewport_size({"width": ancho, "height": alto})
+        assert not pagina.evaluate(
+            "() => document.documentElement.scrollWidth > window.innerWidth"
+        )
+
+    pagina.click("#entrega-btn-toggle-enlace")
+    pagina.wait_for_selector("#entrega-enlace-caja:not([hidden])", timeout=10000)
+    url_publica = pagina.input_value("#entrega-enlace-url")
+
+    # 2. Caso con permiso de cámara bloqueado (NotAllowedError) -> muestra guía y respaldo funcional
+    contexto_negado = pagina.context.browser.new_context(viewport={"width": 320, "height": 568})
+    contexto_negado.add_init_script(
+        """
+        (() => {
+          Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: {
+              getUserMedia: async () => {
+                const err = new Error('Permiso denegado');
+                err.name = 'NotAllowedError';
+                throw err;
+              },
+            },
+          });
+        })();
+        """
+    )
+    try:
+        pag_neg = contexto_negado.new_page()
+        pag_neg.goto(url_publica, wait_until="networkidle")
+        pag_neg.wait_for_selector("#pub-contenido:not([hidden])", timeout=10000)
+        assert not pag_neg.evaluate(
+            "() => document.documentElement.scrollWidth > window.innerWidth"
+        )
+
+        # Confirmar nombre con botón "Listo"
+        pag_neg.fill("#pub-verificador-nombre", "Sofía Campo")
+        pag_neg.click("#pub-btn-confirmar-nombre")
+        pag_neg.wait_for_selector("#pub-ident-resumen:not([hidden])", timeout=5000)
+
+        # Abrir modal de cámara -> detecta NotAllowedError y muestra botón Reintentar + cámara nativa
+        primera_neg = pag_neg.locator("#pub-lista .entrega-tarjeta").first
+        primera_neg.get_by_role("button", name="Tomar fotos").click()
+        pag_neg.wait_for_selector("#modal-camara-entrega:not([hidden])", timeout=5000)
+        pag_neg.wait_for_selector("#camara-btn-reintentar:not([hidden])", timeout=5000)
+        assert "bloqueó" in pag_neg.inner_text("#camara-estado").lower()
+
+        # Subir 2 fotos por el respaldo nativo (de una en una, como en cámara móvil) -> se previsualizan primero en la tira antes de guardar
+        foto1 = _crear_png_temporal(tmp_path, "nativa_1.png")
+        foto2 = _crear_png_temporal(tmp_path, "nativa_2.png")
+        pag_neg.locator("#camara-input-nativa").set_input_files(foto1)
+        pag_neg.wait_for_function(
+            "() => document.querySelectorAll('#camara-tira .camara-tira__item').length === 1",
+            timeout=5000,
+        )
+        pag_neg.locator("#camara-input-nativa").set_input_files(foto2)
+        pag_neg.wait_for_function(
+            "() => document.querySelectorAll('#camara-tira .camara-tira__item').length === 2",
+            timeout=5000,
+        )
+
+        # Ampliar una miniatura de la tira antes de subir y verificar visor previo
+        pag_neg.locator("#camara-tira .camara-tira__vista").first.click()
+        pag_neg.wait_for_selector("#modal-visor-captura:not([hidden])", timeout=5000)
+        assert "1 de 2" in pag_neg.inner_text("#modal-visor-captura-contador")
+        pag_neg.click("#modal-visor-captura-sig")
+        assert "2 de 2" in pag_neg.inner_text("#modal-visor-captura-contador")
+        pag_neg.click("#modal-visor-captura-cerrar")
+
+        # Guardar fotos y verificar en la pestaña "Fotos (2)" + visor carrusel
+        pag_neg.click("#camara-btn-guardar")
+        pag_neg.wait_for_function(
+            "() => document.querySelectorAll('#pub-lista .entrega-tarjeta:first-child .entrega-miniatura img').length === 2",
+            timeout=15000,
+        )
+
+        # Verificar a 390x844 que la barra inferior, tarjetas y touch targets cumplan altura >= 42px
+        pag_neg.set_viewport_size({"width": 390, "height": 844})
+        assert not pag_neg.evaluate(
+            "() => document.documentElement.scrollWidth > window.innerWidth"
+        )
+        alturas_ok = pag_neg.evaluate(
+            """
+            () => {
+              const btns = Array.from(document.querySelectorAll('#pub-lista .entrega-tarjeta:first-child .entrega-acciones-movil button'));
+              return btns.length >= 3 && btns.every((b) => b.getBoundingClientRect().height >= 42);
+            }
+            """
+        )
+        assert alturas_ok
+
+        pag_neg.click("#pub-tab-fotos")
+        pag_neg.wait_for_selector("#pub-panel-fotos:not([hidden])", timeout=5000)
+        pag_neg.locator("#pub-fotos-lista .entrega-miniatura__btn").first.click()
+        pag_neg.wait_for_selector("#pub-modal-foto:not([hidden])", timeout=5000)
+        assert "1 de 2" in pag_neg.inner_text("#pub-modal-foto-contador")
+        pag_neg.click("#pub-modal-foto-sig")
+        assert "2 de 2" in pag_neg.inner_text("#pub-modal-foto-contador")
+        pag_neg.click("#pub-cerrar-modal-foto")
+    finally:
+        contexto_negado.close()
+
+    # 3. Verificar en 390x844 con cámara activa que visor, tira y botón Guardar quepan en viewport
+    contexto_cam = pagina.context.browser.new_context(viewport={"width": 390, "height": 844})
+    contexto_cam.add_init_script(
+        """
+        (() => {
+          const crearFlujo = () => {
+            const c = document.createElement('canvas');
+            c.width = 640;
+            c.height = 480;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#2f6b4f';
+            ctx.fillRect(0, 0, 640, 480);
+            return c.captureStream(10);
+          };
+          Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: { getUserMedia: async () => crearFlujo() },
+          });
+        })();
+        """
+    )
+    try:
+        pag_cam = contexto_cam.new_page()
+        pag_cam.goto(url_publica, wait_until="networkidle")
+        pag_cam.wait_for_selector("#pub-contenido:not([hidden])", timeout=10000)
+        pag_cam.fill("#pub-verificador-nombre", "Carlos Verificador")
+        pag_cam.locator("#pub-lista .entrega-tarjeta").first.locator(".entrega-btn-camara").click()
+        pag_cam.wait_for_selector("#modal-camara-entrega:not([hidden])", timeout=5000)
+        pag_cam.wait_for_function(
+            "() => document.querySelector('#camara-video')?.srcObject != null",
+            timeout=5000,
+        )
+        pag_cam.click("#camara-btn-disparar")
+        pag_cam.wait_for_selector("#camara-tira .camara-tira__item", timeout=5000)
+
+        pie_visible = pag_cam.evaluate(
+            """
+            () => {
+              const tira = document.querySelector('#camara-tira')?.getBoundingClientRect();
+              const guardar = document.querySelector('#camara-btn-guardar')?.getBoundingClientRect();
+              if (!tira || !guardar) return false;
+              return tira.bottom <= window.innerHeight + 2 && guardar.bottom <= window.innerHeight + 2;
+            }
+            """
+        )
+        assert pie_visible
+    finally:
+        contexto_cam.close()
