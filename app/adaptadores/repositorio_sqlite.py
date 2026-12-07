@@ -617,6 +617,7 @@ class RepositorioSqlite:
         nombre: str,
         rol_predeterminado: RolUsuario = "supervisor",
     ) -> Usuario:
+        correo_norm = correo.strip().lower()
         ahora = datetime.now(timezone.utc).isoformat()
         with closing(self._conectar()) as conexion:
             with conexion:
@@ -640,23 +641,56 @@ class RepositorioSqlite:
                                ultimo_acceso = ?
                          WHERE id = ?
                         """,
-                        (correo, nombre, rol_final, ahora, fila["id"]),
+                        (correo_norm, nombre, rol_final, ahora, fila["id"]),
                     )
                     fila_actualizada = conexion.execute(
                         "SELECT * FROM usuarios WHERE id = ?", (fila["id"],)
                     ).fetchone()
                     return self._a_usuario(fila_actualizada)
 
+                fila_correo = conexion.execute(
+                    "SELECT * FROM usuarios WHERE lower(correo) = ?",
+                    (correo_norm,),
+                ).fetchone()
+                if fila_correo is not None:
+                    sub_existente = str(fila_correo["google_sub"] or "")
+                    if not sub_existente.startswith("local:"):
+                        raise ValueError("El correo ya está asociado a otra cuenta de Google.")
+                    rol_actual = str(fila_correo["rol"] or "supervisor")
+                    rol_final = (
+                        "coordinacion"
+                        if rol_predeterminado == "coordinacion" or rol_actual == "coordinacion"
+                        else "supervisor"
+                    )
+                    nombre_final = nombre.strip() or str(fila_correo["nombre"] or correo_norm)
+                    conexion.execute(
+                        """
+                        UPDATE usuarios
+                           SET google_sub = ?,
+                               correo = ?,
+                               nombre = ?,
+                               rol = ?,
+                               origen = 'google',
+                               ultimo_acceso = ?
+                         WHERE id = ?
+                        """,
+                        (google_sub, correo_norm, nombre_final, rol_final, ahora, fila_correo["id"]),
+                    )
+                    fila_vinculada = conexion.execute(
+                        "SELECT * FROM usuarios WHERE id = ?", (fila_correo["id"],)
+                    ).fetchone()
+                    return self._a_usuario(fila_vinculada)
+
                 nuevo_id = str(uuid.uuid4())
                 conexion.execute(
                     """
                     INSERT INTO usuarios (
                         id, google_sub, correo, nombre, rol, acepto_datos_en,
-                        version_politica, creado, ultimo_acceso
+                        version_politica, origen, creado, ultimo_acceso
                     )
-                    VALUES (?, ?, ?, ?, ?, NULL, '', ?, ?)
+                    VALUES (?, ?, ?, ?, ?, NULL, '', 'google', ?, ?)
                     """,
-                    (nuevo_id, google_sub, correo, nombre, rol_predeterminado, ahora, ahora),
+                    (nuevo_id, google_sub, correo_norm, nombre, rol_predeterminado, ahora, ahora),
                 )
                 fila_nueva = conexion.execute(
                     "SELECT * FROM usuarios WHERE id = ?", (nuevo_id,)

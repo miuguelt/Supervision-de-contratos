@@ -7,6 +7,8 @@ import { abrirModalApp, cerrarModalApp } from "./navegacion.js";
 const estadoAuth = {
   authObligatoria: false,
   googleHabilitado: false,
+  devAuthHabilitado: false,
+  perfilesDev: [],
   versionPolitica: "2026-12",
   usuario: null,
   bloqueado: false,
@@ -35,12 +37,38 @@ export function activarTabAcceso(modo) {
   }
 }
 
+const MENSAJES_ERROR_OAUTH = {
+  google_cancelado: "Cancelaste el acceso con Google. Puedes intentarlo de nuevo o usar correo y contraseña.",
+  cuenta_conflicto: "Este correo ya está vinculado a otra cuenta de Google. Usa la cuenta original o contacta a Coordinación.",
+  google_error: "No fue posible iniciar sesión con Google. Inténtalo de nuevo o usa correo y contraseña.",
+};
+
+function procesarErrorOAuthUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const codigo = params.get("auth_error");
+  if (!codigo) return;
+  params.delete("auth_error");
+  const consulta = params.toString();
+  const urlLimpia = `${window.location.pathname}${consulta ? `?${consulta}` : ""}${window.location.hash}`;
+  window.history.replaceState({}, "", urlLimpia);
+  const mensaje = MENSAJES_ERROR_OAUTH[codigo] || MENSAJES_ERROR_OAUTH.google_error;
+  abrirModalAcceso("ingresar", { bloqueante: estadoAuth.authObligatoria && !estadoAuth.usuario });
+  mostrarMensaje("aviso-auth-google", mensaje, true);
+}
+
 export function abrirModalAcceso(modo = "ingresar", { bloqueante = false } = {}) {
   estadoAuth.bloqueado = bloqueante;
   const btnCerrar = elemento("cerrar-modal-acceso");
   if (btnCerrar) btnCerrar.hidden = bloqueante;
+  const bloqueGoogle = elemento("bloque-google-acceso");
+  if (bloqueGoogle) bloqueGoogle.hidden = !estadoAuth.googleHabilitado;
   const btnGoogle = elemento("boton-google-ingresar");
   if (btnGoogle) btnGoogle.hidden = !estadoAuth.googleHabilitado;
+  const divisor = elemento("divisor-auth-google");
+  if (divisor) divisor.hidden = !estadoAuth.googleHabilitado;
+  mostrarMensaje("aviso-auth-google", "");
+  mostrarMensaje("aviso-dev-auth", "");
+  pintarControlesDev();
   const ver = elemento("registro-version-politica");
   if (ver) texto(ver, estadoAuth.versionPolitica);
   activarTabAcceso(modo);
@@ -69,13 +97,87 @@ function pintarBarraUsuario() {
   if (btnUsuarios) btnUsuarios.hidden = estadoAuth.usuario.rol !== "coordinacion";
 }
 
+function pintarControlesDev() {
+  const barraDev = elemento("dev-auth-barra");
+  const selectorDev = elemento("selector-perfil-dev");
+  const bloqueModal = elemento("bloque-dev-acceso");
+  const contBotones = elemento("botones-perfil-dev");
+  const activo = Boolean(estadoAuth.devAuthHabilitado && estadoAuth.perfilesDev.length);
+
+  if (barraDev) barraDev.hidden = !activo;
+  if (bloqueModal) bloqueModal.hidden = !activo;
+  if (!activo) return;
+
+  const correoActual = (estadoAuth.usuario?.correo || "").toLowerCase();
+  if (selectorDev) {
+    selectorDev.innerHTML = "";
+    const opcionVacia = document.createElement("option");
+    opcionVacia.value = "";
+    opcionVacia.textContent = "Cambiar perfil…";
+    selectorDev.append(opcionVacia);
+    for (const perfil of estadoAuth.perfilesDev) {
+      const opcion = document.createElement("option");
+      opcion.value = perfil.clave;
+      opcion.textContent = perfil.etiqueta;
+      const correoEsperado =
+        perfil.clave === "coordinacion"
+          ? "dev.coordinacion@local.test"
+          : `dev.${perfil.clave.replace("_", ".")}@local.test`;
+      if (correoActual && correoActual === correoEsperado) {
+        opcion.selected = true;
+      }
+      selectorDev.append(opcion);
+    }
+  }
+
+  if (contBotones) {
+    contBotones.innerHTML = "";
+    for (const perfil of estadoAuth.perfilesDev) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "boton boton--compacto";
+      btn.textContent = perfil.etiqueta;
+      btn.dataset.perfilDev = perfil.clave;
+      btn.addEventListener("click", () => ingresarPerfilDev(perfil.clave));
+      contBotones.append(btn);
+    }
+  }
+}
+
+async function ingresarPerfilDev(clave) {
+  if (!clave) return;
+  mostrarMensaje("aviso-dev-auth", "");
+  try {
+    const datos = await pedir("/api/auth/dev/ingresar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ perfil: clave }),
+    });
+    aplicarEstadoAuth({
+      ...estadoAuth,
+      auth_obligatoria: estadoAuth.authObligatoria,
+      google_habilitado: estadoAuth.googleHabilitado,
+      dev_auth_habilitado: estadoAuth.devAuthHabilitado,
+      perfiles_dev: estadoAuth.perfilesDev,
+      version_politica: estadoAuth.versionPolitica,
+      usuario: datos.usuario,
+    });
+    await cargarHistorico();
+  } catch (error) {
+    mostrarMensaje("aviso-dev-auth", error.message, true);
+  }
+}
+
 function aplicarEstadoAuth(datos) {
   estadoAuth.authObligatoria = Boolean(datos.auth_obligatoria);
   estadoAuth.googleHabilitado = Boolean(datos.google_habilitado);
+  estadoAuth.devAuthHabilitado = Boolean(datos.dev_auth_habilitado);
+  estadoAuth.perfilesDev = Array.isArray(datos.perfiles_dev) ? datos.perfiles_dev : [];
   estadoAuth.versionPolitica = datos.version_politica || "2026-12";
   estadoAuth.usuario = datos.usuario || null;
   estado.usuario = estadoAuth.usuario;
   pintarBarraUsuario();
+  pintarControlesDev();
 
   if (estadoAuth.authObligatoria && !estadoAuth.usuario) {
     cerrarModalApp("modal-politica-datos");
@@ -97,7 +199,9 @@ function aplicarEstadoAuth(datos) {
 export async function cargarEstadoAuth() {
   try {
     const datos = await pedir("/api/auth/estado");
-    return aplicarEstadoAuth(datos);
+    const ok = aplicarEstadoAuth(datos);
+    procesarErrorOAuthUrl();
+    return ok;
   } catch (_err) {
     return true;
   }
@@ -272,6 +376,10 @@ export function conectarEventosAuth() {
   });
   elemento("cerrar-modal-usuarios")?.addEventListener("click", () => cerrarModalApp("modal-usuarios"));
   elemento("formulario-usuario-coord")?.addEventListener("submit", crearUsuarioCoord);
+  elemento("selector-perfil-dev")?.addEventListener("change", (e) => {
+    const clave = e.target?.value || "";
+    if (clave) ingresarPerfilDev(clave);
+  });
   window.addEventListener("supervision:requiere-auth", () => {
     abrirModalAcceso("ingresar", { bloqueante: estadoAuth.authObligatoria });
   });

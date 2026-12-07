@@ -575,6 +575,7 @@ class RepositorioPostgres:
         nombre: str,
         rol_predeterminado: RolUsuario = "supervisor",
     ) -> Usuario:
+        correo_norm = correo.strip().lower()
         ahora = datetime.now(timezone.utc)
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
@@ -600,23 +601,57 @@ class RepositorioPostgres:
                          WHERE id = %s
                      RETURNING *
                         """,
-                        (correo, nombre, rol_final, ahora, fila["id"]),
+                        (correo_norm, nombre, rol_final, ahora, fila["id"]),
                     )
                     actualizada = cursor.fetchone()
                     conexion.commit()
                     return self._a_usuario(actualizada)
+
+                cursor.execute(
+                    "SELECT * FROM usuarios WHERE lower(correo) = %s",
+                    (correo_norm,),
+                )
+                fila_correo = cursor.fetchone()
+                if fila_correo is not None:
+                    sub_existente = str(fila_correo["google_sub"] or "")
+                    if not sub_existente.startswith("local:"):
+                        raise ValueError("El correo ya está asociado a otra cuenta de Google.")
+                    rol_actual = str(fila_correo["rol"] or "supervisor")
+                    rol_final = (
+                        "coordinacion"
+                        if rol_predeterminado == "coordinacion" or rol_actual == "coordinacion"
+                        else "supervisor"
+                    )
+                    nombre_final = nombre.strip() or str(fila_correo["nombre"] or correo_norm)
+                    cursor.execute(
+                        """
+                        UPDATE usuarios
+                           SET google_sub = %s,
+                               correo = %s,
+                               nombre = %s,
+                               rol = %s,
+                               origen = 'google',
+                               ultimo_acceso = %s
+                         WHERE id = %s
+                     RETURNING *
+                        """,
+                        (google_sub, correo_norm, nombre_final, rol_final, ahora, fila_correo["id"]),
+                    )
+                    vinculada = cursor.fetchone()
+                    conexion.commit()
+                    return self._a_usuario(vinculada)
 
                 nuevo_id = str(uuid.uuid4())
                 cursor.execute(
                     """
                     INSERT INTO usuarios (
                         id, google_sub, correo, nombre, rol, acepto_datos_en,
-                        version_politica, creado, ultimo_acceso
+                        version_politica, origen, creado, ultimo_acceso
                     )
-                    VALUES (%s, %s, %s, %s, %s, NULL, '', %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, NULL, '', 'google', %s, %s)
                     RETURNING *
                     """,
-                    (nuevo_id, google_sub, correo, nombre, rol_predeterminado, ahora, ahora),
+                    (nuevo_id, google_sub, correo_norm, nombre, rol_predeterminado, ahora, ahora),
                 )
                 nueva = cursor.fetchone()
             conexion.commit()

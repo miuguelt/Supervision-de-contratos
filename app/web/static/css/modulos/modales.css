@@ -649,6 +649,137 @@
   margin: 0;
 }
 
+.bloque-google-acceso {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.boton--google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.6rem 1rem;
+  background: var(--superficie);
+  color: var(--tinta);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(21, 35, 45, 0.08);
+}
+
+.boton--google:hover {
+  border-color: var(--acento);
+  background: var(--superficie-alterna);
+}
+
+.boton--google:focus-visible {
+  outline: 3px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.boton--google__icono {
+  flex: none;
+}
+
+.modal-acceso__nota-google {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  max-inline-size: 64ch;
+  color: var(--tinta-suave, var(--tinta));
+}
+
+.divisor-auth {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--tinta-suave, var(--tinta));
+}
+
+.divisor-auth::before,
+.divisor-auth::after {
+  content: "";
+  flex: 1;
+  block-size: 1px;
+  background: var(--borde);
+}
+
+.modal-acceso__superficie .modal-app__tabs {
+  padding-inline: 0;
+  background: transparent;
+}
+
+.dev-auth-barra {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px dashed var(--acento);
+  border-radius: 999px;
+  background: var(--superficie-alterna);
+}
+
+.dev-auth-barra[hidden],
+.bloque-dev-acceso[hidden] {
+  display: none;
+}
+
+.dev-auth-barra__etiqueta {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--acento-fuerte);
+}
+
+.dev-auth-barra__selector {
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: calc(var(--radio) - 2px);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--tinta);
+}
+
+.dev-auth-barra__selector:focus-visible {
+  outline: 3px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.bloque-dev-acceso {
+  margin-top: 0.5rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px dashed var(--acento);
+  border-radius: var(--radio);
+  background: var(--superficie-alterna);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bloque-dev-acceso__titulo {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--acento-fuerte);
+}
+
+.bloque-dev-acceso__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .formulario-auth,
 .formulario-usuario-coord {
   display: flex;

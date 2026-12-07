@@ -174,6 +174,7 @@ class RepositorioMemoria:
         nombre: str,
         rol_predeterminado: RolUsuario = "supervisor",
     ) -> Usuario:
+        correo_norm = correo.strip().lower()
         ahora = datetime.now(timezone.utc)
         existente = next(
             (u for u in self._usuarios.values() if u.google_sub == google_sub),
@@ -188,25 +189,55 @@ class RepositorioMemoria:
             actualizado = Usuario(
                 identificador=existente.identificador,
                 google_sub=google_sub,
-                correo=correo,
+                correo=correo_norm,
                 nombre=nombre,
                 rol=rol_final,
                 creado=existente.creado,
                 ultimo_acceso=ahora,
                 acepto_datos_en=existente.acepto_datos_en,
                 version_politica=existente.version_politica,
+                origen=existente.origen,
             )
             self._usuarios[actualizado.identificador] = actualizado
             return actualizado
 
+        por_correo = next(
+            (u for u in self._usuarios.values() if u.correo.strip().lower() == correo_norm),
+            None,
+        )
+        if por_correo is not None:
+            if not por_correo.google_sub.startswith("local:"):
+                raise ValueError("El correo ya está asociado a otra cuenta de Google.")
+            rol_final = (
+                "coordinacion"
+                if rol_predeterminado == "coordinacion" or por_correo.rol == "coordinacion"
+                else "supervisor"
+            )
+            nombre_final = nombre.strip() or por_correo.nombre or correo_norm
+            vinculado = Usuario(
+                identificador=por_correo.identificador,
+                google_sub=google_sub,
+                correo=correo_norm,
+                nombre=nombre_final,
+                rol=rol_final,
+                creado=por_correo.creado,
+                ultimo_acceso=ahora,
+                acepto_datos_en=por_correo.acepto_datos_en,
+                version_politica=por_correo.version_politica,
+                origen="google",
+            )
+            self._usuarios[vinculado.identificador] = vinculado
+            return vinculado
+
         nuevo = Usuario(
             identificador=str(uuid.uuid4()),
             google_sub=google_sub,
-            correo=correo,
+            correo=correo_norm,
             nombre=nombre,
             rol=rol_predeterminado,
             creado=ahora,
             ultimo_acceso=ahora,
+            origen="google",
         )
         self._usuarios[nuevo.identificador] = nuevo
         return nuevo

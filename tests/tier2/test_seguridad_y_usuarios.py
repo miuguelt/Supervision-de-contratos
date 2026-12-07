@@ -397,3 +397,200 @@ def test_registro_ingreso_local_y_gestion_usuarios(entorno_seguro) -> None:
         assert cambio.status_code == 200
         assert cambio.json()["usuario"]["rol"] == "coordinacion"
 
+
+def test_vinculacion_automatica_cuenta_local_con_google(entorno_seguro) -> None:
+    app = entorno_seguro.aplicacion
+    with TestClient(app) as cliente:
+        resp_reg = cliente.post(
+            "/api/auth/registro",
+            json={
+                "nombre": "Supervisor A Local",
+                "correo": "supervisor.a@gmail.com",
+                "clave": "ClaveSegura2026",
+                "acepta_politica": True,
+            },
+        )
+        assert resp_reg.status_code == 201
+        usuario_local = resp_reg.json()["usuario"]
+        assert usuario_local["origen"] == "local"
+        assert usuario_local["acepto_datos"] is True
+
+        cliente.post("/api/auth/cerrar")
+        _iniciar_sesion(cliente, "code_sup_a")
+
+        estado = cliente.get("/api/auth/estado").json()
+        usuario_vinculado = estado["usuario"]
+        assert usuario_vinculado["identificador"] == usuario_local["identificador"]
+        assert usuario_vinculado["origen"] == "google"
+        assert usuario_vinculado["rol"] == usuario_local["rol"]
+        assert usuario_vinculado["acepto_datos"] is True
+
+    with TestClient(app) as cliente_coord:
+        _iniciar_sesion(cliente_coord, "code_coord")
+        auditoria = cliente_coord.get("/api/auditoria").json()["eventos"]
+        acciones = [e["accion"] for e in auditoria]
+        assert "vincular_google" in acciones
+        assert "inicio_sesion" in acciones
+
+
+def test_conflicto_correo_con_otro_google_sub_se_rechaza(entorno_seguro) -> None:
+    entorno_seguro._PROVEEDOR_OAUTH._identidades["code_conflicto"] = IdentidadGoogle(
+        sub="google-sub-distinto",
+        correo="supervisor.a@gmail.com",
+        nombre="Otro Usuario",
+        correo_verificado=True,
+    )
+    with TestClient(entorno_seguro.aplicacion) as cliente_a, TestClient(
+        entorno_seguro.aplicacion
+    ) as cliente_b:
+        _iniciar_sesion(cliente_a, "code_sup_a")
+        resp_inicio = cliente_b.get("/api/auth/google/iniciar", follow_redirects=False)
+        estado = parse_qs(urlparse(resp_inicio.headers["location"]).query)["state"][0]
+        resp_cb = cliente_b.get(
+            f"/api/auth/google/callback?code=code_conflicto&state={estado}",
+            follow_redirects=False,
+        )
+        assert resp_cb.status_code == 302
+        assert resp_cb.headers["location"] == "/?auth_error=cuenta_conflicto"
+        assert cliente_b.get("/api/auth/estado").json()["autenticado"] is False
+
+
+def test_callback_google_cancelado_redirige_con_aviso(entorno_seguro) -> None:
+    with TestClient(entorno_seguro.aplicacion) as cliente:
+        resp = cliente.get(
+            "/api/auth/google/callback?error=access_denied",
+            follow_redirects=False,
+        )
+        assert resp.status_code == 302
+        assert resp.headers["location"] == "/?auth_error=google_cancelado"
+
+
+@pytest.mark.parametrize("motor", ["memoria", "sqlite"])
+def test_vinculacion_repositorios_memoria_y_sqlite(tmp_path, motor: str) -> None:
+    if motor == "memoria":
+        repo = RepositorioMemoria()
+    else:
+        repo = RepositorioSqlite(str(tmp_path / "vinculacion.db"))
+    repo.preparar()
+
+    ahora = datetime.now(timezone.utc)
+    local = repo.crear_usuario_local(
+        correo="persona@gmail.com",
+        nombre="Persona Local",
+        clave_hash="hash-simulado",
+        rol="coordinacion",
+        acepto_datos_en=ahora,
+        version_politica="2026-12",
+    )
+    assert local.origen == "local"
+    assert local.google_sub.startswith("local:")
+
+    vinculado = repo.registrar_o_actualizar_usuario(
+        google_sub="sub-real-123",
+        correo="PERSONA@gmail.com",
+        nombre="Persona Google",
+        rol_predeterminado="supervisor",
+    )
+    assert vinculado.identificador == local.identificador
+    assert vinculado.google_sub == "sub-real-123"
+    assert vinculado.correo == "persona@gmail.com"
+    assert vinculado.origen == "google"
+    assert vinculado.rol == "coordinacion"
+    assert vinculado.acepto_datos_en is not None
+
+    with pytest.raises(ValueError, match="asociado a otra cuenta"):
+        repo.registrar_o_actualizar_usuario(
+            google_sub="sub-distinto-999",
+            correo="persona@gmail.com",
+            nombre="Intruso",
+            rol_predeterminado="supervisor",
+        )
+
+
+def test_dev_auth_deshabilitado_devuelve_404(entorno_seguro) -> None:
+    with TestClient(entorno_seguro.aplicacion) as cliente:
+        estado = cliente.get("/api/auth/estado").json()
+        assert estado["dev_auth_habilitado"] is False
+        assert estado["perfiles_dev"] == []
+        resp = cliente.post("/api/auth/dev/ingresar", json={"perfil": "coordinacion"})
+        assert resp.status_code == 404
+
+
+def test_dev_auth_cambia_roles_y_mantiene_anti_idor(entorno_seguro, monkeypatch) -> None:
+    from app import config
+
+    monkeypatch.setenv("SUPERVISION_DEV_AUTH", "true")
+    monkeypatch.setattr(entorno_seguro, "CONFIGURACION", config.cargar())
+
+    with TestClient(entorno_seguro.aplicacion) as cliente_a, TestClient(
+        entorno_seguro.aplicacion
+    ) as cliente_b:
+        estado = cliente_a.get("/api/auth/estado").json()
+        assert estado["dev_auth_habilitado"] is True
+        claves = [p["clave"] for p in estado["perfiles_dev"]]
+        assert claves == ["supervisor_a", "supervisor_b", "coordinacion"]
+
+        # Petición con X-Forwarded-For externo se rechaza con 404 incluso con dev_auth activo
+        resp_externo = cliente_a.post(
+            "/api/auth/dev/ingresar",
+            json={"perfil": "coordinacion"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        )
+        assert resp_externo.status_code == 404
+
+        # Perfil desconocido devuelve 400
+        assert (
+            cliente_a.post(
+                "/api/auth/dev/ingresar", json={"perfil": "inexistente"}
+            ).status_code
+            == 400
+        )
+
+        # Supervisor A entra en 1 clic y no tiene acceso a rutas de coordinación
+        resp_a = cliente_a.post("/api/auth/dev/ingresar", json={"perfil": "supervisor_a"})
+        assert resp_a.status_code == 200
+        assert resp_a.json()["usuario"]["rol"] == "supervisor"
+        assert resp_a.json()["usuario"]["acepto_datos"] is True
+        assert cliente_a.get("/api/auditoria").status_code == 403
+
+        # Supervisor A guarda un análisis aislado y Supervisor B no lo ve
+        analisis_a = AnalisisGuardado(
+            identificador="",
+            numero_proceso="MC-DEV-001-2026",
+            objeto="Proceso de prueba Supervisor A",
+            creado=datetime.now(timezone.utc),
+            actualizado=datetime.now(timezone.utc),
+            expediente=Expediente(numero_proceso="MC-DEV-001-2026"),
+            informe=InformeSupervision(),
+            usuario_id=resp_a.json()["usuario"]["identificador"],
+        )
+        repo, _ = entorno_seguro._repositorio()
+        id_a = repo.guardar(analisis_a)
+
+        resp_b = cliente_b.post("/api/auth/dev/ingresar", json={"perfil": "supervisor_b"})
+        assert resp_b.status_code == 200
+        assert cliente_b.get("/api/analisis").json()["total"] == 0
+        assert cliente_b.get(f"/api/analisis/{id_a}").status_code == 403
+
+        # Cambio directo a Coordinación en la misma sesión: ve todo y queda en auditoría
+        resp_coord = cliente_b.post("/api/auth/dev/ingresar", json={"perfil": "coordinacion"})
+        assert resp_coord.status_code == 200
+        assert resp_coord.json()["usuario"]["rol"] == "coordinacion"
+        assert cliente_b.get("/api/analisis").json()["total"] == 1
+        acciones = [e["accion"] for e in cliente_b.get("/api/auditoria").json()["eventos"]]
+        assert "inicio_sesion_dev" in acciones
+
+
+def test_dev_auth_fail_fast_en_entorno_productivo(monkeypatch) -> None:
+    from app.config import Configuracion
+
+    with pytest.raises(RuntimeError, match="SUPERVISION_COOKIE_SEGURA"):
+        Configuracion(dev_auth=True, cookie_segura=True)
+
+    with pytest.raises(RuntimeError, match="URL pública"):
+        Configuracion(dev_auth=True, cookie_segura=False, url_publica="https://app.ejemplo.co")
+
+    monkeypatch.setenv("COOLIFY_APP_ID", "app-123")
+    with pytest.raises(RuntimeError, match="Coolify"):
+        Configuracion(dev_auth=True, cookie_segura=False, url_publica="")
+

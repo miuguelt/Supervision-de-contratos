@@ -11,6 +11,7 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from decimal import Decimal
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -191,6 +192,13 @@ class Configuracion:
         default_factory=lambda: _texto("SUPERVISION_VERSION_POLITICA_DATOS", "2026-12")
     )
     url_publica: str = field(default_factory=lambda: _texto("SUPERVISION_URL_PUBLICA"))
+    dev_auth: bool = field(
+        default_factory=lambda: _booleano("SUPERVISION_DEV_AUTH", False)
+    )
+
+    def __post_init__(self) -> None:
+        if self.dev_auth:
+            _validar_dev_auth_seguro(self)
 
     def postgres(self) -> ConfiguracionPostgres:
         url = _texto("DATABASE_URL")
@@ -209,6 +217,38 @@ class Configuracion:
             menor_cuantia_entidad=_decimal("SUPERVISION_MENOR_CUANTIA"),
             minimo_cotizaciones=_entero("SUPERVISION_MINIMO_COTIZACIONES", 3),
             antiguedad_cotizacion_meses=_entero("SUPERVISION_ANTIGUEDAD_MESES", 6),
+        )
+
+
+def _validar_dev_auth_seguro(cfg: Configuracion) -> None:
+    """Impide arrancar la app si SUPERVISION_DEV_AUTH=true coincide con señales de producción."""
+    if cfg.cookie_segura:
+        raise RuntimeError(
+            "SUPERVISION_DEV_AUTH=true es incompatible con SUPERVISION_COOKIE_SEGURA=true."
+        )
+    if cfg.url_publica:
+        url = urlparse(cfg.url_publica)
+        host = (url.hostname or "").strip().lower()
+        if cfg.url_publica.lower().startswith("https://") or host not in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        }:
+            raise RuntimeError(
+                "SUPERVISION_DEV_AUTH=true requiere ausencia de URL pública externa o solo loopback."
+            )
+    if _texto("COOLIFY_APP_ID"):
+        raise RuntimeError(
+            "SUPERVISION_DEV_AUTH=true está prohibido dentro de Coolify."
+        )
+    entorno = (_texto("SUPERVISION_ENTORNO") or _texto("ENVIRONMENT")).lower()
+    if entorno in {"prod", "production", "produccion"}:
+        raise RuntimeError(
+            "SUPERVISION_DEV_AUTH=true está prohibido en entornos de producción."
+        )
+    if os.path.exists("/.dockerenv"):
+        raise RuntimeError(
+            "SUPERVISION_DEV_AUTH=true está prohibido dentro de contenedores Docker."
         )
 
 

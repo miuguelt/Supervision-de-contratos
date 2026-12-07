@@ -253,6 +253,7 @@ def _es_ruta_auth_publica(ruta: str) -> bool:
         "/api/auth/estado",
         "/api/auth/registro",
         "/api/auth/ingresar",
+        "/api/auth/dev/ingresar",
         "/api/auth/google/iniciar",
         "/api/auth/google/callback",
         "/api/auth/cerrar",
@@ -4123,6 +4124,46 @@ def _exigir_coordinacion() -> Usuario | None:
     return usuario
 
 
+PERFILES_DEV_LOCAL: tuple[dict[str, str], ...] = (
+    {
+        "clave": "supervisor_a",
+        "nombre": "Supervisor A (Local)",
+        "correo": "dev.supervisor.a@local.test",
+        "rol": "supervisor",
+        "etiqueta": "Supervisor A",
+    },
+    {
+        "clave": "supervisor_b",
+        "nombre": "Supervisor B (Local)",
+        "correo": "dev.supervisor.b@local.test",
+        "rol": "supervisor",
+        "etiqueta": "Supervisor B",
+    },
+    {
+        "clave": "coordinacion",
+        "nombre": "Coordinación CGAO (Local)",
+        "correo": "dev.coordinacion@local.test",
+        "rol": "coordinacion",
+        "etiqueta": "Coordinación",
+    },
+)
+
+
+def _es_peticion_loopback(peticion: Request) -> bool:
+    """Verifica que la petición llegue exclusivamente desde loopback sin reenvío externo."""
+    reenviado = (peticion.headers.get("x-forwarded-for") or "").strip()
+    if reenviado:
+        primer_ip = reenviado.split(",", 1)[0].strip().lower()
+        if primer_ip not in {"127.0.0.1", "::1", "localhost"}:
+            return False
+    cliente = peticion.client
+    if cliente is not None and cliente.host:
+        host = cliente.host.strip().lower()
+        if host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+            return False
+    return True
+
+
 def _url_callback_google(peticion: Request) -> str:
     if CONFIGURACION.google_redirect_uri:
         return CONFIGURACION.google_redirect_uri
@@ -4133,15 +4174,87 @@ def _url_callback_google(peticion: Request) -> str:
 def estado_autenticacion(peticion: Request) -> dict[str, Any]:
     usuario = _USUARIO_ACTUAL.get()
     google_habilitado = bool(CONFIGURACION.google_client_id and CONFIGURACION.google_client_secret)
+    dev_auth_activo = CONFIGURACION.dev_auth and _es_peticion_loopback(peticion)
     return {
         "auth_obligatoria": CONFIGURACION.auth_obligatoria,
         "google_configurado": bool(CONFIGURACION.google_client_id),
         "google_habilitado": google_habilitado,
         "registro_local_habilitado": True,
+        "dev_auth_habilitado": dev_auth_activo,
+        "perfiles_dev": (
+            [
+                {"clave": p["clave"], "etiqueta": p["etiqueta"], "rol": p["rol"]}
+                for p in PERFILES_DEV_LOCAL
+            ]
+            if dev_auth_activo
+            else []
+        ),
         "version_politica": CONFIGURACION.version_politica_datos,
         "autenticado": usuario is not None,
         "usuario": _serializar_usuario(usuario) if usuario is not None else None,
     }
+
+
+@aplicacion.post("/api/auth/dev/ingresar")
+async def ingresar_perfil_dev_local(peticion: Request) -> JSONResponse:
+    """Emite sesión real para perfiles locales de prueba bajo candado estricto."""
+    if not CONFIGURACION.dev_auth or not _es_peticion_loopback(peticion):
+        raise HTTPException(status_code=404, detail="No encontrado.")
+    cuerpo = await peticion.json()
+    if not isinstance(cuerpo, dict):
+        raise HTTPException(status_code=400, detail="Solicitud inválida.")
+    clave_perfil = str(cuerpo.get("perfil") or "").strip().lower()
+    perfil = next((p for p in PERFILES_DEV_LOCAL if p["clave"] == clave_perfil), None)
+    if perfil is None:
+        raise HTTPException(status_code=400, detail="Perfil de desarrollo no reconocido.")
+
+    rol: RolUsuario = "coordinacion" if perfil["rol"] == "coordinacion" else "supervisor"
+    ahora = datetime.now(timezone.utc)
+    repositorio, _ = _repositorio()
+    try:
+        usuario = repositorio.registrar_o_actualizar_usuario(
+            google_sub=f"dev:{perfil['clave']}",
+            correo=perfil["correo"],
+            nombre=perfil["nombre"],
+            rol_predeterminado=rol,
+        )
+        if usuario.acepto_datos_en is None:
+            usuario = (
+                repositorio.registrar_aceptacion_datos(
+                    usuario.identificador,
+                    CONFIGURACION.version_politica_datos,
+                    ahora,
+                )
+                or usuario
+            )
+    except RepositorioNoDisponible:
+        usuario = _MEMORIA.registrar_o_actualizar_usuario(
+            google_sub=f"dev:{perfil['clave']}",
+            correo=perfil["correo"],
+            nombre=perfil["nombre"],
+            rol_predeterminado=rol,
+        )
+        if usuario.acepto_datos_en is None:
+            usuario = (
+                _MEMORIA.registrar_aceptacion_datos(
+                    usuario.identificador,
+                    CONFIGURACION.version_politica_datos,
+                    ahora,
+                )
+                or usuario
+            )
+
+    _registrar_evento_auditoria(
+        usuario_id=usuario.identificador,
+        accion="inicio_sesion_dev",
+        recurso_tipo="usuario",
+        recurso_id=usuario.identificador,
+        propietario_id=usuario.identificador,
+        detalle=f"Inicio de sesión en modo desarrollo local ({perfil['clave']}, rol {usuario.rol}).",
+    )
+    respuesta = JSONResponse({"autenticado": True, "usuario": _serializar_usuario(usuario)})
+    _emitir_cookie_sesion(respuesta, usuario)
+    return respuesta
 
 
 @aplicacion.post("/api/auth/registro")
@@ -4303,7 +4416,13 @@ def callback_google(
     error: str = "",
 ) -> RedirectResponse:
     if error:
-        raise HTTPException(status_code=400, detail=f"Google OAuth rechazó el ingreso: {error}")
+        codigo_error = "google_cancelado" if error == "access_denied" else "google_error"
+        respuesta_err = RedirectResponse(
+            url=f"/?auth_error={quote(codigo_error)}",
+            status_code=302,
+        )
+        respuesta_err.delete_cookie(COOKIE_OAUTH_ESTADO, path="/")
+        return respuesta_err
     cookie_estado = peticion.cookies.get(COOKIE_OAUTH_ESTADO, "")
     datos_estado = _GESTOR_SESIONES.verificar(cookie_estado)
     if not datos_estado or not state or datos_estado.get("estado") != state:
@@ -4328,18 +4447,42 @@ def callback_google(
     )
     repositorio, _ = _repositorio()
     try:
-        usuario = repositorio.registrar_o_actualizar_usuario(
-            google_sub=identidad.sub,
-            correo=identidad.correo,
-            nombre=identidad.nombre,
-            rol_predeterminado=rol_asignado,
-        )
+        previo = repositorio.obtener_usuario_por_correo(identidad.correo)
     except RepositorioNoDisponible:
-        usuario = _MEMORIA.registrar_o_actualizar_usuario(
-            google_sub=identidad.sub,
-            correo=identidad.correo,
-            nombre=identidad.nombre,
-            rol_predeterminado=rol_asignado,
+        previo = _MEMORIA.obtener_usuario_por_correo(identidad.correo)
+    fue_vinculacion = previo is not None and previo.google_sub.startswith("local:")
+
+    try:
+        try:
+            usuario = repositorio.registrar_o_actualizar_usuario(
+                google_sub=identidad.sub,
+                correo=identidad.correo,
+                nombre=identidad.nombre,
+                rol_predeterminado=rol_asignado,
+            )
+        except RepositorioNoDisponible:
+            usuario = _MEMORIA.registrar_o_actualizar_usuario(
+                google_sub=identidad.sub,
+                correo=identidad.correo,
+                nombre=identidad.nombre,
+                rol_predeterminado=rol_asignado,
+            )
+    except ValueError:
+        respuesta_conflicto = RedirectResponse(
+            url="/?auth_error=cuenta_conflicto",
+            status_code=302,
+        )
+        respuesta_conflicto.delete_cookie(COOKIE_OAUTH_ESTADO, path="/")
+        return respuesta_conflicto
+
+    if fue_vinculacion:
+        _registrar_evento_auditoria(
+            usuario_id=usuario.identificador,
+            accion="vincular_google",
+            recurso_tipo="usuario",
+            recurso_id=usuario.identificador,
+            propietario_id=usuario.identificador,
+            detalle="Vinculación automática de cuenta local con Google por correo verificado.",
         )
 
     _registrar_evento_auditoria(
@@ -4351,20 +4494,9 @@ def callback_google(
         detalle=f"Inicio de sesión con Google ({usuario.rol}).",
     )
 
-    token_sesion = _GESTOR_SESIONES.firmar(
-        {"uid": usuario.identificador, "rol": usuario.rol}
-    )
     respuesta = RedirectResponse(url="/", status_code=302)
     respuesta.delete_cookie(COOKIE_OAUTH_ESTADO, path="/")
-    respuesta.set_cookie(
-        key=COOKIE_SESION,
-        value=token_sesion,
-        httponly=True,
-        samesite="lax",
-        secure=CONFIGURACION.cookie_segura,
-        max_age=CONFIGURACION.sesion_ttl_seg,
-        path="/",
-    )
+    _emitir_cookie_sesion(respuesta, usuario)
     return respuesta
 
 
