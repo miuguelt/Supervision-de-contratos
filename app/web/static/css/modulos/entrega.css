@@ -830,6 +830,9 @@ a.boton {
 .modal-camara__cabeza {
   gap: 0.75rem;
   padding: 0.75rem 1.1rem;
+  max-block-size: 24dvh;
+  overflow-y: auto;
+  align-items: flex-start;
 }
 
 .modal-camara__titulo-bloque {
@@ -1040,6 +1043,12 @@ a.boton {
   max-block-size: 94dvh;
 }
 
+.modal-visor-foto .modal-app__cabeza {
+  max-block-size: 24dvh;
+  overflow-y: auto;
+  align-items: flex-start;
+}
+
 .entrega-modal-foto__cuerpo {
   gap: 0.75rem;
 }
@@ -1223,6 +1232,11 @@ a.boton {
     max-block-size: 100dvh;
     border-radius: 0;
     border: 0;
+  }
+
+  .modal-camara__cabeza {
+    max-block-size: 22dvh;
+    padding: 0.6rem 0.85rem;
   }
 
   .modal-camara__escena {
