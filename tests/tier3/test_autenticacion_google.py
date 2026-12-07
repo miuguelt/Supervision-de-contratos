@@ -59,6 +59,38 @@ def test_adaptador_google_construye_url_con_pkce() -> None:
     assert "state=st-1" in url
     assert "code_challenge=ch-1" in url
     assert "code_challenge_method=S256" in url
+    assert "scope=openid+email" in url
+    assert "profile" not in url
+
+
+def test_adaptador_google_intercambia_codigo_solo_con_correo_sin_nombre(monkeypatch) -> None:
+    def responder(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == AdaptadorGoogleOAuth.URL_TOKEN:
+            return httpx.Response(200, json={"access_token": "tok-abc"})
+        return httpx.Response(
+            200,
+            json={
+                "sub": "sub-sin-nombre",
+                "email": "Admin.SoloCorreo@gmail.com",
+                "email_verified": True,
+            },
+        )
+
+    transporte = httpx.MockTransport(responder)
+    cliente_real = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda *a, **kw: cliente_real(*a, **{**kw, "transport": transporte})
+    )
+
+    adaptador = AdaptadorGoogleOAuth(client_id="cid", client_secret="sec")
+    identidad = adaptador.intercambiar_codigo(
+        code="cod-1",
+        code_verifier="ver-1",
+        redirect_uri="http://127.0.0.1:8065/api/auth/google/callback",
+    )
+    assert identidad.sub == "sub-sin-nombre"
+    assert identidad.correo == "admin.solocorreo@gmail.com"
+    assert identidad.nombre == "admin.solocorreo@gmail.com"
 
 
 def test_adaptador_google_intercambia_codigo_y_valida_correo(monkeypatch) -> None:

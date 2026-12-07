@@ -42,6 +42,21 @@ def _booleano(nombre: str, predeterminado: bool = False) -> bool:
 _SECRETO_EFIMERO = secrets.token_urlsafe(32)
 
 
+def _correos_administradores() -> tuple[str, ...]:
+    """Combina correos de coordinación/administración sin duplicados preservando orden."""
+    vistos: dict[str, None] = {}
+    for variable in (
+        "SUPERVISION_CORREOS_COORDINACION",
+        "SUPERVISION_ADMIN_EMAILS",
+        "ADMIN_EMAIL",
+    ):
+        for parte in _texto(variable).split(","):
+            limpio = parte.strip().lower()
+            if limpio:
+                vistos.setdefault(limpio, None)
+    return tuple(vistos.keys())
+
+
 def _decimal(nombre: str) -> Decimal | None:
     bruto = _texto(nombre)
     if not bruto:
@@ -182,11 +197,7 @@ class Configuracion:
         default_factory=lambda: _booleano("SUPERVISION_COOKIE_SEGURA", False)
     )
     correos_coordinacion: tuple[str, ...] = field(
-        default_factory=lambda: tuple(
-            parte.strip().lower()
-            for parte in _texto("SUPERVISION_CORREOS_COORDINACION").split(",")
-            if parte.strip()
-        )
+        default_factory=_correos_administradores
     )
     version_politica_datos: str = field(
         default_factory=lambda: _texto("SUPERVISION_VERSION_POLITICA_DATOS", "2026-12")

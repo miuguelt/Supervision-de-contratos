@@ -400,6 +400,12 @@ def test_registro_ingreso_local_y_gestion_usuarios(entorno_seguro) -> None:
 
 def test_vinculacion_automatica_cuenta_local_con_google(entorno_seguro) -> None:
     app = entorno_seguro.aplicacion
+    entorno_seguro._PROVEEDOR_OAUTH._identidades["code_sup_a_solo_correo"] = IdentidadGoogle(
+        sub="google-sub-a",
+        correo="supervisor.a@gmail.com",
+        nombre="supervisor.a@gmail.com",
+        correo_verificado=True,
+    )
     with TestClient(app) as cliente:
         resp_reg = cliente.post(
             "/api/auth/registro",
@@ -416,7 +422,7 @@ def test_vinculacion_automatica_cuenta_local_con_google(entorno_seguro) -> None:
         assert usuario_local["acepto_datos"] is True
 
         cliente.post("/api/auth/cerrar")
-        _iniciar_sesion(cliente, "code_sup_a")
+        _iniciar_sesion(cliente, "code_sup_a_solo_correo")
 
         estado = cliente.get("/api/auth/estado").json()
         usuario_vinculado = estado["usuario"]
@@ -424,6 +430,9 @@ def test_vinculacion_automatica_cuenta_local_con_google(entorno_seguro) -> None:
         assert usuario_vinculado["origen"] == "google"
         assert usuario_vinculado["rol"] == usuario_local["rol"]
         assert usuario_vinculado["acepto_datos"] is True
+
+        # Vincular cuenta local con Google sin profile conserva el nombre local
+        assert usuario_vinculado["nombre"] == "Supervisor A Local"
 
     with TestClient(app) as cliente_coord:
         _iniciar_sesion(cliente_coord, "code_coord")
@@ -593,4 +602,69 @@ def test_dev_auth_fail_fast_en_entorno_productivo(monkeypatch) -> None:
     monkeypatch.setenv("COOLIFY_APP_ID", "app-123")
     with pytest.raises(RuntimeError, match="Coolify"):
         Configuracion(dev_auth=True, cookie_segura=False, url_publica="")
+
+
+def test_admin_email_promueve_en_google_y_local_y_autoderiva_callback(
+    entorno_seguro, monkeypatch
+) -> None:
+    from app import config
+
+    monkeypatch.setenv("ADMIN_EMAIL", "admin.solo.correo@gmail.com, local.jefe@sena.edu.co")
+    monkeypatch.setenv("SUPERVISION_GOOGLE_REDIRECT_URI", "")
+    monkeypatch.setenv("SUPERVISION_URL_PUBLICA", "")
+    monkeypatch.setattr(entorno_seguro, "CONFIGURACION", config.cargar())
+
+    entorno_seguro._PROVEEDOR_OAUTH._identidades["code_admin_solo"] = IdentidadGoogle(
+        sub="google-sub-admin-solo",
+        correo="admin.solo.correo@gmail.com",
+        nombre="admin.solo.correo@gmail.com",
+        correo_verificado=True,
+    )
+
+    with TestClient(entorno_seguro.aplicacion) as cliente_g, TestClient(
+        entorno_seguro.aplicacion
+    ) as cliente_local:
+        # 1. Autoderivación detrás de Coolify/Traefik usando X-Forwarded-Proto y X-Forwarded-Host
+        resp_inicio = cliente_g.get(
+            "/api/auth/google/iniciar",
+            headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "super.artnati.org",
+            },
+            follow_redirects=False,
+        )
+        assert resp_inicio.status_code == 302
+        qs = parse_qs(urlparse(resp_inicio.headers["location"]).query)
+        assert qs["redirect_uri"][0] == "https://super.artnati.org/api/auth/google/callback"
+
+        # 2. Al crear cuenta con Google usando solo correo incluido en ADMIN_EMAIL, recibe coordinación
+        _iniciar_sesion(cliente_g, "code_admin_solo")
+        usuario_g = cliente_g.get("/api/auth/estado").json()["usuario"]
+        assert usuario_g["correo"] == "admin.solo.correo@gmail.com"
+        assert usuario_g["rol"] == "coordinacion"
+        assert cliente_g.get("/api/usuarios").status_code == 200
+
+        # 3. Si un usuario local se registró antes y luego se incluye en ADMIN_EMAIL, asciende al ingresar
+        monkeypatch.setenv("ADMIN_EMAIL", "admin.solo.correo@gmail.com")
+        monkeypatch.setattr(entorno_seguro, "CONFIGURACION", config.cargar())
+        resp_reg = cliente_local.post(
+            "/api/auth/registro",
+            json={
+                "nombre": "Jefe Local",
+                "correo": "local.jefe@sena.edu.co",
+                "clave": "ClaveSegura2026",
+                "acepta_politica": True,
+            },
+        )
+        assert resp_reg.status_code == 201
+        assert resp_reg.json()["usuario"]["rol"] == "supervisor"
+
+        monkeypatch.setenv("ADMIN_EMAIL", "admin.solo.correo@gmail.com, local.jefe@sena.edu.co")
+        monkeypatch.setattr(entorno_seguro, "CONFIGURACION", config.cargar())
+        resp_login = cliente_local.post(
+            "/api/auth/ingresar",
+            json={"correo": "local.jefe@sena.edu.co", "clave": "ClaveSegura2026"},
+        )
+        assert resp_login.status_code == 200
+        assert resp_login.json()["usuario"]["rol"] == "coordinacion"
 

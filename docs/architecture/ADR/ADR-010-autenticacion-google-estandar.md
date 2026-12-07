@@ -16,13 +16,13 @@ Los usuarios de las aplicaciones del ecosistema (incluida **Supervisión de cont
 
 Se adopta la siguiente arquitectura como estándar para **Supervisión de contratos** y referencia para todas las aplicaciones de DevBrain:
 
-1. **Google OAuth 2.0 + PKCE (S256) directo en cada aplicación:** No se despliega un servidor SSO intermedio. Cada aplicación maneja su propio flujo Authorization Code + PKCE hacia Google (`openid email profile`) y emite su propia cookie de sesión firmada (`HMAC-SHA256`, `HttpOnly`, `SameSite=Lax`, `Secure` bajo HTTPS).
+1. **Google OAuth 2.0 + PKCE (S256) directo en cada aplicación:** No se despliega un servidor SSO intermedio. Cada aplicación maneja su propio flujo Authorization Code + PKCE hacia Google (`openid email` — solicitando únicamente el correo verificado, sin `profile` ni foto) y emite su propia cookie de sesión firmada (`HMAC-SHA256`, `HttpOnly`, `SameSite=Lax`, `Secure` bajo HTTPS). La `redirect_uri` se autoderiva desde Coolify/Traefik (`X-Forwarded-Proto` + `Host` / `SUPERVISION_URL_PUBLICA`), por lo que en Coolify solo hace falta configurar `CLIENT_ID`, `CLIENT_SECRET` y el correo administrador.
 2. **Un proyecto en Google Cloud con un Cliente OAuth por aplicación:** Se mantiene una única pantalla de consentimiento en Google Cloud Console y se crea un par `Client ID` / `Client Secret` separado por cada aplicación, aislando secretos y URLs de redirección (`Redirect URIs`).
-3. **Google como protagonista en un clic + respaldo local:** En el modal de acceso (`#modal-acceso`), el botón **«Continuar con Google»** se ubica arriba como vía principal tanto para crear cuenta nueva como para iniciar sesión. Debajo de un divisor (`o usa correo y contraseña`) permanecen las pestañas locales como respaldo para entornos sin configuración Google o sin conectividad.
-4. **Acceso abierto a cualquier cuenta Google con correo verificado:** No se impone filtro de dominio en código; cualquier cuenta Google con `email_verified = true` puede crear su cuenta automáticamente con rol base `supervisor` (o `coordinacion` si figura en `SUPERVISION_CORREOS_COORDINACION`).
+3. **Google como protagonista en un clic + respaldo local:** En el modal de acceso (`#modal-acceso`), el botón **«Continuar con Google»** se ubica arriba como vía principal tanto para crear cuenta nueva como para iniciar sesión. Debajo de un divisor (`o usa tu correo`) permanecen las pestañas locales como respaldo para entornos sin configuración Google o sin conectividad.
+4. **Acceso abierto y asignación sencilla de administrador (`ADMIN_EMAIL`):** No se impone filtro de dominio en código; cualquier cuenta Google con `email_verified = true` crea su cuenta automáticamente con rol base `supervisor`. Si su correo figura en `ADMIN_EMAIL` (o en `SUPERVISION_CORREOS_COORDINACION`, separados por coma), recibe automáticamente el rol de administración (`coordinacion`) tanto al entrar con Google como en ingreso local, sin degradar a los administradores promovidos desde el panel de usuarios.
 5. **Vinculación automática segura por correo verificado:**
    - En `registrar_o_actualizar_usuario` (SQLite, PostgreSQL y Memoria), primero se busca por `google_sub`.
-   - Si no existe por `google_sub`, se busca por `lower(correo)`. Si existe una cuenta local (`google_sub` con prefijo `local:`), se vincula automáticamente asignando el `google_sub` real, actualizando `origen = 'google'` y conservando `id`, rol (`coordinacion` nunca se degrada), aceptación de política Ley 1581 y expedientes.
+   - Si no existe por `google_sub`, se busca por `lower(correo)`. Si existe una cuenta local (`google_sub` con prefijo `local:`), se vincula automáticamente asignando el `google_sub` real, actualizando `origen = 'google'` y conservando `id`, nombre previo (si ya tenía), rol (`coordinacion` nunca se degrada), aceptación de política Ley 1581 y expedientes.
    - Si el correo ya pertenece a otro `google_sub` real distinto, se rechaza la operación con error y el callback redirige a `/?auth_error=cuenta_conflicto`.
    - Toda vinculación automática deja registro inalterable en `registro_auditoria` con `accion = "vincular_google"` seguido de `inicio_sesion`.
 6. **Manejo amigable de cancelaciones y errores OAuth:** Ante `error` enviado por Google (`access_denied`, etc.) o conflicto de cuenta, `/api/auth/google/callback` limpia la cookie efímera `supervision_oauth_estado` y redirige con `302` a `/?auth_error=...`. El frontend lee el parámetro, limpia la URL con `history.replaceState` y muestra el aviso dentro del modal. (La validación estricta de `state` anti-CSRF y presencia de `code` sigue devolviendo `HTTP 400`).
@@ -34,7 +34,7 @@ Se adopta la siguiente arquitectura como estándar para **Supervisión de contra
 2. Ve a **Google Auth Platform → Branding / OAuth consent screen**:
    - Tipo de usuario: **External** (para permitir cualquier cuenta Google con correo verificado).
    - Nombre de la aplicación / soporte / correo de contacto.
-   - Scopes mínimos obligatorios: `openid`, `email`, `profile` (no solicites scopes sensibles ni restringidos).
+   - Scopes mínimos obligatorios: `openid` y `email` (no solicites `profile` ni scopes sensibles/restringidos).
    - Publica la app en **Production** (en modo *Testing*, solo entran correos agregados manualmente a *Test users* y los tokens de prueba expiran rápido).
 
 ### 2. Crear el Cliente OAuth de esta aplicación
@@ -57,19 +57,17 @@ SUPERVISION_GOOGLE_CLIENT_SECRET=<tu-client-secret>
 SUPERVISION_GOOGLE_REDIRECT_URI=http://127.0.0.1:8065/api/auth/google/callback
 ```
 
-En producción (Coolify → **Environment Variables** del servicio):
+En producción (Coolify → **Environment Variables** del servicio), configuración mínima recomendada:
 ```env
 SUPERVISION_AUTH_OBLIGATORIA=true
 SUPERVISION_COOKIE_SEGURA=true
 SUPERVISION_SESION_SECRETO=<secreto-criptografico-64-caracteres>
-SUPERVISION_URL_PUBLICA=https://<tu-dominio>
 SUPERVISION_GOOGLE_CLIENT_ID=<tu-client-id>.apps.googleusercontent.com
 SUPERVISION_GOOGLE_CLIENT_SECRET=<tu-client-secret>
-SUPERVISION_GOOGLE_REDIRECT_URI=https://<tu-dominio>/api/auth/google/callback
-SUPERVISION_CORREOS_COORDINACION=<correo-coordinador@gmail.com>
+ADMIN_EMAIL=<correo-admin@gmail.com>
 ```
 
-> **Nota para Coolify detrás de Traefik:** Definir explícitamente `SUPERVISION_GOOGLE_REDIRECT_URI` con `https://` evita que una cabecera interna HTTP detrás del proxy genere una `redirect_uri` con `http://` que Google rechazaría con `redirect_uri_mismatch`.
+> **Autoderivación detrás de Coolify/Traefik:** La aplicación lee automáticamente `X-Forwarded-Proto` y `X-Forwarded-Host`/`Host` para construir `https://<tu-dominio>/api/auth/google/callback` sin obligarte a escribir `SUPERVISION_URL_PUBLICA` ni `SUPERVISION_GOOGLE_REDIRECT_URI` (aunque ambas siguen disponibles si deseas fijarlas manualmente).
 
 ### 4. Pruebas locales rápidas por roles (`SUPERVISION_DEV_AUTH`)
 

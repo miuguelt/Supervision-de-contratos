@@ -73,6 +73,10 @@ export function abrirModalAcceso(modo = "ingresar", { bloqueante = false } = {})
   if (ver) texto(ver, estadoAuth.versionPolitica);
   activarTabAcceso(modo);
   abrirModalApp("modal-acceso");
+  const destinoFoco = elemento(modo === "registro" ? "registro-nombre" : "ingreso-correo");
+  if (destinoFoco && typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(() => destinoFoco.focus({ preventScroll: true }));
+  }
 }
 
 function pintarBarraUsuario() {
@@ -211,7 +215,9 @@ async function enviarIngreso(evento) {
   evento.preventDefault();
   const correo = (elemento("ingreso-correo")?.value || "").trim();
   const clave = elemento("ingreso-clave")?.value || "";
+  const boton = elemento("boton-enviar-ingreso");
   mostrarMensaje("aviso-ingreso", "");
+  if (boton) boton.disabled = true;
   try {
     const datos = await pedir("/api/auth/ingresar", {
       method: "POST",
@@ -222,6 +228,8 @@ async function enviarIngreso(evento) {
     await cargarHistorico();
   } catch (error) {
     mostrarMensaje("aviso-ingreso", error.message, true);
+  } finally {
+    if (boton) boton.disabled = false;
   }
 }
 
@@ -232,12 +240,14 @@ async function enviarRegistro(evento) {
   const clave = elemento("registro-clave")?.value || "";
   const confirmar = elemento("registro-clave-confirmar")?.value || "";
   const acepta = Boolean(elemento("registro-acepta-politica")?.checked);
+  const boton = elemento("boton-enviar-registro");
   mostrarMensaje("aviso-registro", "");
 
   if (clave !== confirmar) {
     mostrarMensaje("aviso-registro", "Las contraseñas no coinciden.", true);
     return;
   }
+  if (boton) boton.disabled = true;
   try {
     const datos = await pedir("/api/auth/registro", {
       method: "POST",
@@ -248,6 +258,8 @@ async function enviarRegistro(evento) {
     await cargarHistorico();
   } catch (error) {
     mostrarMensaje("aviso-registro", error.message, true);
+  } finally {
+    if (boton) boton.disabled = false;
   }
 }
 
@@ -380,6 +392,17 @@ export function conectarEventosAuth() {
     const clave = e.target?.value || "";
     if (clave) ingresarPerfilDev(clave);
   });
+  for (const botonClave of document.querySelectorAll("[data-alternar-clave]")) {
+    botonClave.addEventListener("click", () => {
+      const idCampo = botonClave.dataset.alternarClave;
+      const campo = idCampo ? elemento(idCampo) : null;
+      if (!campo) return;
+      const mostrar = campo.type === "password";
+      campo.type = mostrar ? "text" : "password";
+      botonClave.setAttribute("aria-pressed", String(mostrar));
+      botonClave.setAttribute("aria-label", mostrar ? "Ocultar contraseña" : "Mostrar contraseña");
+    });
+  }
   window.addEventListener("supervision:requiere-auth", () => {
     abrirModalAcceso("ingresar", { bloqueante: estadoAuth.authObligatoria });
   });

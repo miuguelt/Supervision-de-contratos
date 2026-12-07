@@ -100,7 +100,7 @@ class AdaptadorGoogleOAuth:
             "client_id": self.client_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": "openid email profile",
+            "scope": "openid email",
             "state": state,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",

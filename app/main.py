@@ -4167,6 +4167,16 @@ def _es_peticion_loopback(peticion: Request) -> bool:
 def _url_callback_google(peticion: Request) -> str:
     if CONFIGURACION.google_redirect_uri:
         return CONFIGURACION.google_redirect_uri
+    if CONFIGURACION.url_publica:
+        return f"{CONFIGURACION.url_publica.rstrip('/')}/api/auth/google/callback"
+    proto_proxy = (peticion.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    host_proxy = (
+        (peticion.headers.get("x-forwarded-host") or "").split(",", 1)[0].strip()
+        or (peticion.headers.get("host") or "").strip()
+        or peticion.url.netloc
+    )
+    if proto_proxy in {"http", "https"} and host_proxy:
+        return f"{proto_proxy}://{host_proxy}/api/auth/google/callback"
     return str(peticion.url_for("callback_google"))
 
 
@@ -4362,8 +4372,24 @@ async def ingresar_usuario_local(peticion: Request) -> JSONResponse:
     ahora = datetime.now(timezone.utc)
     try:
         actualizado = repositorio.registrar_ultimo_acceso(usuario.identificador, ahora) or usuario
+        if (
+            actualizado.correo.lower() in CONFIGURACION.correos_coordinacion
+            and actualizado.rol != "coordinacion"
+        ):
+            actualizado = (
+                repositorio.actualizar_rol_usuario(actualizado.identificador, "coordinacion")
+                or actualizado
+            )
     except RepositorioNoDisponible:
         actualizado = _MEMORIA.registrar_ultimo_acceso(usuario.identificador, ahora) or usuario
+        if (
+            actualizado.correo.lower() in CONFIGURACION.correos_coordinacion
+            and actualizado.rol != "coordinacion"
+        ):
+            actualizado = (
+                _MEMORIA.actualizar_rol_usuario(actualizado.identificador, "coordinacion")
+                or actualizado
+            )
 
     _registrar_evento_auditoria(
         usuario_id=actualizado.identificador,

@@ -186,11 +186,18 @@ class RepositorioMemoria:
                 if rol_predeterminado == "coordinacion" or existente.rol == "coordinacion"
                 else "supervisor"
             )
+            nombre_previo = existente.nombre.strip()
+            nombre_limpio = nombre.strip()
+            nombre_final = (
+                nombre_previo
+                if nombre_previo and (not nombre_limpio or nombre_limpio.lower() == correo_norm)
+                else (nombre_limpio or nombre_previo or correo_norm)
+            )
             actualizado = Usuario(
                 identificador=existente.identificador,
                 google_sub=google_sub,
                 correo=correo_norm,
-                nombre=nombre,
+                nombre=nombre_final,
                 rol=rol_final,
                 creado=existente.creado,
                 ultimo_acceso=ahora,
@@ -213,7 +220,13 @@ class RepositorioMemoria:
                 if rol_predeterminado == "coordinacion" or por_correo.rol == "coordinacion"
                 else "supervisor"
             )
-            nombre_final = nombre.strip() or por_correo.nombre or correo_norm
+            nombre_previo = por_correo.nombre.strip()
+            nombre_limpio = nombre.strip()
+            nombre_final = (
+                nombre_previo
+                if nombre_previo and (not nombre_limpio or nombre_limpio.lower() == correo_norm)
+                else (nombre_limpio or nombre_previo or correo_norm)
+            )
             vinculado = Usuario(
                 identificador=por_correo.identificador,
                 google_sub=google_sub,

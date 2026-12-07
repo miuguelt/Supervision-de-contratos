@@ -632,6 +632,13 @@ class RepositorioSqlite:
                         if rol_predeterminado == "coordinacion" or rol_actual == "coordinacion"
                         else "supervisor"
                     )
+                    nombre_previo = str(fila["nombre"] or "").strip()
+                    nombre_limpio = nombre.strip()
+                    nombre_final = (
+                        nombre_previo
+                        if nombre_previo and (not nombre_limpio or nombre_limpio.lower() == correo_norm)
+                        else (nombre_limpio or nombre_previo or correo_norm)
+                    )
                     conexion.execute(
                         """
                         UPDATE usuarios
@@ -641,7 +648,7 @@ class RepositorioSqlite:
                                ultimo_acceso = ?
                          WHERE id = ?
                         """,
-                        (correo_norm, nombre, rol_final, ahora, fila["id"]),
+                        (correo_norm, nombre_final, rol_final, ahora, fila["id"]),
                     )
                     fila_actualizada = conexion.execute(
                         "SELECT * FROM usuarios WHERE id = ?", (fila["id"],)
@@ -662,7 +669,13 @@ class RepositorioSqlite:
                         if rol_predeterminado == "coordinacion" or rol_actual == "coordinacion"
                         else "supervisor"
                     )
-                    nombre_final = nombre.strip() or str(fila_correo["nombre"] or correo_norm)
+                    nombre_previo = str(fila_correo["nombre"] or "").strip()
+                    nombre_limpio = nombre.strip()
+                    nombre_final = (
+                        nombre_previo
+                        if nombre_previo and (not nombre_limpio or nombre_limpio.lower() == correo_norm)
+                        else (nombre_limpio or nombre_previo or correo_norm)
+                    )
                     conexion.execute(
                         """
                         UPDATE usuarios
