@@ -29,6 +29,41 @@ def _puerto_libre() -> int:
 ESPERA_PRECALENTAMIENTO_SEG = float(
     os.environ.get("SUPERVISION_ESPERA_PRECALENTAMIENTO", "600")
 )
+PLAZO_INTERFAZ_MS = int(os.environ.get("SUPERVISION_PLAZO_INTERFAZ_MS", "45000"))
+ESPERA_SERVIDOR_LIBRE_SEG = float(
+    os.environ.get("SUPERVISION_ESPERA_SERVIDOR_LIBRE", "180")
+)
+LATENCIA_SERVIDOR_LIBRE_SEG = 2.0
+
+
+def _latencia_salud(base: str) -> float:
+    """Dice cuánto tarda el servidor en contestar su estado, o infinito si no contesta."""
+    inicio = time.monotonic()
+    try:
+        httpx.get(f"{base}/salud", timeout=60)
+    except httpx.HTTPError:  # pragma: no cover - servidor saturado
+        return float("inf")
+    return time.monotonic() - inicio
+
+
+def _esperar_servidor_disponible(base: str) -> float:
+    """Espera a que el servidor vuelva a contestar rápido antes de abrir la página.
+
+    Una prueba puede dejar al servidor leyendo archivos después de terminar, porque ese
+    trabajo se dispara desde la página y no se cancela al cerrarla. La prueba siguiente abre
+    la página y la consulta de estado, que inicializa el lector de pólizas y revisa el disco,
+    llega tarde: el estado del sistema no se pinta y la espera se agota en la preparación, lo
+    que parece un defecto de la interfaz. Esperar aquí a que el servidor esté desocupado hace
+    que el plazo de cada prueba se gaste midiendo la interfaz y no haciendo cola.
+
+    Devuelve la última latencia medida, para poder informarla si algo falla después.
+    """
+    limite = time.monotonic() + ESPERA_SERVIDOR_LIBRE_SEG
+    latencia = _latencia_salud(base)
+    while latencia > LATENCIA_SERVIDOR_LIBRE_SEG and time.monotonic() < limite:
+        time.sleep(1.0)
+        latencia = _latencia_salud(base)
+    return latencia
 
 
 def _esperar_precalentamiento(base: str) -> None:
@@ -150,12 +185,27 @@ def servidor(tmp_path_factory) -> Iterator[str]:
 @pytest.fixture
 def pagina(servidor, page):
     """Página abierta en la aplicación, con los errores de consola vigilados."""
+    from playwright.sync_api import TimeoutError as TiempoAgotadoPlaywright
+
+    latencia = _esperar_servidor_disponible(servidor)
     errores: list[str] = []
     page.on("pageerror", lambda error: errores.append(str(error)))
+    # El plazo rige toda la prueba y no solo estas dos esperas: así una máquina cargada se
+    # atiende subiendo una variable de entorno, sin editar prueba por prueba.
+    page.set_default_timeout(PLAZO_INTERFAZ_MS)
     page.goto(servidor, wait_until="domcontentloaded")
-    page.wait_for_selector("#estado-reglas:not(:text('—'))", state="attached", timeout=15000)
-    # El histórico se pide aparte y llega después del estado: sin esta espera, una prueba
-    # que lo lea de inmediato encuentra la tabla todavía vacía.
-    page.wait_for_selector("#historico tr", state="attached", timeout=15000)
+    try:
+        page.wait_for_selector("#estado-reglas:not(:text('—'))", state="attached")
+        # El histórico se pide aparte y llega después del estado: sin esta espera, una prueba
+        # que lo lea de inmediato encuentra la tabla todavía vacía.
+        page.wait_for_selector("#historico tr", state="attached")
+    except TiempoAgotadoPlaywright as error:  # pragma: no cover - servidor saturado
+        pytest.fail(
+            "La aplicación no terminó de pintar su estado inicial dentro de "
+            f"{PLAZO_INTERFAZ_MS} ms. La consulta de estado tardó {latencia:.1f} s antes de "
+            f"abrir la página; el estado de reglas dice "
+            f"{page.inner_text('#estado-reglas')!r} y el histórico tiene "
+            f"{page.locator('#historico tr').count()} filas. Detalle: {error}"
+        )
     yield page
     assert not errores, f"La página lanzó errores de JavaScript: {errores}"

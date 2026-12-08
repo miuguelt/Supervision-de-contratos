@@ -116,3 +116,8 @@ PROJECT_GENOME.md
 conversations/
 memory-bank/
 # --- end DevBrain rastros de agentes IA ---
+
+# Logs de ejecución de pruebas
+suite.log
+tier4.log
+*.log
