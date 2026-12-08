@@ -26,6 +26,31 @@ def _puerto_libre() -> int:
         return int(conexion.getsockname()[1])
 
 
+ESPERA_PRECALENTAMIENTO_SEG = float(
+    os.environ.get("SUPERVISION_ESPERA_PRECALENTAMIENTO", "600")
+)
+
+
+def _esperar_precalentamiento(base: str) -> None:
+    """Espera a que el servidor termine el trabajo pesado de arranque.
+
+    No falla si se agota el plazo ni si la respuesta no trae el dato: las pruebas siguen y, si
+    el precalentamiento no alcanzó, se verá en la espera de la prueba y no aquí. Lo que se
+    quiere evitar es empezar a medir la interfaz mientras el servidor todavía lee PDF.
+    """
+    limite = time.time() + ESPERA_PRECALENTAMIENTO_SEG
+    while time.time() < limite:
+        try:
+            datos = httpx.get(f"{base}/salud", timeout=30).json()
+        except (httpx.HTTPError, ValueError):  # pragma: no cover - servidor ocupado
+            time.sleep(1.0)
+            continue
+        estado = datos.get("precalentamiento") or {}
+        if all(estado.get(clave, True) for clave in ("ejemplo", "inventarios")):
+            return
+        time.sleep(1.0)
+
+
 @pytest.fixture(scope="session")
 def servidor(tmp_path_factory) -> Iterator[str]:
     """Servidor de la aplicación en un proceso aparte, con su propio almacén.
@@ -103,6 +128,14 @@ def servidor(tmp_path_factory) -> Iterator[str]:
         with open(registro, encoding="utf-8") as archivo:
             salida = archivo.read()
         pytest.fail(f"El servidor de pruebas no respondió:\n{salida}")
+
+    # El hilo de precalentamiento del servidor lee la carpeta ``doc`` completa al arrancar, y
+    # la primera lectura de ese expediente cuesta minutos cuando tiene decenas de archivos. Si
+    # las pruebas empiezan antes de que termine, el clic en «Analizar este ejemplo» repite esa
+    # lectura compitiendo con el hilo y agota su propia espera: el fallo aparece como «la tabla
+    # de documentos nunca se hizo visible», que parece un defecto de la interfaz y no lo es.
+    # Por eso aquí se espera a que el servidor diga que ya no tiene trabajo pesado pendiente.
+    _esperar_precalentamiento(base)
 
     yield base
 

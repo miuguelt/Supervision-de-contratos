@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -636,6 +637,73 @@ def test_la_salud_sella_la_version_que_esta_sirviendo(cliente, monkeypatch) -> N
 
     monkeypatch.setattr(main.CONFIGURACION, "commit", "a1b2c3d", raising=False)
     assert cliente.get("/salud").json()["version"]["commit"] == "a1b2c3d"
+
+
+def test_la_salud_dice_si_el_precalentamiento_de_arranque_ya_termino(cliente) -> None:
+    """Sin este dato, una espera agotada por el arranque parece un defecto de la interfaz."""
+    estado = cliente.get("/salud").json()["precalentamiento"]
+
+    assert set(estado) == {"ejemplo", "inventarios"}
+    assert all(isinstance(valor, bool) for valor in estado.values())
+
+
+def test_sin_carpeta_de_ejemplo_el_precalentamiento_queda_dado_por_terminado(
+    tmp_path, monkeypatch
+) -> None:
+    """Quien espera el precalentamiento no debe esperar un trabajo que nunca va a ocurrir."""
+    from app import main
+
+    # Sin carpeta «doc» y sin contratos por precalentar no hay nada que leer.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_contratos", 0, raising=False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "ejemplo", False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "inventarios", False)
+
+    main.precalentar_ejemplo()
+
+    assert main.estado_precalentamiento() == {"ejemplo": True, "inventarios": True}
+
+
+def test_con_carpeta_de_ejemplo_el_precalentamiento_termina_en_su_hilo(
+    tmp_path, monkeypatch
+) -> None:
+    """Regresión: el hilo no publicaba su avance y la espera no tenía cómo terminar."""
+    from app import main
+
+    (tmp_path / "doc").mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_contratos", 0, raising=False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "ejemplo", False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "inventarios", False)
+
+    main.precalentar_ejemplo()
+
+    limite = time.time() + 30
+    while time.time() < limite and not all(main.estado_precalentamiento().values()):
+        time.sleep(0.05)
+    assert main.estado_precalentamiento() == {"ejemplo": True, "inventarios": True}
+
+
+def test_sin_ejemplo_pero_con_contratos_el_precalentamiento_sigue_en_su_hilo(
+    tmp_path, monkeypatch
+) -> None:
+    """Sin carpeta «doc» todavía queda el inventario de los contratos recientes por dejar listo."""
+    from app import main
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_contratos", 3, raising=False)
+    monkeypatch.setattr(main, "_precalentar_inventarios", lambda limite: 0)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "ejemplo", False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "inventarios", False)
+
+    main.precalentar_ejemplo()
+
+    # El ejemplo se da por listo de inmediato, porque no hay nada que leer.
+    assert main.estado_precalentamiento()["ejemplo"] is True
+    limite = time.time() + 30
+    while time.time() < limite and not main.estado_precalentamiento()["inventarios"]:
+        time.sleep(0.05)
+    assert main.estado_precalentamiento() == {"ejemplo": True, "inventarios": True}
 
 
 def test_el_token_del_enlace_publico_sale_escapado(cliente) -> None:

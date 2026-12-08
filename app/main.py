@@ -809,34 +809,58 @@ def _precalentar_inventarios(limite: int) -> int:
     return construidos
 
 
+# Estado del precalentamiento de arranque, publicado por ``/salud``. Mientras el hilo trabaja,
+# la primera lectura del ejemplo cuesta minutos en vez de segundos, y una espera que se agota
+# por eso parece un defecto de la interfaz. Publicarlo permite distinguir las dos cosas y
+# permite que una prueba de interfaz espere a que el servidor esté de verdad listo.
+_PRECALENTAMIENTO: dict[str, bool] = {"ejemplo": False, "inventarios": False}
+
+
+def estado_precalentamiento() -> dict[str, bool]:
+    """Dice si el trabajo pesado de arranque ya terminó.
+
+    Cada valor es cierto cuando no queda trabajo pendiente, lo que incluye el caso en que no
+    había nada que precalentar: quien espera no debe quedarse esperando algo que nunca ocurre.
+    """
+    return dict(_PRECALENTAMIENTO)
+
+
 @aplicacion.on_event("startup")
 def precalentar_ejemplo() -> None:
     """Lee el expediente de ejemplo y los contratos recientes en segundo plano al arrancar.
 
-    La primera lectura de los 18 PDF del ejemplo tarda unos veinte segundos. Hacerla al
-    arrancar, en un hilo aparte, deja el botón «Analizar este ejemplo» respondiendo en pocos
-    segundos. Después, en el mismo hilo —nunca dos trabajos pesados a la vez—, se construye el
-    inventario de documentos de los contratos abiertos más recientemente, para que el primer
-    clic del día en «Mis contratos» no espere. Si una carpeta no existe o un archivo falla, no
-    pasa nada: la apertura del contrato lo hará cuando se pida.
+    La primera lectura de los PDF del ejemplo tarda desde unos veinte segundos hasta varios
+    minutos, según cuántos archivos tenga la carpeta ``doc``. Hacerla al arrancar, en un hilo
+    aparte, deja el botón «Analizar este ejemplo» respondiendo en pocos segundos. Después, en
+    el mismo hilo —nunca dos trabajos pesados a la vez—, se construye el inventario de
+    documentos de los contratos abiertos más recientemente, para que el primer clic del día en
+    «Mis contratos» no espere. Si una carpeta no existe o un archivo falla, no pasa nada: la
+    apertura del contrato lo hará cuando se pida. El avance queda en ``_PRECALENTAMIENTO``.
     """
     import threading
 
     origen = os.path.abspath("doc")
     limite = CONFIGURACION.precalentar_contratos
-    if not os.path.isdir(origen) and limite <= 0:
+    hay_ejemplo = os.path.isdir(origen)
+    if not hay_ejemplo:
+        _PRECALENTAMIENTO["ejemplo"] = True
+    if not hay_ejemplo and limite <= 0:
+        _PRECALENTAMIENTO["inventarios"] = True
         return
 
     def leer() -> None:
-        if os.path.isdir(origen):
+        if hay_ejemplo:
             try:
                 clasificar_documentos(rutas_admitidas(origen))
             except Exception:  # pragma: no cover - nunca debe tumbar el servidor
                 pass
+            _PRECALENTAMIENTO["ejemplo"] = True
         try:
             _precalentar_inventarios(limite)
         except Exception:  # pragma: no cover - nunca debe tumbar el servidor
-            return
+            pass
+        finally:
+            _PRECALENTAMIENTO["inventarios"] = True
 
     threading.Thread(target=leer, name="precalentar-ejemplo", daemon=True).start()
 
@@ -1050,6 +1074,7 @@ def salud() -> dict[str, Any]:
             for f in _fuentes_precio()
         ],
         "fuentes_externas": _estado_fuentes_externas(),
+        "precalentamiento": estado_precalentamiento(),
         "reglas": len(CATALOGO),
     }
 
