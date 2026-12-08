@@ -20,6 +20,14 @@ EVIDENCIA = os.path.join(
 )
 
 
+# La aplicación carga módulos ES: sus funciones no están en «window», así que las
+# pruebas que necesitan llamarlas importan el módulo dentro de la página.
+_ABRIR_ANALISIS = """async (clave) => {
+    const analizar = await import('/estaticos/js/modulos/analizar.js');
+    analizar.abrirAnalisis(clave);
+}"""
+
+
 def _ir_a_vista(pagina, id_vista: str) -> None:
     pagina.click(f".nav-vista[data-vista-destino='{id_vista}']")
     pagina.wait_for_selector(f"#{id_vista}:not([hidden])", timeout=10000)
@@ -204,6 +212,7 @@ def test_el_recorrido_completo_llega_al_informe(pagina) -> None:
 
 def test_revision_y_comprobacion_de_obligaciones_en_la_web(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _activar_bloque_informe(pagina, "bloque-ejecucion")
 
     resumen = pagina.inner_text("#resumen-obligaciones")
     assert "36 de 36 obligaciones en el informe Word" in resumen
@@ -248,6 +257,7 @@ def test_revision_y_comprobacion_de_obligaciones_en_la_web(pagina) -> None:
 
 def test_los_filtros_de_hallazgos_responden(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-hallazgos")
     total = pagina.locator(".hallazgo").count()
 
     pagina.select_option("#filtro-perspectiva", "precios")
@@ -268,6 +278,7 @@ def test_los_filtros_de_hallazgos_responden(pagina) -> None:
 
 def test_cada_hallazgo_muestra_su_regla_y_su_fundamento(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-hallazgos")
     primero = pagina.locator(".hallazgo").first
 
     assert primero.locator(".hallazgo__regla").inner_text().startswith(("LG-", "IN-", "PR-", "FI-"))
@@ -282,6 +293,7 @@ def test_cada_hallazgo_muestra_su_regla_y_su_fundamento(pagina) -> None:
 
 def test_informe_entrada_vacia_queda_marcada_como_pendiente(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     campo = pagina.locator("#campos-generales .campo").nth(16)  # periodo del informe
 
     assert "campo--pendiente" in (campo.get_attribute("class") or "")
@@ -290,6 +302,7 @@ def test_informe_entrada_vacia_queda_marcada_como_pendiente(pagina) -> None:
 
 def test_informe_entrada_valida_deja_de_estar_pendiente(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     campo = pagina.locator("#campos-generales .campo").nth(16)
 
     campo.locator("input").fill("Desde el 25/11/2026 al 18/12/2026")
@@ -299,6 +312,7 @@ def test_informe_entrada_valida_deja_de_estar_pendiente(pagina) -> None:
 
 def test_informe_entrada_invalida_levanta_un_hallazgo_al_guardar(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     campos = pagina.locator("#campos-generales .campo")
     campos.nth(2).locator("input").fill("19/06/2026")  # suscripción
     campos.nth(7).locator("input").fill("19/06/2026")  # inicio
@@ -316,6 +330,7 @@ def test_informe_entrada_invalida_levanta_un_hallazgo_al_guardar(pagina) -> None
 
 def test_informe_reinicio_recupera_el_estado_guardado(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     campos = pagina.locator("#campos-generales .campo")
     campos.nth(1).locator("input").fill("CO1.PCCNTR.7891056 de 2026")
     pagina.click("#boton-guardar")
@@ -326,7 +341,7 @@ def test_informe_reinicio_recupera_el_estado_guardado(pagina) -> None:
 
     # Se recarga la página y se recupera el análisis desde el histórico.
     pagina.reload(wait_until="domcontentloaded")
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
     pagina.wait_for_selector("#seccion-informe:not([hidden])", timeout=30000)
@@ -345,16 +360,21 @@ def test_informe_reinicio_recupera_el_estado_guardado(pagina) -> None:
 def test_se_pueden_agregar_poliza_pago_y_periodo(pagina) -> None:
     """El expediente ya trae la garantía del contrato, así que se cuenta la diferencia."""
     _analizar_el_ejemplo(pagina)
+    _activar_bloque_informe(pagina, "bloque-garantias")
     garantias = pagina.locator(".garantia").count()
 
     pagina.click("#boton-agregar-garantia")
+    _activar_bloque_informe(pagina, "bloque-avance")
     pagina.click("#boton-agregar-pago")
+    _activar_bloque_informe(pagina, "bloque-seguridad")
     pagina.click("#boton-agregar-aporte")
 
     assert pagina.locator(".garantia").count() == garantias + 1
     assert pagina.locator("#avance tr").count() == 1
     assert pagina.locator("#seguridad-social .campos").count() == 1
 
+    # Los amparos se editan en su propia subpestaña: hay que volver a ella.
+    _activar_bloque_informe(pagina, "bloque-garantias")
     nueva = pagina.locator(".garantia").last
     amparos = nueva.locator("tbody tr").count()
     nueva.locator(".boton").nth(0).click()  # agregar amparo
@@ -366,6 +386,7 @@ def test_se_pueden_agregar_poliza_pago_y_periodo(pagina) -> None:
 
 def test_la_descarga_del_informe_entrega_un_documento(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     with pagina.expect_download(timeout=90000) as descarga:
         pagina.click("#boton-generar")
@@ -378,6 +399,7 @@ def test_la_descarga_del_informe_entrega_un_documento(pagina) -> None:
 
 def test_la_descarga_del_anexo_entrega_un_documento(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _activar_bloque_informe(pagina, "bloque-cierre")
 
     with pagina.expect_download(timeout=90000) as descarga:
         pagina.click("#boton-anexo")
@@ -484,7 +506,12 @@ def test_los_botones_de_ejemplo_responden_con_la_pagina_recien_cargada(pagina) -
     for boton in ("#boton-ejemplo-precontractual", "#boton-ejemplo-completo", "#boton-analizar"):
         assert pagina.locator(boton).count() == 1
     listeners = pagina.evaluate(
-        "() => typeof analizarEjemploPrecontractual === 'function' && typeof pintarPlanAccion === 'function'"
+        """async () => {
+            const cargar = await import('/estaticos/js/modulos/cargar.js');
+            const analizar = await import('/estaticos/js/modulos/analizar.js');
+            return typeof cargar.analizarEjemploPrecontractual === 'function'
+                && typeof analizar.pintarPlanAccion === 'function';
+        }"""
     )
     assert listeners is True
 
@@ -549,7 +576,7 @@ def test_menu_navegacion_y_secciones_colapsables(pagina) -> None:
 
 def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, tmp_path) -> None:
     _analizar_el_ejemplo(pagina)
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
     # Desplegar inventario de archivos guardados agrupados por etapa.
@@ -688,6 +715,7 @@ def _cargar_materiales_de_la_modificacion(pagina) -> None:
 
 def test_la_seccion_siete_registra_el_archivo_la_advertencia_y_el_asiento(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     # Entrada vacía: sin materiales cargados, cada panel dice qué falta.
     pagina.locator("#bloque-modificacion").evaluate("nodo => { nodo.open = true; }")
@@ -722,6 +750,7 @@ def test_la_seccion_siete_registra_el_archivo_la_advertencia_y_el_asiento(pagina
 def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> None:
     """Los cuatro estados de la sección 6: vacía, válida, con advertencia y reiniciada."""
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     # Entrada vacía: sin modificación activa la sección dice qué hacer.
     pagina.locator("#bloque-modificacion").evaluate("nodo => { nodo.open = true; }")
@@ -793,7 +822,7 @@ def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> N
     # Reinicio: tras recargar y reabrir el contrato, la sección se vuelve a pintar desde el
     # servidor, sin volver a aplicar la modificación.
     pagina.reload(wait_until="domcontentloaded")
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
     pagina.wait_for_selector("#seccion-informe:not([hidden])", timeout=60000)
@@ -808,6 +837,7 @@ def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> N
 
 def test_la_constancia_de_una_advertencia_se_guarda_y_se_puede_comprobar(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     _cargar_materiales_de_la_modificacion(pagina)
 
     bloque = pagina.locator("#modificacion-advertencias .advertencia").first
@@ -845,7 +875,7 @@ def test_la_constancia_de_una_advertencia_se_guarda_y_se_puede_comprobar(pagina)
 
     # Reinicio: tras recargar y reabrir el contrato, la constancia sigue ahí.
     pagina.reload(wait_until="domcontentloaded")
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
     pagina.wait_for_selector("#seccion-informe:not([hidden])", timeout=60000)
@@ -1077,6 +1107,7 @@ def test_evidencia_visual_por_ancho(pagina, ancho: int) -> None:
 
 def test_constructor_modificacion_contractual_y_diagnostico_en_ui(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     pagina.click("#bloque-modificacion > summary")
     pagina.check("#modificacion-activa")
@@ -1187,6 +1218,7 @@ def test_flujo_simplificado_excel_modificacion_en_ui(pagina, tmp_path) -> None:
     from openpyxl import Workbook
 
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     pagina.click("#bloque-modificacion > summary")
     pagina.check("#modificacion-activa")
@@ -1244,6 +1276,7 @@ def test_adicion_desde_dos_excel_con_celdas_combinadas_genera_informe(pagina, tm
     from app.adaptadores.volcado_docx import volcar_documento
 
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
     pagina.click("#bloque-modificacion > summary")
     pagina.check("#modificacion-activa")
     pagina.wait_for_selector("#modificacion-cuerpo:not([hidden])")
@@ -1349,6 +1382,7 @@ def test_adicion_desde_dos_excel_con_celdas_combinadas_genera_informe(pagina, tm
 
 def test_verificacion_web_asistida_poliza_cuatro_estados(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _activar_bloque_informe(pagina, "bloque-garantias")
 
     bloque = pagina.locator("#bloque-garantias")
     if not bloque.evaluate("n => n.open"):
@@ -1448,6 +1482,7 @@ def test_ventana_emergente_vista_previa_universal_copia_y_busqueda_cuatro_estado
         encoding="utf-8",
     )
 
+    _ir_a_vista(pagina, "vista-cargar")
     pagina.set_input_files(
         "#archivos", [str(ruta_word), str(ruta_xlsx), str(ruta_xml)]
     )
@@ -1534,6 +1569,7 @@ def test_ventana_emergente_vista_previa_universal_copia_y_busqueda_cuatro_estado
 
 def test_centro_documental_pestanas_verificar_origen_faltantes_y_sanciones(pagina) -> None:
     _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-informe")
 
     pagina.click("#boton-centro-verificacion-informe")
     pagina.wait_for_selector("#visor-documentos[open]", timeout=15000)
@@ -1644,6 +1680,9 @@ def test_comprobar_fuentes_cuatro_estados(pagina) -> None:
 
 def test_la_tabla_de_fuentes_contiene_su_propio_desplazamiento(pagina) -> None:
     pagina.set_viewport_size({"width": 320, "height": 900})
+    # A 320 px la barra lateral es un cajón: hay que abrirlo para llegar a sus utilidades.
+    pagina.click("#boton-menu-movil")
+    pagina.wait_for_selector("#boton-abrir-sistema", state="visible", timeout=10000)
     pagina.click("#boton-abrir-sistema")
     pagina.wait_for_selector("#modal-sistema:not([hidden])", timeout=10000)
     pagina.wait_for_timeout(150)
@@ -1670,10 +1709,10 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
     # Vacía: una apertura sin clave no pide nada al servidor ni enciende el testigo. No se mira
     # si la tabla está vacía, porque el servidor es de toda la sesión y otra prueba pudo haber
     # guardado ya un contrato.
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     peticiones: list[str] = []
     pagina.on("request", lambda peticion: peticiones.append(peticion.url))
-    pagina.evaluate("() => { abrirAnalisis(''); }")
+    pagina.evaluate(_ABRIR_ANALISIS, "")
     assert not [u for u in peticiones if "/api/analisis/" in u]
     assert pagina.get_attribute("body", "aria-busy") is None
     assert pagina.evaluate("() => estado.abriendoContrato") == ""
@@ -1681,7 +1720,7 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
     _analizar_el_ejemplo(pagina)
     pagina.reload(wait_until="domcontentloaded")
     pagina.wait_for_selector("#estado-reglas:not(:text('—'))", timeout=15000)
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
     # Válida: el arnés retiene la petición del contrato con una promesa que la prueba suelta
@@ -1713,7 +1752,13 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
     assert "Abriendo el contrato" in pagina.inner_text("#aviso-contratos")
 
     # Un segundo clic mientras se espera no lanza otra petición.
-    pagina.evaluate("() => { abrirAnalisis(estado.contratos[0].identificador); }")
+    pagina.evaluate(
+        """async () => {
+            const analizar = await import('/estaticos/js/modulos/analizar.js');
+            const { estado } = await import('/estaticos/js/modulos/estado.js');
+            analizar.abrirAnalisis(estado.contratos[0].identificador);
+        }"""
+    )
     assert pagina.evaluate("() => window.__peticionesRetenidas") == 1
 
     pagina.evaluate("() => window.__soltarApertura()")
@@ -1738,7 +1783,7 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
     # Inválida: una clave que no existe deja dicho el motivo y nada bloqueado. Se comprueba
     # sobre el nodo y no sobre su visibilidad, porque «Espacio nuevo» lleva a la sección de
     # carga y la tarjeta de contratos puede quedar plegada.
-    pagina.evaluate("() => { abrirAnalisis('clave-que-no-existe'); }")
+    pagina.evaluate(_ABRIR_ANALISIS, "clave-que-no-existe")
     pagina.wait_for_function(
         """() => {
              const nodo = document.getElementById("aviso-contratos");
@@ -1760,7 +1805,7 @@ def test_abrir_un_contrato_no_pide_la_segunda_fase_si_el_inventario_esta_al_dia(
     pagina.evaluate("() => window.localStorage.removeItem('cgao_contrato_activo')")
     pagina.reload(wait_until="domcontentloaded")
     pagina.wait_for_selector("#estado-reglas:not(:text('—'))", timeout=15000)
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
     pedidos: list[str] = []
@@ -1788,7 +1833,7 @@ def test_la_segunda_fase_completa_la_tabla_de_documentos(pagina) -> None:
     pagina.evaluate("() => window.localStorage.removeItem('cgao_contrato_activo')")
     pagina.reload(wait_until="domcontentloaded")
     pagina.wait_for_selector("#estado-reglas:not(:text('—'))", timeout=15000)
-    pagina.click("#seccion-contratos [data-alternar]")
+    _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
     def sin_inventario(ruta):
@@ -1844,6 +1889,7 @@ def test_tarjetas_agrupadas_y_descarga_en_seccion_7_y_paso_1(pagina, tmp_path) -
         encoding="utf-8",
     )
 
+    _ir_a_vista(pagina, "vista-cargar")
     pagina.set_input_files("#archivos", [str(cotizacion_orig), str(factura_orig)])
     pagina.click("#boton-cargar")
     pagina.wait_for_selector("#documentos:not([hidden])", timeout=30000)
