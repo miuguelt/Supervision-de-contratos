@@ -21,19 +21,32 @@ EVIDENCIA = os.path.join(
 
 
 # La aplicación carga módulos ES: sus funciones no están en «window», así que las
-# pruebas que necesitan llamarlas importan el módulo dentro de la página.
-_ESTADO_ABRIENDO = """async () => {
-    const { estado } = await import('/estaticos/js/modulos/estado.js');
+# pruebas que necesitan llamarlas importan el módulo dentro de la página, desde la misma
+# ruta versionada que usó la aplicación. Otra ruta daría otra instancia del módulo.
+_ESTADO_ABRIENDO = r"""async () => {
+    // La aplicación se sirve bajo una ruta versionada. Importar desde «/estaticos»
+    // crearía una segunda instancia del módulo, con su propio estado vacío.
+    const base = document.querySelector('script[type="module"]').src
+        .replace(/\/js\/aplicacion\.js.*$/, '/js');
+    const { estado } = await import(base + '/modulos/estado.js');
     return estado.abriendoContrato;
 }"""
 
-_ESTADO_DOCUMENTOS = """async () => {
-    const { estado } = await import('/estaticos/js/modulos/estado.js');
+_ESTADO_DOCUMENTOS = r"""async () => {
+    // La aplicación se sirve bajo una ruta versionada. Importar desde «/estaticos»
+    // crearía una segunda instancia del módulo, con su propio estado vacío.
+    const base = document.querySelector('script[type="module"]').src
+        .replace(/\/js\/aplicacion\.js.*$/, '/js');
+    const { estado } = await import(base + '/modulos/estado.js');
     return estado.documentos.length;
 }"""
 
-_ABRIR_ANALISIS = """async (clave) => {
-    const analizar = await import('/estaticos/js/modulos/analizar.js');
+_ABRIR_ANALISIS = r"""async (clave) => {
+    // La aplicación se sirve bajo una ruta versionada. Importar desde «/estaticos»
+    // crearía una segunda instancia del módulo, con su propio estado vacío.
+    const base = document.querySelector('script[type="module"]').src
+        .replace(/\/js\/aplicacion\.js.*$/, '/js');
+    const analizar = await import(base + '/modulos/analizar.js');
     analizar.abrirAnalisis(clave);
 }"""
 
@@ -522,9 +535,11 @@ def test_los_botones_de_ejemplo_responden_con_la_pagina_recien_cargada(pagina) -
     for boton in ("#boton-ejemplo-precontractual", "#boton-ejemplo-completo", "#boton-analizar"):
         assert pagina.locator(boton).count() == 1
     listeners = pagina.evaluate(
-        """async () => {
-            const cargar = await import('/estaticos/js/modulos/cargar.js');
-            const analizar = await import('/estaticos/js/modulos/analizar.js');
+        r"""async () => {
+            const base = document.querySelector('script[type="module"]').src
+                .replace(/\/js\/aplicacion\.js.*$/, '/js');
+            const cargar = await import(base + '/modulos/cargar.js');
+            const analizar = await import(base + '/modulos/analizar.js');
             return typeof cargar.analizarEjemploPrecontractual === 'function'
                 && typeof analizar.pintarPlanAccion === 'function';
         }"""
@@ -1060,8 +1075,10 @@ def test_toda_prosa_vive_en_una_region_contenedora(pagina) -> None:
 def test_la_division_de_descripciones_respeta_el_limite_de_titulo(pagina) -> None:
     """El ayudante de composición separa un título breve del detalle en prosa."""
     resultado = pagina.evaluate(
-        """async () => {
-            const mod = await import('/estaticos/js/modulos/texto.js');
+        r"""async () => {
+            const base = document.querySelector('script[type="module"]').src
+                .replace(/\/js\/aplicacion\.js.*$/, '/js');
+            const mod = await import(base + '/modulos/texto.js');
             const largo = 'Equipo que mide la potencia muscular isométrica. Está diseñado '
                 + 'para medir el poder de agarre de las manos derecha e izquierda.'
                 + 'Dinamómetro de mano con empuñadura ergonómica ajustable.';
@@ -1786,9 +1803,11 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
 
     # Un segundo clic mientras se espera no lanza otra petición.
     pagina.evaluate(
-        """async () => {
-            const analizar = await import('/estaticos/js/modulos/analizar.js');
-            const { estado } = await import('/estaticos/js/modulos/estado.js');
+        r"""async () => {
+            const base = document.querySelector('script[type="module"]').src
+                .replace(/\/js\/aplicacion\.js.*$/, '/js');
+            const analizar = await import(base + '/modulos/analizar.js');
+            const { estado } = await import(base + '/modulos/estado.js');
             analizar.abrirAnalisis(estado.contratos[0].identificador);
         }"""
     )
@@ -1949,6 +1968,7 @@ def test_tarjetas_agrupadas_y_descarga_en_seccion_7_y_paso_1(pagina, tmp_path) -
     pagina.fill("#filtro-documentos", "")
     assert pagina.locator("#documentos-tarjetas .doc-tarjeta").count() == 2
 
+    _ir_a_vista(pagina, "vista-analizar")
     pagina.click("#boton-analizar")
     # El informe vive en su propia vista: basta con que exista y luego se entra a ella.
     pagina.wait_for_selector(
