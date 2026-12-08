@@ -98,6 +98,13 @@ export async function cargarEntrega({ silencioso = false } = {}) {
     const datos = await pedir(`/api/analisis/${encodeURIComponent(clave)}/entrega`);
     estado.entrega = datos;
     pintarEntrega();
+    const pendientes = [
+      ...(datos.avisos_adiciones || []),
+      datos.aviso_persistencia || "",
+    ].filter(Boolean);
+    if (pendientes.length) {
+      mostrarAviso("aviso-entrega", pendientes.join(" "), true);
+    }
   } catch (error) {
     if (!silencioso) mostrarAviso("aviso-entrega", error.message, true);
   } finally {
@@ -549,12 +556,14 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
     pendientes: todosElems.filter((e) => e.estado !== "recibido").length,
     en_curso: todosElems.filter((e) => partidasActivas.has(e.identificador)).length,
     recibidos: todosElems.filter((e) => e.estado === "recibido").length,
+    con_adicion: todosElems.filter((e) => Number(e.cantidad_adicionada || 0) > 0).length,
   };
   const nombresFiltros = {
     todos: "Todos",
     pendientes: "Por recibir",
     en_curso: "En esta recibida",
     recibidos: "Recibidos",
+    con_adicion: "Con adición",
   };
   for (const btnFiltro of document.querySelectorAll("[data-entrega-filtro]")) {
     const claveFiltro = btnFiltro.dataset.entregaFiltro || "todos";
@@ -637,6 +646,9 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
       if (estado.filtroEntrega === "en_curso" && !partidasActivas.has(elem.identificador)) {
         return false;
       }
+      if (estado.filtroEntrega === "con_adicion" && !(Number(elem.cantidad_adicionada || 0) > 0)) {
+        return false;
+      }
       if (termino) {
         const txt = `${elem.numero} ${elem.descripcion}`.toLowerCase();
         if (!txt.includes(termino)) return false;
@@ -656,6 +668,9 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
         const contratado = Number(elem.cantidad_contratada || 0);
         const acumulado = Number(elem.cantidad_recibida || 0);
         const pendiente = Math.max(0, contratado - acumulado);
+        const base = Number(elem.cantidad_base || 0);
+        const adicionado = Number(elem.cantidad_adicionada || 0);
+        const tieneAdicion = adicionado > 0;
         const partidaActual = partidasActivas.get(elem.identificador);
         const cantEnCurso = partidaActual ? Number(partidaActual.cantidad || 0) : 0;
         const totalFotos = (elem.evidencias || []).length;
@@ -707,6 +722,17 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
           elem.estado === "recibido" ? "Recibido" : elem.estado === "parcial" ? "Parcial" : "Pendiente";
         cabeceraAcciones.append(estadoBadge);
 
+        if (tieneAdicion) {
+          const badgeAdicion = document.createElement("span");
+          badgeAdicion.className = "tarjeta__insignia entrega-badge--adicion";
+          badgeAdicion.textContent =
+            elem.origen_item === "adicion" ? "Ítem de adición" : "Con adición";
+          badgeAdicion.title = (elem.aportes || [])
+            .map((a) => `${a.etiqueta}: ${Number(a.cantidad) >= 0 ? "+" : ""}${a.cantidad}`)
+            .join(" · ");
+          cabeceraAcciones.append(badgeAdicion);
+        }
+
         if (elem.origen_item === "manual" && !cerrada) {
           const btnBorrarElem = document.createElement("button");
           btnBorrarElem.type = "button";
@@ -721,7 +747,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
         // Banda legible de cifras
         const metricas = document.createElement("div");
         metricas.className = "entrega-metricas-grid";
-        const crearMetrica = (rotulo, valor, claseExtra = "") => {
+        const crearMetrica = (rotulo, valor, claseExtra = "", desglose = "") => {
           const box = document.createElement("div");
           box.className = `entrega-metrica ${claseExtra}`.trim();
           const span = document.createElement("span");
@@ -731,19 +757,40 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
           strong.className = "entrega-metrica__valor";
           strong.textContent = valor;
           box.append(span, strong);
+          if (desglose) {
+            const pequeno = document.createElement("small");
+            pequeno.className = "entrega-metrica__desglose";
+            pequeno.textContent = desglose;
+            box.append(pequeno);
+          }
           return box;
         };
+        const origenTexto =
+          elem.origen_item === "manual"
+            ? "Manual"
+            : elem.origen_item === "adicion"
+              ? "Adición"
+              : tieneAdicion
+                ? "Contrato + adición"
+                : "Contrato";
         metricas.append(
-          crearMetrica("Contratado", `${elem.cantidad_contratada} ${elem.unidad || "UND"}`),
+          crearMetrica(
+            tieneAdicion ? "Total a entregar" : "Contratado",
+            `${elem.cantidad_contratada} ${elem.unidad || "UND"}`,
+            tieneAdicion ? "entrega-metrica--adicion" : "",
+            tieneAdicion ? `Contrato inicial ${base} + adición ${adicionado}` : ""
+          ),
           crearMetrica("Acumulado", String(acumulado)),
           crearMetrica("Pendiente", String(pendiente), pendiente > 0 ? "entrega-metrica--pendiente" : ""),
           crearMetrica(
             "Origen",
-            elem.origen_item === "manual"
-              ? "Manual"
-              : elem.origen_item === "adicion"
-                ? "Adición"
-                : "Contrato"
+            origenTexto,
+            "",
+            tieneAdicion
+              ? (elem.aportes || [])
+                  .map((a) => `${a.etiqueta}: ${Number(a.cantidad) >= 0 ? "+" : ""}${a.cantidad}`)
+                  .join(" · ")
+              : ""
           )
         );
         if (cantEnCurso > 0) {

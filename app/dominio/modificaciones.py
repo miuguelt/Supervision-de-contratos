@@ -510,7 +510,7 @@ def subtotal_item_modificacion(item: ItemModificacion) -> Decimal:
     return Decimal("0")
 
 
-def _buscar_item_por_descripcion(
+def buscar_item_por_descripcion(
     descripcion: str, items_contrato: Sequence[ItemPrecio]
 ) -> ItemPrecio | None:
     desc_clave = clave_rotulo(descripcion)
@@ -545,7 +545,7 @@ def consolidar_solicitudes_items(
         for item in lista:
             ref = contrato.get(item.numero) if item.numero > 0 else None
             if ref is None and item.numero <= 0:
-                ref = _buscar_item_por_descripcion(item.descripcion, expediente.items)
+                ref = buscar_item_por_descripcion(item.descripcion, expediente.items)
             numero_resuelto = ref.numero if ref is not None and item.numero <= 0 else item.numero
             clave = (
                 (numero_resuelto, "")

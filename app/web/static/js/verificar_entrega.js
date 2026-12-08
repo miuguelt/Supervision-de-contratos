@@ -710,6 +710,9 @@ function pintarEntregaPublica({ preservarScroll = false } = {}) {
       const partidaActual = partidasActivas.get(elem.identificador);
       const cantEnCurso = partidaActual ? Number(partidaActual.cantidad || 0) : 0;
       const totalFotos = (elem.evidencias || []).length;
+      const base = Number(elem.cantidad_base || 0);
+      const adicionado = Number(elem.cantidad_adicionada || 0);
+      const tieneAdicion = adicionado > 0;
 
       const tarjeta = document.createElement("article");
       tarjeta.className = `tarjeta entrega-tarjeta entrega-tarjeta--${elem.estado}`;
@@ -730,11 +733,19 @@ function pintarEntregaPublica({ preservarScroll = false } = {}) {
 
       cabecera.append(info, estadoBadge);
 
+      if (tieneAdicion) {
+        const badgeAdicion = document.createElement("span");
+        badgeAdicion.className = "tarjeta__insignia entrega-badge--adicion";
+        badgeAdicion.textContent =
+          elem.origen_item === "adicion" ? "Ítem de adición" : "Con adición";
+        cabecera.append(badgeAdicion);
+      }
+
       // Banda clara de cifras en campo
       const metricas = document.createElement("div");
       metricas.className = "entrega-metricas-grid";
 
-      const crearMetrica = (rotulo, valor, claseExtra = "") => {
+      const crearMetrica = (rotulo, valor, claseExtra = "", desglose = "") => {
         const box = document.createElement("div");
         box.className = `entrega-metrica ${claseExtra}`.trim();
         const span = document.createElement("span");
@@ -744,11 +755,22 @@ function pintarEntregaPublica({ preservarScroll = false } = {}) {
         strong.className = "entrega-metrica__valor";
         strong.textContent = valor;
         box.append(span, strong);
+        if (desglose) {
+          const pequeno = document.createElement("small");
+          pequeno.className = "entrega-metrica__desglose";
+          pequeno.textContent = desglose;
+          box.append(pequeno);
+        }
         return box;
       };
 
       metricas.append(
-        crearMetrica("Contratado", `${elem.cantidad_contratada} ${elem.unidad || "UND"}`),
+        crearMetrica(
+          tieneAdicion ? "Total a entregar" : "Contratado",
+          `${elem.cantidad_contratada} ${elem.unidad || "UND"}`,
+          tieneAdicion ? "entrega-metrica--adicion" : "",
+          tieneAdicion ? `Contrato inicial ${base} + adición ${adicionado}` : ""
+        ),
         crearMetrica("Acumulado", String(acumulado)),
         crearMetrica("Pendiente", String(pendiente), pendiente > 0 ? "entrega-metrica--pendiente" : "")
       );

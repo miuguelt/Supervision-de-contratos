@@ -1123,8 +1123,23 @@ class RecibidaEntrega:
 
 
 @dataclass(frozen=True)
+class AporteAdicion:
+    """Cantidad que una modificación concreta agregó a un elemento de entrega."""
+
+    secuencia: int = 0
+    etiqueta: str = ""
+    cantidad: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True)
 class ElementoEntrega:
-    """Elemento constitutivo del contrato sujeto a verificación física de entrega."""
+    """Elemento constitutivo del contrato sujeto a verificación física de entrega.
+
+    ``cantidad_contratada`` es siempre el total que debe recibirse: la cantidad del
+    contrato inicial más lo que sumen las adiciones. El desglose queda en
+    ``cantidad_base``, ``cantidad_adicionada`` y ``aportes`` para que el acta y el
+    reporte puedan mostrar qué se pactó al principio y qué entró después.
+    """
 
     identificador: str
     numero: int
@@ -1140,6 +1155,9 @@ class ElementoEntrega:
     verificado_en: datetime | None = None
     via_publica: bool = False
     evidencias: tuple[EvidenciaEntrega, ...] = ()
+    cantidad_base: Decimal = Decimal(0)
+    cantidad_adicionada: Decimal = Decimal(0)
+    aportes: tuple[AporteAdicion, ...] = ()
 
 
 @dataclass(frozen=True)

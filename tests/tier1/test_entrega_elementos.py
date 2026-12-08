@@ -9,6 +9,8 @@ import pytest
 
 from app.dominio.entrega_elementos import (
     actualizar_datos_recibida,
+    avisos_de_adiciones,
+    lotes_de_adicion,
     agregar_elemento_manual,
     agregar_evidencia_elemento,
     anular_recibida,
@@ -27,7 +29,11 @@ from app.dominio.entrega_elementos import (
     sincronizar_elementos_desde_expediente,
 )
 from app.dominio.modelos import (
+    AccionBitacora,
+    AsientoBitacora,
+    BitacoraModificaciones,
     DetalleJustificacionModificacion,
+    ElementoEntrega,
     EstadoElementoEntrega,
     EstadoRecibidaEntrega,
     EvidenciaEntrega,
@@ -57,54 +63,146 @@ def _expediente_base() -> Expediente:
     )
 
 
-def test_sincroniza_desde_expediente_y_adicion_preservando_estado() -> None:
-    informe = InformeSupervision(
-        detalle_modificacion=DetalleJustificacionModificacion(
-            activa=True,
-            items=(
-                ItemModificacion(
-                    numero=1,
-                    descripcion="Balón de voleibol profesional",
-                    unidad="UND",
-                    cantidad_inicial=Decimal("6"),
-                    cantidad_modificada=Decimal("8"),
-                ),
-                ItemModificacion(
-                    numero=2,
-                    descripcion="Conos de entrenamiento",
-                    unidad="SET",
-                    cantidad_inicial=Decimal("0"),
-                    cantidad_modificada=Decimal("4"),
-                ),
-                ItemModificacion(
-                    numero=3,
-                    descripcion="Malla sin cambio",
-                    unidad="UND",
-                    cantidad_inicial=Decimal("2"),
-                    cantidad_modificada=Decimal("2"),
-                ),
-                ItemModificacion(
-                    numero=4,
-                    descripcion="   ",
-                    unidad="UND",
-                    cantidad_inicial=Decimal("0"),
-                    cantidad_modificada=Decimal("1"),
-                ),
-            ),
+def _detalle(items: tuple[ItemModificacion, ...]) -> InformeSupervision:
+    return InformeSupervision(
+        detalle_modificacion=DetalleJustificacionModificacion(activa=True, items=items)
+    )
+
+
+def _item_mod(numero: int, descripcion: str, cantidad: str, unidad: str = "UND") -> ItemModificacion:
+    """Ítem tal como lo deja la consolidación: ``cantidad_modificada`` es lo que se adiciona."""
+    return ItemModificacion(
+        numero=numero,
+        descripcion=descripcion,
+        unidad=unidad,
+        cantidad_modificada=Decimal(cantidad),
+    )
+
+
+def _bitacora(*fotos: tuple[tuple[ItemModificacion, ...], datetime]) -> BitacoraModificaciones:
+    return BitacoraModificaciones(
+        asientos=tuple(
+            AsientoBitacora(
+                secuencia=indice,
+                registrado=momento,
+                accion=AccionBitacora.MODIFICACION_APLICADA,
+                items=items,
+            )
+            for indice, (items, momento) in enumerate(fotos, start=1)
         )
     )
+
+
+def test_adicion_de_un_item_del_contrato_suma_en_la_misma_fila() -> None:
+    informe = _detalle(
+        (
+            _item_mod(1, "Balón de voleibol profesional", "3"),
+            _item_mod(0, "Conos de entrenamiento", "4", "SET"),
+        )
+    )
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), informe, ahora=AHORA
+    )
+
+    balon = verificacion.elementos[0]
+    assert balon.origen_item == "contrato"
+    assert balon.cantidad_base == Decimal("6")
+    assert balon.cantidad_adicionada == Decimal("3")
+    assert balon.cantidad_contratada == Decimal("9")
+    assert [a.cantidad for a in balon.aportes] == [Decimal("3")]
+
+    # El ítem que no figura en el contrato sí abre su propia fila, numerada al final.
+    conos = next(e for e in verificacion.elementos if e.descripcion == "Conos de entrenamiento")
+    assert conos.origen_item == "adicion"
+    assert conos.cantidad_base == Decimal("0")
+    assert conos.cantidad_contratada == Decimal("4")
+    assert conos.numero > max(
+        e.numero for e in verificacion.elementos if e.origen_item == "contrato"
+    )
+
+    # Ningún ítem del contrato se duplica como fila de adición.
+    assert sum(1 for e in verificacion.elementos if "Balón" in e.descripcion) == 1
+
+
+def test_adicion_empareja_por_descripcion_cuando_no_trae_numero() -> None:
+    informe = _detalle((_item_mod(0, "balon de voleibol profesional", "2"),))
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), informe, ahora=AHORA
+    )
+    balon = verificacion.elementos[0]
+    assert balon.cantidad_contratada == Decimal("8")
+    assert balon.cantidad_adicionada == Decimal("2")
+    assert all(e.origen_item != "adicion" for e in verificacion.elementos)
+
+
+def test_varias_adiciones_acumulan_sin_contar_dos_veces() -> None:
+    primera = (_item_mod(1, "Balón de voleibol profesional", "3"),)
+    # La Sección 7 es acumulativa: la segunda foto ya incluye lo de la primera.
+    segunda = (
+        _item_mod(1, "Balón de voleibol profesional", "5"),
+        _item_mod(0, "Conos de entrenamiento", "2", "SET"),
+    )
+    bitacora = _bitacora(
+        (primera, datetime(2026, 11, 10, tzinfo=timezone.utc)),
+        (segunda, datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        # Reaplicación de la misma adición: no debe aportar nada.
+        (segunda, datetime(2026, 12, 2, tzinfo=timezone.utc)),
+    )
+    lotes = lotes_de_adicion(_detalle(segunda), bitacora)
+    assert [lote.secuencia for lote in lotes] == [1, 2]
+    assert [a.cantidad for a in lotes[0].aportes] == [Decimal("3")]
+    assert sorted(a.cantidad for a in lotes[1].aportes) == [Decimal("2"), Decimal("2")]
+
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), _detalle(segunda), bitacora=bitacora, ahora=AHORA
+    )
+    balon = verificacion.elementos[0]
+    assert balon.cantidad_adicionada == Decimal("5")
+    assert balon.cantidad_contratada == Decimal("11")
+    assert [(a.secuencia, a.cantidad) for a in balon.aportes] == [
+        (1, Decimal("3")),
+        (2, Decimal("2")),
+    ]
+
+
+def test_adiciones_sobreviven_a_una_prorroga_posterior() -> None:
+    adicion = (_item_mod(1, "Balón de voleibol profesional", "4"),)
+    bitacora = _bitacora((adicion, datetime(2026, 11, 10, tzinfo=timezone.utc)))
+    # Una prórroga posterior deja la Sección 7 activa pero sin materiales.
+    informe = _detalle(())
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), informe, bitacora=bitacora, ahora=AHORA
+    )
+    assert verificacion.elementos[0].cantidad_contratada == Decimal("10")
+
+
+def test_items_de_adicion_sin_cantidad_util_se_reportan_en_vez_de_desaparecer() -> None:
+    informe = _detalle(
+        (
+            _item_mod(0, "Lona de protección", "0"),
+            _item_mod(0, "   ", "5"),
+        )
+    )
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), _expediente_base(), informe, ahora=AHORA
+    )
+    assert all(e.origen_item != "adicion" for e in verificacion.elementos)
+    assert avisos_de_adiciones(_expediente_base(), informe) == ()
+
+    retiro = _bitacora(
+        ((_item_mod(0, "Lona de protección", "5"),), datetime(2026, 11, 1, tzinfo=timezone.utc)),
+        ((_item_mod(0, "Lona de protección", "0"),), datetime(2026, 11, 20, tzinfo=timezone.utc)),
+    )
+    avisos = avisos_de_adiciones(_expediente_base(), _detalle(()), retiro)
+    assert len(avisos) == 1
+    assert "Lona de protección" in avisos[0]
+
+
+def test_resincroniza_preservando_estado_y_fusiona_filas_de_adicion() -> None:
+    informe = _detalle((_item_mod(1, "Balón de voleibol profesional", "3"),))
     inicial = sincronizar_elementos_desde_expediente(
         VerificacionEntrega(), _expediente_base(), informe, ahora=AHORA
     )
-    assert len(inicial.elementos) == 4
-    assert inicial.elementos[0].cantidad_contratada == Decimal("6")
-    assert inicial.elementos[1].cantidad_contratada == Decimal("1")  # fallback cantidad <= 0
-    assert inicial.elementos[2].origen_item == "adicion"
-    assert "(adición)" in inicial.elementos[2].descripcion
-    assert inicial.elementos[2].cantidad_contratada == Decimal("2")
-    assert inicial.elementos[3].descripcion == "Conos de entrenamiento"
-    assert inicial.elementos[3].cantidad_contratada == Decimal("4")
-
     con_manual = agregar_elemento_manual(
         inicial,
         identificador="m-1",
@@ -120,15 +218,55 @@ def test_sincroniza_desde_expediente_y_adicion_preservando_estado() -> None:
         verificador="Ana Pérez",
         ahora=AHORA,
     )
-
     resincronizada = sincronizar_elementos_desde_expediente(
         verificada, _expediente_base(), informe, ahora=AHORA
     )
-    assert len(resincronizada.elementos) == 5
+    assert len(resincronizada.elementos) == len(verificada.elementos)
     assert resincronizada.elementos[0].estado is EstadoElementoEntrega.RECIBIDO
     assert resincronizada.elementos[0].verificado_por == "Ana Pérez"
     assert resincronizada.elementos[-1].origen_item == "manual"
-    assert resincronizada.elementos[-1].numero == 5
+    assert resincronizada.elementos[-1].numero == len(resincronizada.elementos)
+
+
+def test_fila_de_adicion_previa_se_absorbe_sin_perder_fotos_ni_cantidades() -> None:
+    """Datos escritos por la versión anterior, donde la adición era una fila aparte."""
+    evidencia = EvidenciaEntrega(
+        identificador="ev-1", archivo="conos.jpg", tipo_mime="image/jpeg", recibida_id="rec-1"
+    )
+    previa = VerificacionEntrega(
+        elementos=(
+            ElementoEntrega(
+                identificador="a-9-1",
+                numero=9,
+                descripcion="Balón de voleibol profesional",
+                unidad="UND",
+                cantidad_contratada=Decimal("3"),
+                origen_item="adicion",
+                clave_origen="adicion:9:BALON DE VOLEIBOL PROFESIONAL",
+                evidencias=(evidencia,),
+            ),
+        ),
+        recibidas=(
+            RecibidaEntrega(
+                identificador="rec-1",
+                numero=1,
+                estado=EstadoRecibidaEntrega.FINALIZADA,
+                partidas=(PartidaRecibida(elemento_id="a-9-1", cantidad=Decimal("2")),),
+            ),
+        ),
+    )
+    informe = _detalle((_item_mod(1, "Balón de voleibol profesional", "3"),))
+    fusionada = sincronizar_elementos_desde_expediente(
+        previa, _expediente_base(), informe, ahora=AHORA
+    )
+    balon = fusionada.elementos[0]
+    assert balon.origen_item == "contrato"
+    assert balon.cantidad_contratada == Decimal("9")
+    assert balon.evidencias == (evidencia,)
+    assert balon.cantidad_recibida == Decimal("2")
+    assert balon.estado is EstadoElementoEntrega.PARCIAL
+    assert fusionada.recibidas[0].partidas[0].elemento_id == balon.identificador
+    assert all(e.identificador != "a-9-1" for e in fusionada.elementos)
 
 
 def test_crud_elementos_manuales_y_validaciones() -> None:

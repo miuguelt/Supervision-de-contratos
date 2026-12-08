@@ -18,7 +18,7 @@ from docx.shared import Inches, Pt
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image, ImageOps
 
-from app.dominio.entrega_elementos import resumen_entrega
+from app.dominio.entrega_elementos import lotes_de_adicion, resumen_entrega
 from app.dominio.modelos import (
     EstadoElementoEntrega,
     EstadoRecibidaEntrega,
@@ -694,6 +694,71 @@ def generar_acta_entrega_docx(
     return salida.getvalue()
 
 
+def _contexto_alcance(analisis: AnalisisGuardado) -> dict[str, object] | None:
+    """Arma el cuadro de alcance: lo pactado al inicio, lo que sumó cada adición y el total.
+
+    Devuelve ``None`` cuando el contrato no tiene adiciones, para que el reporte de un
+    contrato sin modificaciones quede exactamente como estaba.
+    """
+    verificacion = analisis.verificacion_entrega
+    lotes = lotes_de_adicion(analisis.informe, analisis.bitacora)
+    con_adicion = [
+        e
+        for e in verificacion.elementos
+        if e.cantidad_adicionada > Decimal(0) and e.cantidad_base > Decimal(0)
+    ]
+    nuevos_por_adicion = [e for e in verificacion.elementos if e.origen_item == "adicion"]
+    if not lotes and not con_adicion and not nuevos_por_adicion:
+        return None
+
+    unidades_base = sum(
+        (e.cantidad_base for e in verificacion.elementos), Decimal(0)
+    )
+    unidades_adicionadas = sum(
+        (e.cantidad_adicionada for e in verificacion.elementos), Decimal(0)
+    )
+    unidades_total = sum(
+        (e.cantidad_contratada for e in verificacion.elementos), Decimal(0)
+    )
+    items_iniciales = sum(1 for e in verificacion.elementos if e.cantidad_base > Decimal(0))
+    items_nuevos = len(nuevos_por_adicion)
+
+    lotes_ctx = []
+    for lote in lotes:
+        aportes_ctx = [
+            {
+                "numero": aporte.numero if aporte.numero > 0 else "—",
+                "descripcion": aporte.descripcion,
+                "unidad": aporte.unidad,
+                "cantidad": _texto_decimal(aporte.cantidad),
+                "es_retiro": aporte.cantidad < Decimal(0),
+            }
+            for aporte in lote.aportes
+        ]
+        lotes_ctx.append(
+            {
+                "secuencia": lote.secuencia,
+                "etiqueta": lote.etiqueta,
+                "en_curso": lote.en_curso,
+                "total_items": len(aportes_ctx),
+                "unidades": _texto_decimal(
+                    sum((a.cantidad for a in lote.aportes), Decimal(0))
+                ),
+                "aportes": aportes_ctx,
+            }
+        )
+
+    return {
+        "unidades_base": _texto_decimal(unidades_base),
+        "unidades_adicionadas": _texto_decimal(unidades_adicionadas),
+        "unidades_total": _texto_decimal(unidades_total),
+        "items_iniciales": items_iniciales,
+        "items_nuevos": items_nuevos,
+        "items_con_adicion": len(con_adicion),
+        "lotes": lotes_ctx,
+    }
+
+
 def generar_reporte_html_entrega(
     analisis: AnalisisGuardado,
     *,
@@ -791,12 +856,22 @@ def generar_reporte_html_entrega(
         if evs_elem:
             detalles.append(f"Fotos: {len(evs_elem)}")
 
+        aportes_texto = " · ".join(
+            f"{aporte.etiqueta}: {'+' if aporte.cantidad >= Decimal(0) else ''}"
+            f"{_texto_decimal(aporte.cantidad)}"
+            for aporte in elem.aportes
+        )
         filas.append(
             {
                 "numero": elem.numero,
                 "descripcion": elem.descripcion,
                 "unidad": elem.unidad or "UND",
                 "contratado": _texto_decimal(elem.cantidad_contratada),
+                "base": _texto_decimal(elem.cantidad_base),
+                "adicionado": _texto_decimal(elem.cantidad_adicionada),
+                "tiene_adicion": elem.cantidad_adicionada > Decimal(0),
+                "solo_adicion": elem.origen_item == "adicion",
+                "aportes_texto": aportes_texto,
                 "en_esta_recibida": _texto_decimal(partida.cantidad) if partida else "0",
                 "acumulado": _texto_decimal(elem.cantidad_recibida),
                 "pendiente": _texto_decimal(pendiente),
@@ -848,8 +923,11 @@ def generar_reporte_html_entrega(
         (ref_firma.recibido_por if ref_firma else "") or "Quien recibe en sitio"
     )
 
+    alcance = _contexto_alcance(analisis) if recibida_obj is None else None
     mostrar_historial = recibida_obj is None and bool(historial_recibidas)
-    seccion_tabla_numero = 2 if mostrar_historial else 1
+    seccion_alcance_numero = 1
+    seccion_historial_numero = seccion_alcance_numero + (1 if alcance else 0)
+    seccion_tabla_numero = seccion_historial_numero + (1 if mostrar_historial else 0)
     seccion_fotos_numero = seccion_tabla_numero + 1
 
     titulo_reporte = (
@@ -873,6 +951,9 @@ def generar_reporte_html_entrega(
         contratista=contratista,
         objeto=analisis.objeto or "No registrado",
         resumen=resumen,
+        alcance=alcance,
+        seccion_alcance_numero=seccion_alcance_numero,
+        seccion_historial_numero=seccion_historial_numero,
         recibida_id=recibida_obj.identificador if recibida_obj is not None else "",
         recibida_actual=recibida_actual_ctx,
         recibidas_disponibles=recibidas_disponibles,

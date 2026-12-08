@@ -112,6 +112,78 @@ def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_p
     )
     assert not desborde_desk
 
+    # 8. Aplicar una adición y comprobar que la entrega y el reporte la consolidan
+    fuente_qr = pagina.get_attribute("#entrega-qr-img", "src") or ""
+    clave = fuente_qr.split("/api/analisis/")[1].split("/")[0]
+    primer_item = pagina.evaluate(
+        """async (clave) => {
+            const r = await fetch(`/api/analisis/${clave}/entrega`);
+            const d = await r.json();
+            const e = (d.verificacion.elementos || []).find((x) => x.origen_item === 'contrato');
+            return { descripcion: e.descripcion, numero: e.numero, unidad: e.unidad,
+                     contratado: e.cantidad_contratada };
+        }""",
+        clave,
+    )
+    respuesta = pagina.evaluate(
+        """async ([clave, item]) => {
+            const r = await fetch(`/api/analisis/${clave}/modificacion/aplicar`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    detalle: {
+                        activa: true,
+                        tipo: 'adicion_valor',
+                        estado_tramite: 'formalizada',
+                        area_solicitante: 'Coordinación académica',
+                        necesidad_tecnica: 'Ampliar la dotación del Centro.',
+                        items: [{ numero: item.numero, descripcion: item.descripcion,
+                                  unidad: item.unidad || 'UND', cantidad_modificada: '2',
+                                  valor_unitario: '10000' }],
+                    },
+                    fecha_corte: '2026-12-05',
+                }),
+            });
+            return r.status;
+        }""",
+        [clave, primer_item],
+    )
+    assert respuesta == 200
+
+    pagina.click(".nav-vista[data-vista-destino='vista-dashboard']")
+    pagina.click(".nav-vista[data-vista-destino='vista-entrega']")
+    pagina.wait_for_function(
+        "() => document.querySelector('#entrega-lista')?.innerText.includes('Con adición')"
+    )
+    tarjeta_adicion = pagina.locator("#entrega-lista .entrega-tarjeta", has_text="Con adición").first
+    texto_tarjeta = tarjeta_adicion.inner_text()
+    assert "Total a entregar" in texto_tarjeta
+    assert "Contrato inicial" in texto_tarjeta
+    assert "Contrato + adición" in texto_tarjeta
+
+    # El filtro deja ver solo lo que entró por modificación.
+    pagina.click("[data-entrega-filtro='con_adicion']")
+    pagina.wait_for_function(
+        "() => document.querySelectorAll('#entrega-lista .entrega-tarjeta').length === 1"
+    )
+    pagina.click("[data-entrega-filtro='todos']")
+
+    contexto_rep = pagina.context.browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
+        pag_rep = contexto_rep.new_page()
+        pag_rep.goto(
+            f"{servidor}/api/analisis/{clave}/entrega/reporte", wait_until="domcontentloaded"
+        )
+        cuerpo = pag_rep.inner_text("body")
+        assert "Alcance contratado y sus adiciones" in cuerpo
+        assert "Unidades agregadas por adiciones" in cuerpo
+        assert "Total contratado" in cuerpo
+        assert not pag_rep.evaluate(
+            "() => document.documentElement.scrollWidth > window.innerWidth"
+        )
+    finally:
+        contexto_rep.close()
+
 
 def test_entrega_movil_camara_multifoto_parciales_firma_y_reporte(pagina, servidor, tmp_path) -> None:
     # 1. Analizar ejemplo y activar enlace público

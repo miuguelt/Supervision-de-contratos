@@ -550,3 +550,152 @@ def test_evidencia_imagen_sin_extension_y_rechazo_heic_invalido(entorno_api) -> 
     )
     assert resp_bad.status_code == 400
     assert "Formato no admitido" in resp_bad.json()["detail"]
+
+
+def _aplicar_adicion(cliente, clave: str, items: list[dict]) -> None:
+    """Aplica una modificación al informe tal como lo hace la Sección 7 de la interfaz."""
+    respuesta = cliente.post(
+        f"/api/analisis/{clave}/modificacion/aplicar",
+        json={
+            "detalle": {
+                "activa": True,
+                "tipo": "adicion_valor",
+                "estado_tramite": "formalizada",
+                "area_solicitante": "Coordinación de Deportes",
+                "necesidad_tecnica": "Ampliar la dotación entregada al Centro.",
+                "items": items,
+            },
+            "fecha_corte": "2026-12-05",
+        },
+    )
+    assert respuesta.status_code == 200, respuesta.text
+
+
+def test_la_entrega_suma_las_adiciones_sin_sincronizacion_manual(entorno_api) -> None:
+    cliente, main_mod = entorno_api
+    clave = _sembrar_contrato(main_mod)
+
+    # La lista de entrega se abre antes de que exista la adición.
+    inicial = cliente.get(f"/api/analisis/{clave}/entrega").json()
+    microscopio = inicial["verificacion"]["elementos"][0]
+    assert microscopio["cantidad_contratada"] == "2"
+
+    # Adición: 3 microscopios más (ítem del contrato) y 4 pipetas nuevas.
+    _aplicar_adicion(
+        cliente,
+        clave,
+        [
+            {
+                "numero": 1,
+                "descripcion": "Microscopio óptico",
+                "unidad": "UND",
+                "cantidad_modificada": "3",
+                "valor_unitario": "1000000",
+            },
+            {
+                "numero": 0,
+                "descripcion": "Pipetas automáticas",
+                "unidad": "UND",
+                "cantidad_modificada": "4",
+                "valor_unitario": "200000",
+            },
+        ],
+    )
+
+    # Sin pulsar «Sincronizar del contrato», la entrega ya refleja el alcance consolidado.
+    datos = cliente.get(f"/api/analisis/{clave}/entrega").json()
+    elementos = {e["descripcion"]: e for e in datos["verificacion"]["elementos"]}
+    micro = elementos["Microscopio óptico"]
+    assert micro["cantidad_base"] == "2"
+    assert micro["cantidad_adicionada"] == "3"
+    assert micro["cantidad_contratada"] == "5"
+    assert [a["cantidad"] for a in micro["aportes"]] == ["3"]
+    assert micro["origen_item"] == "contrato"
+
+    pipetas = elementos["Pipetas automáticas"]
+    assert pipetas["origen_item"] == "adicion"
+    assert pipetas["cantidad_contratada"] == "4"
+    # Un ítem del contrato no se duplica como fila de adición.
+    assert len(datos["verificacion"]["elementos"]) == 3
+
+    # La cantidad consolidada es la que limita lo que se puede recibir.
+    respuesta = cliente.patch(
+        f"/api/analisis/{clave}/entrega/recibidas/partida",
+        json={"elemento_id": micro["identificador"], "cantidad": "5"},
+    )
+    assert respuesta.status_code == 200, respuesta.text
+    recibido = next(
+        e
+        for e in respuesta.json()["verificacion"]["elementos"]
+        if e["identificador"] == micro["identificador"]
+    )
+    assert recibido["estado"] == "recibido"
+
+    # El reporte imprimible trae las tres cifras y una sección por adición.
+    reporte = cliente.get(f"/api/analisis/{clave}/entrega/reporte")
+    assert reporte.status_code == 200
+    pagina = reporte.text
+    assert "Alcance contratado y sus adiciones" in pagina
+    assert "Contrato inicial" in pagina
+    assert "Total contratado" in pagina
+    assert "Ítem nuevo de adición" in pagina
+
+
+def test_el_enlace_publico_tambien_ve_el_alcance_consolidado(entorno_api) -> None:
+    cliente, main_mod = entorno_api
+    clave = _sembrar_contrato(main_mod)
+    cliente.get(f"/api/analisis/{clave}/entrega")
+    _aplicar_adicion(
+        cliente,
+        clave,
+        [
+            {
+                "numero": 2,
+                "descripcion": "Balanza analítica",
+                "unidad": "UND",
+                "cantidad_modificada": "2",
+                "valor_unitario": "500000",
+            }
+        ],
+    )
+    enlace = cliente.post(f"/api/analisis/{clave}/entrega/enlace", json={"activo": True})
+    assert enlace.status_code == 200, enlace.text
+    token = enlace.json()["url_publica"].rsplit("/", 1)[-1]
+
+    publico = cliente.get(f"/api/publico/entregas/{token}")
+    assert publico.status_code == 200
+    balanza = next(
+        e
+        for e in publico.json()["verificacion"]["elementos"]
+        if e["descripcion"] == "Balanza analítica"
+    )
+    assert balanza["cantidad_base"] == "1"
+    assert balanza["cantidad_adicionada"] == "2"
+    assert balanza["cantidad_contratada"] == "3"
+
+
+def test_recepcion_cerrada_no_cambia_y_avisa_de_la_adicion_pendiente(entorno_api) -> None:
+    cliente, main_mod = entorno_api
+    clave = _sembrar_contrato(main_mod)
+    cliente.get(f"/api/analisis/{clave}/entrega")
+    cerrada = cliente.post(f"/api/analisis/{clave}/entrega/enlace", json={"cerrada": True})
+    assert cerrada.status_code == 200, cerrada.text
+
+    _aplicar_adicion(
+        cliente,
+        clave,
+        [
+            {
+                "numero": 1,
+                "descripcion": "Microscopio óptico",
+                "unidad": "UND",
+                "cantidad_modificada": "3",
+                "valor_unitario": "1000000",
+            }
+        ],
+    )
+
+    datos = cliente.get(f"/api/analisis/{clave}/entrega").json()
+    micro = datos["verificacion"]["elementos"][0]
+    assert micro["cantidad_contratada"] == "2"
+    assert "Reabre la recepción" in datos["aviso_persistencia"]

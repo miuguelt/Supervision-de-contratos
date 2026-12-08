@@ -308,6 +308,43 @@
       color: var(--pendiente);
     }
 
+    .bloque-adicion {
+      border: 1px solid var(--borde);
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      margin-bottom: 0.9rem;
+      background: var(--superficie);
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .bloque-adicion h3 {
+      margin: 0 0 0.5rem;
+      font-size: 0.97rem;
+      color: var(--acento-fuerte);
+    }
+
+    .bloque-adicion__meta {
+      margin: 0 0 0.6rem;
+      font-size: 0.84rem;
+      color: var(--tinta-suave);
+    }
+
+    .etiqueta-adicion {
+      display: inline-block;
+      margin-left: 0.4rem;
+      padding: 0.05rem 0.4rem;
+      border: 1px solid var(--parcial);
+      border-radius: 999px;
+      font-size: 0.72rem;
+      color: var(--parcial);
+      background: var(--parcial-fondo);
+    }
+
+    .celda-retiro {
+      color: var(--parcial);
+    }
+
     .bloque-foto-elemento {
       margin-top: 0.9rem;
       padding: 0.75rem 0.9rem;
@@ -442,6 +479,16 @@
       .tabla-envoltura {
         overflow: visible;
       }
+
+      .bloque-adicion {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .bloque-adicion,
+      .etiqueta-adicion {
+        background: #ffffff;
+      }
     }
   </style>
 </head>
@@ -541,8 +588,74 @@
       </div>
     </section>
 
+    {% if alcance %}
+    <h2>{{ seccion_alcance_numero }}. Alcance contratado y sus adiciones</h2>
+    <section class="resumen-banda" aria-label="Alcance contratado">
+      <div class="resumen-cifra">
+        <span>Unidades del contrato inicial</span>
+        <strong>{{ alcance.unidades_base }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Unidades agregadas por adiciones</span>
+        <strong>{{ alcance.unidades_adicionadas }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Total consolidado a entregar</span>
+        <strong>{{ alcance.unidades_total }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Ítems del contrato inicial</span>
+        <strong>{{ alcance.items_iniciales }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Ítems ampliados por adición</span>
+        <strong>{{ alcance.items_con_adicion }}</strong>
+      </div>
+      <div class="resumen-cifra">
+        <span>Ítems nuevos de la adición</span>
+        <strong>{{ alcance.items_nuevos }}</strong>
+      </div>
+    </section>
+
+    {% for lote in alcance.lotes %}
+    <article class="bloque-adicion">
+      <h3>
+        {{ lote.etiqueta }}
+        {% if lote.en_curso %}<span class="etiqueta-adicion">Sin aplicar al informe</span>{% endif %}
+      </h3>
+      <p class="bloque-adicion__meta">
+        {{ lote.total_items }} ítem(s) · {{ lote.unidades }} unidades aportadas al alcance del contrato.
+      </p>
+      <div class="tabla-envoltura">
+        <table>
+          <thead>
+            <tr>
+              <th>Ítem del contrato</th>
+              <th>Elemento</th>
+              <th>Unidad</th>
+              <th class="num">Cantidad que aporta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for aporte in lote.aportes %}
+            <tr>
+              <td>{{ aporte.numero }}</td>
+              <td>{{ aporte.descripcion }}</td>
+              <td>{{ aporte.unidad }}</td>
+              <td class="num {% if aporte.es_retiro %}celda-retiro{% endif %}">
+                {% if not aporte.es_retiro %}+{% endif %}{{ aporte.cantidad }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+    {% endfor %}
+    {% endif %}
+
     {% if mostrar_historial and historial_recibidas %}
-    <h2>1. Historial de recibidas registradas</h2>
+    <h2>{{ seccion_historial_numero }}. Historial de recibidas registradas</h2>
     <div class="tabla-envoltura">
       <table>
         <thead>
@@ -581,7 +694,13 @@
             <th>#</th>
             <th>Elemento</th>
             <th>Unidad</th>
+            {% if alcance %}
+            <th class="num">Contrato inicial</th>
+            <th class="num">Adiciones</th>
+            <th class="num">Total contratado</th>
+            {% else %}
             <th class="num">Contratado</th>
+            {% endif %}
             {% if recibida_actual %}
             <th class="num">En esta recibida</th>
             {% endif %}
@@ -595,16 +714,28 @@
           {% for fila in filas %}
           <tr>
             <td>{{ fila.numero }}</td>
-            <td>{{ fila.descripcion }}</td>
+            <td>
+              {{ fila.descripcion }}
+              {% if fila.solo_adicion %}<span class="etiqueta-adicion">Ítem nuevo de adición</span>{% endif %}
+            </td>
             <td>{{ fila.unidad }}</td>
+            {% if alcance %}
+            <td class="num">{{ fila.base }}</td>
+            <td class="num">{% if fila.tiene_adicion %}+{% endif %}{{ fila.adicionado }}</td>
+            <td class="num"><strong>{{ fila.contratado }}</strong></td>
+            {% else %}
             <td class="num">{{ fila.contratado }}</td>
+            {% endif %}
             {% if recibida_actual %}
             <td class="num"><strong>{{ fila.en_esta_recibida }}</strong></td>
             {% endif %}
             <td class="num">{{ fila.acumulado }}</td>
             <td class="num">{{ fila.pendiente }}</td>
             <td><span class="insignia insignia--{{ fila.estado_clave }}">{{ fila.estado }}</span></td>
-            <td>{{ fila.detalle }}</td>
+            <td>
+              {{ fila.detalle }}
+              {% if fila.aportes_texto %}<br><small>{{ fila.aportes_texto }}</small>{% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>

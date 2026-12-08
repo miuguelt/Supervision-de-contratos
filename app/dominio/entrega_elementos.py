@@ -7,22 +7,49 @@ inmutable de ``VerificacionEntrega``.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 
 from app.dominio.modelos import (
+    AccionBitacora,
+    AporteAdicion,
+    BitacoraModificaciones,
     ElementoEntrega,
     EstadoElementoEntrega,
     EstadoRecibidaEntrega,
     EvidenciaEntrega,
     Expediente,
     InformeSupervision,
+    ItemModificacion,
     PartidaRecibida,
     RecibidaEntrega,
     VerificacionEntrega,
 )
-from app.dominio.normalizacion import clave_rotulo, colapsar_espacios
+from app.dominio.modificaciones import buscar_item_por_descripcion
+from app.dominio.normalizacion import clave_rotulo, colapsar_espacios, formatear_fecha
+
+
+@dataclass(frozen=True)
+class AporteLote:
+    """Incremento que una adición concreta aporta a un ítem."""
+
+    clave: str
+    numero: int
+    descripcion: str
+    unidad: str
+    cantidad: Decimal
+
+
+@dataclass(frozen=True)
+class LoteAdicion:
+    """Una adición o modificación con los incrementos que aportó al alcance del contrato."""
+
+    secuencia: int
+    etiqueta: str
+    registrado: datetime | None = None
+    en_curso: bool = False
+    aportes: tuple[AporteLote, ...] = ()
 
 
 def _clave_origen(origen_item: str, numero: int, descripcion: str) -> str:
@@ -37,55 +64,299 @@ def _cantidad_positiva(valor: Decimal | None, predeterminado: Decimal = Decimal(
     return valor
 
 
-def _items_desde_expediente(
-    expediente: Expediente, informe: InformeSupervision | None
-) -> list[tuple[str, str, int, str, str, Decimal]]:
-    """Extrae tuplas (id, origen, numero, descripcion, unidad, cantidad) del contrato."""
-    resultado: list[tuple[str, str, int, str, str, Decimal]] = []
+def _clave_item(numero: int, descripcion: str) -> str:
+    """Clave de emparejamiento de un ítem entre el contrato y las adiciones."""
+    if numero > 0:
+        return f"num:{numero}"
+    return f"desc:{clave_rotulo(descripcion)[:80].strip()}"
+
+
+def _items_con_descripcion(items: tuple[ItemModificacion, ...]) -> tuple[ItemModificacion, ...]:
+    return tuple(item for item in items if colapsar_espacios(item.descripcion))
+
+
+def _acumulado_por_clave(
+    items: tuple[ItemModificacion, ...]
+) -> dict[str, tuple[ItemModificacion, Decimal]]:
+    """Resume una foto de la Sección 7 como cantidad acumulada por ítem."""
+    resumen: dict[str, tuple[ItemModificacion, Decimal]] = {}
+    for item in items:
+        clave = _clave_item(item.numero, item.descripcion)
+        previo = resumen.get(clave)
+        acumulado = (previo[1] if previo is not None else Decimal(0)) + item.cantidad_modificada
+        resumen[clave] = (item, acumulado)
+    return resumen
+
+
+def _etiqueta_lote(secuencia: int, registrado: datetime | None, en_curso: bool) -> str:
+    sufijo = ""
+    if registrado is not None:
+        sufijo = f" ({formatear_fecha(registrado.date())})"
+    elif en_curso:
+        sufijo = " (en trámite, sin aplicar)"
+    return f"Adición {secuencia}{sufijo}"
+
+
+def lotes_de_adicion(
+    informe: InformeSupervision | None,
+    bitacora: BitacoraModificaciones | None = None,
+) -> tuple[LoteAdicion, ...]:
+    """Reconstruye lo que aportó cada adición al alcance contratado.
+
+    Cada asiento ``MODIFICACION_APLICADA`` guarda la Sección 7 completa del momento, y esa
+    tabla es acumulativa: la segunda adición se suma a la primera en la misma lista. Por eso
+    los asientos no se suman entre sí; se comparan en orden y de cada uno se toma solo el
+    incremento frente al anterior. Así la suma de los aportes equivale siempre a la última
+    foto registrada, sin contar dos veces una adición ni perder la que vino antes de una
+    prórroga posterior.
+
+    Un asiento idéntico al anterior es una reaplicación de la misma adición, no una nueva, y
+    no aporta nada.
+    """
+    fotos: list[tuple[tuple[ItemModificacion, ...], datetime | None, bool]] = []
+    if bitacora is not None:
+        for asiento in bitacora.asientos:
+            if asiento.accion is not AccionBitacora.MODIFICACION_APLICADA:
+                continue
+            items = _items_con_descripcion(asiento.items)
+            if not items:
+                continue
+            if fotos and fotos[-1][0] == items:
+                continue
+            fotos.append((items, asiento.registrado, False))
+
+    detalle = informe.detalle_modificacion if informe is not None else None
+    if detalle is not None and detalle.activa:
+        vigentes = _items_con_descripcion(detalle.items)
+        if vigentes and (not fotos or fotos[-1][0] != vigentes):
+            fotos.append((vigentes, None, True))
+
+    lotes: list[LoteAdicion] = []
+    previo: dict[str, tuple[ItemModificacion, Decimal]] = {}
+    for indice, (items, registrado, en_curso) in enumerate(fotos, start=1):
+        actual = _acumulado_por_clave(items)
+        aportes: list[AporteLote] = []
+        for clave, (item, acumulado) in actual.items():
+            antes = previo[clave][1] if clave in previo else Decimal(0)
+            incremento = acumulado - antes
+            if incremento == Decimal(0):
+                continue
+            aportes.append(
+                AporteLote(
+                    clave=clave,
+                    numero=item.numero,
+                    descripcion=colapsar_espacios(item.descripcion),
+                    unidad=colapsar_espacios(item.unidad) or "UND",
+                    cantidad=incremento,
+                )
+            )
+        for clave, (item, acumulado) in previo.items():
+            if clave in actual or acumulado == Decimal(0):
+                continue
+            aportes.append(
+                AporteLote(
+                    clave=clave,
+                    numero=item.numero,
+                    descripcion=colapsar_espacios(item.descripcion),
+                    unidad=colapsar_espacios(item.unidad) or "UND",
+                    cantidad=-acumulado,
+                )
+            )
+        lotes.append(
+            LoteAdicion(
+                secuencia=indice,
+                etiqueta=_etiqueta_lote(indice, registrado, en_curso),
+                registrado=registrado,
+                en_curso=en_curso,
+                aportes=tuple(aportes),
+            )
+        )
+        previo = actual
+
+    return tuple(lote for lote in lotes if lote.aportes)
+
+
+@dataclass
+class _FilaEntrega:
+    """Fila en construcción de la lista de entrega, con su desglose por adición."""
+
+    identificador: str
+    origen_item: str
+    numero: int
+    descripcion: str
+    unidad: str
+    cantidad_base: Decimal
+    claves: set[str]
+    aportes: list[AporteAdicion]
+
+    @property
+    def cantidad_adicionada(self) -> Decimal:
+        return sum((a.cantidad for a in self.aportes), Decimal(0))
+
+
+def _filas_del_contrato(expediente: Expediente) -> list[_FilaEntrega]:
+    filas: list[_FilaEntrega] = []
     for indice, item in enumerate(expediente.items, start=1):
         numero = item.numero if item.numero > 0 else indice
         descripcion = colapsar_espacios(item.descripcion)
         if not descripcion:
             continue
-        resultado.append(
-            (
-                f"c-{numero}-{indice}",
-                "contrato",
-                numero,
-                descripcion,
-                colapsar_espacios(item.unidad),
-                _cantidad_positiva(item.cantidad),
+        clave_fila = _clave_origen("contrato", numero, descripcion)
+        if any(_clave_origen("contrato", f.numero, f.descripcion) == clave_fila for f in filas):
+            continue
+        filas.append(
+            _FilaEntrega(
+                identificador=f"c-{numero}-{indice}",
+                origen_item="contrato",
+                numero=numero,
+                descripcion=descripcion,
+                unidad=colapsar_espacios(item.unidad),
+                cantidad_base=_cantidad_positiva(item.cantidad),
+                claves={
+                    _clave_item(item.numero, item.descripcion),
+                    _clave_item(0, item.descripcion),
+                },
+                aportes=[],
             )
         )
+    return filas
 
-    if informe is not None and informe.detalle_modificacion.activa:
-        siguiente = max((fila[2] for fila in resultado), default=0) + 1
-        for indice, item_mod in enumerate(informe.detalle_modificacion.items, start=1):
-            descripcion = colapsar_espacios(item_mod.descripcion)
-            if not descripcion:
-                continue
-            delta = item_mod.cantidad_modificada - item_mod.cantidad_inicial
-            if item_mod.cantidad_inicial == Decimal(0) and item_mod.cantidad_modificada > Decimal(0):
-                cantidad_adicion = item_mod.cantidad_modificada
-                etiqueta = descripcion
-            elif delta > Decimal(0):
-                cantidad_adicion = delta
-                etiqueta = f"{descripcion} (adición)"
+
+def _fila_para_aporte(
+    aporte: AporteLote, filas: list[_FilaEntrega], expediente: Expediente
+) -> _FilaEntrega | None:
+    """Ubica la fila a la que pertenece un aporte: la del contrato si existe, o la suya."""
+    for fila in filas:
+        if aporte.clave in fila.claves:
+            return fila
+    clave_descripcion = _clave_item(0, aporte.descripcion)
+    for fila in filas:
+        if clave_descripcion in fila.claves:
+            return fila
+    referencia = buscar_item_por_descripcion(aporte.descripcion, expediente.items)
+    if referencia is not None:
+        clave_referencia = _clave_item(referencia.numero, referencia.descripcion)
+        for fila in filas:
+            if clave_referencia in fila.claves:
+                return fila
+    return None
+
+
+def filas_de_entrega(
+    expediente: Expediente, lotes: tuple[LoteAdicion, ...]
+) -> tuple[list[_FilaEntrega], tuple[str, ...]]:
+    """Arma una fila por elemento físico, con el total consolidado y su desglose.
+
+    Un ítem de adición que corresponde a un ítem del contrato no genera fila aparte: suma
+    sobre la del contrato, para que quien recibe cuente una sola vez y el pendiente se mida
+    contra el alcance vigente.
+    """
+    filas = _filas_del_contrato(expediente)
+    avisos: list[str] = []
+
+    for lote in lotes:
+        for aporte in lote.aportes:
+            fila = _fila_para_aporte(aporte, filas, expediente)
+            if fila is None:
+                if aporte.cantidad <= Decimal(0):
+                    continue
+                fila = _FilaEntrega(
+                    identificador=f"a-{len(filas) + 1}",
+                    origen_item="adicion",
+                    numero=0,
+                    descripcion=aporte.descripcion,
+                    unidad=aporte.unidad,
+                    cantidad_base=Decimal(0),
+                    claves={aporte.clave, _clave_item(0, aporte.descripcion)},
+                    aportes=[],
+                )
+                filas.append(fila)
             else:
-                continue
-            resultado.append(
-                (
-                    f"a-{siguiente}-{indice}",
-                    "adicion",
-                    siguiente,
-                    etiqueta,
-                    colapsar_espacios(item_mod.unidad),
-                    cantidad_adicion,
+                fila.claves.add(aporte.clave)
+                fila.claves.add(_clave_item(0, aporte.descripcion))
+            fila.aportes.append(
+                AporteAdicion(
+                    secuencia=lote.secuencia,
+                    etiqueta=lote.etiqueta,
+                    cantidad=aporte.cantidad,
                 )
             )
-            siguiente += 1
 
-    return resultado
+    definitivas: list[_FilaEntrega] = []
+    for fila in filas:
+        if fila.origen_item == "adicion" and fila.cantidad_adicionada <= Decimal(0):
+            saldo = format(fila.cantidad_adicionada.normalize(), "f")
+            avisos.append(
+                f"El ítem «{fila.descripcion}» quedó con un saldo de {saldo} unidades tras los "
+                "ajustes de la modificación, así que no entra a la lista de entrega."
+            )
+            continue
+        definitivas.append(fila)
+
+    siguiente = max((f.numero for f in definitivas if f.origen_item == "contrato"), default=0) + 1
+    for fila in definitivas:
+        if fila.origen_item == "adicion":
+            fila.numero = siguiente
+            siguiente += 1
+    return definitivas, tuple(avisos)
+
+
+def avisos_de_adiciones(
+    expediente: Expediente,
+    informe: InformeSupervision | None = None,
+    bitacora: BitacoraModificaciones | None = None,
+) -> tuple[str, ...]:
+    """Enumera los ítems de adición que no pudieron entrar a la lista de entrega."""
+    _, avisos = filas_de_entrega(expediente, lotes_de_adicion(informe, bitacora))
+    return avisos
+
+
+def _elemento_desde_fila(fila: _FilaEntrega) -> ElementoEntrega:
+    adicionada = max(Decimal(0), fila.cantidad_adicionada)
+    if fila.origen_item == "adicion":
+        total = _cantidad_positiva(adicionada)
+    else:
+        total = fila.cantidad_base + adicionada
+    return ElementoEntrega(
+        identificador=fila.identificador,
+        numero=fila.numero,
+        descripcion=fila.descripcion,
+        unidad=fila.unidad,
+        cantidad_contratada=total,
+        origen_item=fila.origen_item,
+        clave_origen=_clave_origen(
+            fila.origen_item,
+            fila.numero if fila.origen_item == "contrato" else 0,
+            fila.descripcion,
+        ),
+        cantidad_base=fila.cantidad_base,
+        cantidad_adicionada=adicionada,
+        aportes=tuple(fila.aportes),
+    )
+
+
+def _remapear_partidas(
+    recibidas: tuple[RecibidaEntrega, ...], equivalencias: dict[str, str]
+) -> tuple[RecibidaEntrega, ...]:
+    """Traslada las partidas de un elemento fusionado al elemento que lo absorbió."""
+    if not equivalencias:
+        return recibidas
+    nuevas: list[RecibidaEntrega] = []
+    for recibida in recibidas:
+        agrupadas: dict[str, PartidaRecibida] = {}
+        for partida in recibida.partidas:
+            destino = equivalencias.get(partida.elemento_id, partida.elemento_id)
+            previa = agrupadas.get(destino)
+            if previa is None:
+                agrupadas[destino] = replace(partida, elemento_id=destino)
+            else:
+                agrupadas[destino] = replace(
+                    previa,
+                    cantidad=previa.cantidad + partida.cantidad,
+                    observacion=previa.observacion or partida.observacion,
+                )
+        nuevas.append(replace(recibida, partidas=tuple(agrupadas.values())))
+    return tuple(nuevas)
 
 
 def sincronizar_elementos_desde_expediente(
@@ -93,45 +364,56 @@ def sincronizar_elementos_desde_expediente(
     expediente: Expediente,
     informe: InformeSupervision | None = None,
     *,
+    bitacora: BitacoraModificaciones | None = None,
     ahora: datetime | None = None,
 ) -> VerificacionEntrega:
-    """Sincroniza los elementos del contrato preservando verificaciones, notas y evidencias."""
+    """Sincroniza los elementos del contrato y sus adiciones preservando lo ya verificado."""
+    filas, _ = filas_de_entrega(expediente, lotes_de_adicion(informe, bitacora))
+
     previos_por_clave = {
         elem.clave_origen: elem for elem in verificacion.elementos if elem.clave_origen
     }
+    previos_por_descripcion: dict[str, ElementoEntrega] = {}
+    for elem in verificacion.elementos:
+        if elem.origen_item == "manual":
+            continue
+        previos_por_descripcion.setdefault(_clave_item(0, elem.descripcion), elem)
+
     nuevos: list[ElementoEntrega] = []
+    equivalencias: dict[str, str] = {}
     claves_vistas: set[str] = set()
 
-    for ident, origen_item, numero, descripcion, unidad, cantidad in _items_desde_expediente(
-        expediente, informe
-    ):
-        clave = _clave_origen(origen_item, numero, descripcion)
-        if clave in claves_vistas:
+    for fila in filas:
+        base = _elemento_desde_fila(fila)
+        if base.clave_origen in claves_vistas:
             continue
-        claves_vistas.add(clave)
-        previo = previos_por_clave.get(clave)
-        if previo is not None:
-            nuevos.append(
-                replace(
-                    previo,
-                    numero=numero,
-                    descripcion=descripcion,
-                    unidad=unidad,
-                    cantidad_contratada=cantidad,
-                )
+        claves_vistas.add(base.clave_origen)
+        previo = previos_por_clave.get(base.clave_origen)
+        if previo is None:
+            # Un ítem que antes figuraba como fila de adición y ahora corresponde a un ítem del
+            # contrato, o que cambió de número, se reconoce por descripción para no perder sus
+            # chulos ni sus fotos.
+            previo = previos_por_descripcion.get(_clave_item(0, fila.descripcion))
+        if previo is None:
+            nuevos.append(base)
+            continue
+        if previo.identificador != base.identificador:
+            equivalencias[previo.identificador] = base.identificador
+        nuevos.append(
+            replace(
+                previo,
+                identificador=base.identificador,
+                numero=base.numero,
+                descripcion=base.descripcion,
+                unidad=base.unidad,
+                cantidad_contratada=base.cantidad_contratada,
+                origen_item=base.origen_item,
+                clave_origen=base.clave_origen,
+                cantidad_base=base.cantidad_base,
+                cantidad_adicionada=base.cantidad_adicionada,
+                aportes=base.aportes,
             )
-        else:
-            nuevos.append(
-                ElementoEntrega(
-                    identificador=ident,
-                    numero=numero,
-                    descripcion=descripcion,
-                    unidad=unidad,
-                    cantidad_contratada=cantidad,
-                    origen_item=origen_item,
-                    clave_origen=clave,
-                )
-            )
+        )
 
     siguiente_numero = max((e.numero for e in nuevos), default=0) + 1
     for elem in verificacion.elementos:
@@ -139,11 +421,18 @@ def sincronizar_elementos_desde_expediente(
             nuevos.append(replace(elem, numero=siguiente_numero))
             siguiente_numero += 1
 
-    return replace(
+    actualizada = replace(
         verificacion,
         elementos=tuple(nuevos),
+        recibidas=_remapear_partidas(verificacion.recibidas, equivalencias),
         actualizado_en=ahora if ahora is not None else verificacion.actualizado_en,
     )
+    if equivalencias and actualizada.recibidas:
+        # Solo cuando una fila absorbió a otra: el acumulado del elemento resultante se vuelve
+        # a leer de las partidas ya trasladadas. Fuera de ese caso no se recalcula, para no
+        # borrar cantidades registradas directamente sobre el elemento.
+        return recalcular_elementos_desde_recibidas(actualizada)
+    return actualizada
 
 
 def agregar_elemento_manual(

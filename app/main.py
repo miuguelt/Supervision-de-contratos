@@ -100,6 +100,7 @@ from app.dominio.modelos import (
     TipoDocumento,
     TipoFuenteModificacion,
     TipoModificacion,
+    VerificacionEntrega,
     nombre_modalidad,
 )
 from app.dominio.verificacion_polizas import (
@@ -140,6 +141,8 @@ from app.dominio.entrega_elementos import (
     agregar_elemento_manual,
     agregar_evidencia_elemento,
     anular_recibida,
+    avisos_de_adiciones,
+    lotes_de_adicion,
     asegurar_recibida_en_curso,
     configurar_enlace_publico,
     editar_elemento_manual,
@@ -3220,6 +3223,11 @@ async def aplicar_modificacion(clave: str, peticion: Request) -> dict[str, Any]:
         advertencias=advertencias,
         cambios=cambios,
     )
+    # El alcance que hay que recibir cambió: la lista de verificación física se pone al día en
+    # el mismo movimiento, para que la adición no quede esperando un «Sincronizar» manual.
+    if not guardado.verificacion_entrega.cerrada:
+        with _CANDADO_ENTREGAS:
+            guardado.verificacion_entrega = _sincronizar_entrega_de(guardado)
     aviso = _persistir(guardado)
     tramite = preparar_tramite(
         expediente_enriquecido,
@@ -4770,6 +4778,9 @@ def _serializar_entrega_privada(
         **_datos_contrato_entrega(guardado),
         "verificacion": a_dict(guardado.verificacion_entrega),
         "resumen": resumen_entrega(guardado.verificacion_entrega),
+        "avisos_adiciones": list(
+            avisos_de_adiciones(guardado.expediente, guardado.informe, guardado.bitacora)
+        ),
         "recibida_activa_id": activa.identificador if activa is not None else "",
         "url_publica": url_publica,
         "url_qr": (
@@ -4828,20 +4839,50 @@ def _buscar_por_token_entrega(token: str) -> AnalisisGuardado:
     return guardado
 
 
-def _asegurar_entrega_inicializada(guardado: AnalisisGuardado) -> tuple[AnalisisGuardado, str]:
-    if guardado.verificacion_entrega.elementos:
-        return guardado, ""
-    if not guardado.expediente.items and not (
-        guardado.informe.detalle_modificacion.activa and guardado.informe.detalle_modificacion.items
-    ):
-        return guardado, ""
-    ahora = datetime.now(timezone.utc)
-    guardado.verificacion_entrega = sincronizar_elementos_desde_expediente(
+def _sincronizar_entrega_de(guardado: AnalisisGuardado) -> VerificacionEntrega:
+    """Calcula la lista de entrega vigente del contrato con sus adiciones."""
+    return sincronizar_elementos_desde_expediente(
         guardado.verificacion_entrega,
         guardado.expediente,
         guardado.informe,
-        ahora=ahora,
+        bitacora=guardado.bitacora,
+        ahora=datetime.now(timezone.utc),
     )
+
+
+def _asegurar_entrega_al_dia(guardado: AnalisisGuardado) -> tuple[AnalisisGuardado, str]:
+    """Deja la lista de entrega al día con el contrato y con todas sus adiciones.
+
+    Se recalcula en cada consulta, no solo cuando la lista está vacía: una adición aplicada
+    después de abrir la entrega tiene que aparecer sin que nadie pulse «Sincronizar». El
+    cálculo es idempotente y conserva chulos, notas y fotos, así que solo se persiste cuando
+    el resultado cambia. Una recepción ya cerrada no se toca: cambiar las cantidades
+    reabriría pendientes de un acta firmada.
+    """
+    verificacion = guardado.verificacion_entrega
+    sin_alcance = (
+        not verificacion.elementos
+        and not guardado.expediente.items
+        and not lotes_de_adicion(guardado.informe, guardado.bitacora)
+    )
+    if sin_alcance:
+        return guardado, ""
+    if verificacion.cerrada:
+        propuesta = _sincronizar_entrega_de(guardado)
+        if propuesta.elementos != verificacion.elementos:
+            return guardado, (
+                "La recepción está cerrada y el contrato tiene adiciones sin incorporar. "
+                "Reabre la recepción para actualizar la lista de entrega."
+            )
+        return guardado, ""
+    propuesta = _sincronizar_entrega_de(guardado)
+    sin_cambios = (
+        propuesta.elementos == verificacion.elementos
+        and propuesta.recibidas == verificacion.recibidas
+    )
+    if sin_cambios:
+        return guardado, ""
+    guardado.verificacion_entrega = propuesta
     aviso = _persistir(guardado)
     return guardado, aviso
 
@@ -4858,7 +4899,7 @@ def obtener_entrega(clave: str, peticion: Request) -> dict[str, Any]:
     """Devuelve la lista de verificación de entrega del contrato."""
     with _CANDADO_ENTREGAS:
         guardado = _buscar(clave)
-        guardado, aviso = _asegurar_entrega_inicializada(guardado)
+        guardado, aviso = _asegurar_entrega_al_dia(guardado)
         return _serializar_entrega_privada(guardado, peticion, aviso)
 
 
@@ -4867,13 +4908,7 @@ def sincronizar_entrega(clave: str, peticion: Request) -> dict[str, Any]:
     """Sincroniza los ítems del contrato y adiciones preservando chulos y evidencias."""
     with _CANDADO_ENTREGAS:
         guardado = _buscar(clave)
-        ahora = datetime.now(timezone.utc)
-        guardado.verificacion_entrega = sincronizar_elementos_desde_expediente(
-            guardado.verificacion_entrega,
-            guardado.expediente,
-            guardado.informe,
-            ahora=ahora,
-        )
+        guardado.verificacion_entrega = _sincronizar_entrega_de(guardado)
         aviso = _persistir(guardado)
         return _serializar_entrega_privada(guardado, peticion, aviso)
 
@@ -5488,7 +5523,8 @@ def ver_reporte_entrega_supervisor(
     clave: str, recibida_id: str = "", incluir_fotos: bool = True
 ) -> HTMLResponse:
     """Entrega la vista imprimible (HTML / PDF) del reporte acumulado o de una recibida."""
-    guardado = _buscar(clave)
+    with _CANDADO_ENTREGAS:
+        guardado, _ = _asegurar_entrega_al_dia(_buscar(clave))
     try:
         pagina = generar_reporte_html_entrega(
             guardado,
@@ -5524,7 +5560,8 @@ def ver_reporte_entrega_publico(
     token: str, recibida_id: str = "", incluir_fotos: bool = True
 ) -> HTMLResponse:
     """Entrega la vista imprimible del reporte de lo recibido desde el enlace público."""
-    guardado = _buscar_por_token_entrega(token)
+    with _CANDADO_ENTREGAS:
+        guardado, _ = _asegurar_entrega_al_dia(_buscar_por_token_entrega(token))
     limpio = token.strip()
     try:
         pagina = generar_reporte_html_entrega(
@@ -5544,7 +5581,7 @@ def obtener_entrega_publica(token: str) -> dict[str, Any]:
     """Entrega el estado de verificación del contrato asociado al token público."""
     with _CANDADO_ENTREGAS:
         guardado = _buscar_por_token_entrega(token)
-        guardado, _ = _asegurar_entrega_inicializada(guardado)
+        guardado, _ = _asegurar_entrega_al_dia(guardado)
         return _serializar_entrega_publica(guardado)
 
 

@@ -546,6 +546,25 @@ a.boton {
   color: var(--media);
 }
 
+.entrega-badge--adicion {
+  background: var(--media-fondo);
+  color: var(--media);
+  border: 1px solid color-mix(in srgb, var(--media) 45%, transparent);
+}
+
+.entrega-metrica--adicion {
+  border-color: color-mix(in srgb, var(--media) 40%, var(--borde));
+}
+
+.entrega-metrica__desglose {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.74rem;
+  color: var(--tinta-suave);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
 .entrega-ident-compacta {
   display: flex;
   flex-wrap: wrap;
