@@ -9,16 +9,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import html
 import io
 import json
 import os
+import re
 import secrets
 import tempfile
 import threading
 import time
 import uuid
 import zipfile
+from collections import Counter
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -27,6 +28,7 @@ from typing import Any, Sequence
 from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -142,6 +144,7 @@ from app.dominio.entrega_elementos import (
     agregar_evidencia_elemento,
     anular_recibida,
     avisos_de_adiciones,
+    conteo_elementos_con_adicion,
     lotes_de_adicion,
     asegurar_recibida_en_curso,
     configurar_enlace_publico,
@@ -221,9 +224,26 @@ aplicacion = FastAPI(
     ),
     version="0.1.0",
 )
-aplicacion.mount(
-    "/estaticos", StaticFiles(directory=os.path.join(RAIZ_WEB, "static")), name="estaticos"
-)
+# La misma instancia sirve las dos rutas: la de siempre y la versionada. Delegar en ella deja
+# que Starlette resuelva tipos, ETag, rangos y la protección contra rutas con «..».
+_ESTATICOS = StaticFiles(directory=os.path.join(RAIZ_WEB, "static"))
+aplicacion.mount("/estaticos", _ESTATICOS, name="estaticos")
+
+PREFIJO_ESTATICOS_VERSIONADOS = "/estaticos-v"
+_HUELLA_VALIDA = re.compile(r"[0-9a-f]{8,64}")
+
+
+@aplicacion.get(PREFIJO_ESTATICOS_VERSIONADOS + "/{huella}/{recurso:path}")
+async def recursos_versionados(huella: str, recurso: str, peticion: Request) -> Response:
+    """Sirve los recursos bajo una ruta que lleva la huella del contenido.
+
+    La huella viaja en la ruta, no en la consulta, porque las hojas y los módulos se importan
+    con rutas relativas: así cada ``@import`` y cada ``import`` hereda la versión sin tener que
+    tocar una sola línea dentro de los recursos.
+    """
+    if not _HUELLA_VALIDA.fullmatch(huella):
+        raise HTTPException(status_code=404, detail="Versión de recursos no reconocida.")
+    return await _ESTATICOS.get_response(recurso, peticion.scope)
 
 
 def _usuario_desde_peticion(peticion: Request) -> Usuario | None:
@@ -289,23 +309,91 @@ async def sin_copias_viejas(peticion: Request, siguiente):
     finally:
         _USUARIO_ACTUAL.reset(marca)
 
-    if ruta == "/" or ruta.startswith("/estaticos/"):
+    if ruta.startswith(PREFIJO_ESTATICOS_VERSIONADOS + "/"):
+        # La URL cambia cuando cambia el contenido, así que la copia puede guardarse sin
+        # revalidar. Con una huella que ya no está vigente se vuelve a revalidar: es la
+        # ventana en la que una pestaña abierta antes del despliegue sigue pidiendo la
+        # versión anterior, y no hay que dejarle una copia perpetua de lo que ya cambió.
+        huella_pedida = ruta[len(PREFIJO_ESTATICOS_VERSIONADOS) + 1 :].split("/", 1)[0]
+        if huella_pedida == version_de_recursos():
+            respuesta.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            respuesta.headers["Cache-Control"] = "no-cache"
+    elif ruta == "/" or ruta.startswith("/estaticos/"):
         respuesta.headers["Cache-Control"] = "no-cache"
     return respuesta
 
 
-def version_de_recursos() -> str:
-    """Huella de los recursos de la interfaz, para que cada cambio tenga su propia URL."""
+_CANDADO_RECURSOS = threading.Lock()
+_HUELLA_RECURSOS: str = ""
+_HUELLA_RECURSOS_SELLO: float = 0.0
+# En desarrollo los archivos cambian en caliente, así que la huella se revisa a lo sumo una
+# vez por segundo: se ve el cambio al recargar sin recorrer el disco en cada petición.
+VIGENCIA_HUELLA_RECURSOS_SEG = 1.0
+
+
+_ENTORNO_PAGINAS = Environment(
+    loader=FileSystemLoader(os.path.join(RAIZ_WEB, "templates")),
+    autoescape=select_autoescape(["html", "xml"]),
+    # Una variable olvidada tiene que romper la página en la primera petición. Con el reemplazo
+    # de texto que había antes, un enlace que dejaba de coincidir simplemente no se versionaba
+    # y la página seguía sirviéndose como si todo estuviera bien.
+    undefined=StrictUndefined,
+)
+
+
+def _pagina(nombre: str, **contexto: Any) -> HTMLResponse:
+    """Entrega una página de la interfaz con la base versionada de recursos ya resuelta."""
+    huella = version_de_recursos()
+    plantilla = _ENTORNO_PAGINAS.get_template(nombre)
+    pagina = plantilla.render(
+        base_estaticos=f"{PREFIJO_ESTATICOS_VERSIONADOS}/{huella}",
+        huella_recursos=huella,
+        commit=CONFIGURACION.commit or "desconocido",
+        **contexto,
+    )
+    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"})
+
+
+def _calcular_version_de_recursos() -> str:
+    """Huella del contenido de los recursos de la interfaz.
+
+    Se mide el contenido y no la fecha de modificación: cada despliegue reclona el repositorio
+    y renueva las fechas, de modo que una huella por fecha cambiaría sin que el CSS cambie y
+    obligaría a redescargar todo; y dos réplicas publicarían URLs distintas para lo mismo.
+    """
     raiz_estaticos = os.path.join(RAIZ_WEB, "static")
-    marcas = []
+    resumen = hashlib.sha256()
     for carpeta, subcarpetas, archivos in os.walk(raiz_estaticos):
         subcarpetas.sort()
         for nombre in sorted(archivos):
             ruta = os.path.join(carpeta, nombre)
-            datos = os.stat(ruta)
             relativa = os.path.relpath(ruta, raiz_estaticos).replace("\\", "/")
-            marcas.append(f"{relativa}:{datos.st_mtime_ns}:{datos.st_size}")
-    return hashlib.sha256("|".join(marcas).encode()).hexdigest()[:12]
+            resumen.update(relativa.encode())
+            resumen.update(b"|ruta|")
+            with open(ruta, "rb") as archivo:
+                for bloque in iter(lambda: archivo.read(65536), b""):
+                    resumen.update(bloque)
+            resumen.update(b"|fin|")
+    return resumen.hexdigest()[:12]
+
+
+def version_de_recursos() -> str:
+    """Huella vigente de los recursos, para que cada cambio tenga su propia URL.
+
+    En producción el proceso corre sin recarga automática y la imagen es de solo lectura, así
+    que la huella se calcula una vez y no se vuelve a mirar el disco.
+    """
+    global _HUELLA_RECURSOS, _HUELLA_RECURSOS_SELLO
+    with _CANDADO_RECURSOS:
+        if _HUELLA_RECURSOS:
+            if CONFIGURACION.es_produccion:
+                return _HUELLA_RECURSOS
+            if (time.monotonic() - _HUELLA_RECURSOS_SELLO) < VIGENCIA_HUELLA_RECURSOS_SEG:
+                return _HUELLA_RECURSOS
+        _HUELLA_RECURSOS = _calcular_version_de_recursos()
+        _HUELLA_RECURSOS_SELLO = time.monotonic()
+        return _HUELLA_RECURSOS
 
 expedientes = Expedientes(raiz=CONFIGURACION.carpeta_almacen)
 respaldos = ServicioRespaldos(
@@ -320,15 +408,19 @@ _MEMORIA = RepositorioMemoria()
 # opera sobre SQLite local para no perder avances ni archivos al reiniciar el servidor.
 VIGENCIA_ESTADO_PERSISTENCIA_SEG = 60.0
 _estado_persistencia: tuple[float, object, str] | None = None
-_sqlite_preparado = False
+# Guarda la instancia ya preparada, no un booleano: al recargar el módulo (lo hacen las
+# pruebas) se crea un ``_SQLITE`` nuevo apuntando a otra ruta, y un hilo de
+# ``precalentar_ejemplo`` que todavía corra podía leer el ``True`` anterior y dar por
+# preparada una base sin tablas. Comparar la identidad cierra esa ventana.
+_sqlite_preparado: object | None = None
 
 
 def _asegurar_sqlite() -> tuple[object, str]:
     global _sqlite_preparado
     try:
-        if not _sqlite_preparado:
+        if _sqlite_preparado is not _SQLITE:
             _SQLITE.preparar()
-            _sqlite_preparado = True
+            _sqlite_preparado = _SQLITE
         return _SQLITE, ""
     except RepositorioNoDisponible as error:
         return _MEMORIA, str(error)
@@ -757,12 +849,7 @@ def precalentar_ejemplo() -> None:
 @aplicacion.get("/", response_class=HTMLResponse)
 def inicio() -> HTMLResponse:
     """Entrega la página de la aplicación."""
-    with open(os.path.join(RAIZ_WEB, "templates", "index.html"), encoding="utf-8") as archivo:
-        pagina = archivo.read()
-    version = version_de_recursos()
-    pagina = pagina.replace("/estaticos/css/estilos.css", f"/estaticos/css/estilos.css?v={version}")
-    pagina = pagina.replace("/estaticos/js/aplicacion.js", f"/estaticos/js/aplicacion.js?v={version}")
-    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"})
+    return _pagina("index.html")
 
 
 CONJUNTOS_SECOP = (
@@ -937,6 +1024,14 @@ def salud() -> dict[str, Any]:
     return {
         "estado": "listo",
         "momento": datetime.now(timezone.utc).isoformat(),
+        # Sello de lo que está sirviendo este proceso. Es lo que permite distinguir «el
+        # navegador guardó una copia vieja» de «el despliegue no tomó», que se ven igual.
+        "version": {
+            "aplicacion": aplicacion.version,
+            "commit": CONFIGURACION.commit or "desconocido",
+            "recursos": version_de_recursos(),
+            "entorno": CONFIGURACION.entorno or "local",
+        },
         "plantilla": os.path.exists(CONFIGURACION.ruta_plantilla),
         "persistencia": persistencia,
         "aviso_persistencia": aviso,
@@ -1631,6 +1726,9 @@ def analizar(identificador: str, cuerpo: dict[str, Any] | None = None) -> dict[s
         "documentos": _resumen_clasificados(clasificados),
         "documentos_visuales": _documentos_visuales(clasificados),
         "aviso_persistencia": aviso,
+        "aviso_proceso_duplicado": _aviso_proceso_duplicado(
+            clave, resultado.expediente.numero_proceso
+        ),
         "asistente_disponible": resultado.asistente_disponible,
         "fuentes_sin_respuesta": list(resultado.fuentes_sin_respuesta),
         # El registro y las referencias viajan al cliente: el enlace y la fecha de cada
@@ -1741,6 +1839,27 @@ def _carpetas_conocidas_repositorio(repositorio: Any, filas_visibles: Sequence[A
     return conocidas
 
 
+def _conteo_adiciones_de(identificador: str) -> int:
+    """Elementos con adición de un análisis guardado; 0 si no se puede leer.
+
+    El listado es una vista de apoyo: si un análisis concreto no se puede cargar, la lista
+    debe seguir saliendo completa en lugar de fallar por un dato informativo.
+    """
+    repositorio, _ = _repositorio()
+    try:
+        guardado = repositorio.obtener(identificador)
+    except Exception:
+        guardado = None
+    if guardado is None:
+        return 0
+    try:
+        return conteo_elementos_con_adicion(
+            guardado.expediente, guardado.informe, guardado.bitacora
+        )
+    except Exception:  # pragma: no cover - nunca debe tumbar el listado
+        return 0
+
+
 @aplicacion.get("/api/analisis")
 def listar_analisis(limite: int = 500) -> dict[str, Any]:
     """Histórico de análisis y área de contratos guardados."""
@@ -1766,11 +1885,19 @@ def listar_analisis(limite: int = 500) -> dict[str, Any]:
             "aviso_persistencia": str(error),
         }
 
+    # Cuando varios análisis comparten el número de proceso, la lista los muestra iguales y se
+    # abre el equivocado. Para esas filas —y solo para esas, que es lo que acota el costo— se
+    # calcula cuántos elementos crecieron por adición, para poder distinguirlas.
+    repetidos = Counter(fila.numero_proceso or "" for fila in filas)
+    procesos_ambiguos = {proceso for proceso, veces in repetidos.items() if proceso and veces > 1}
+
     analisis_dict: list[dict[str, Any]] = []
     tamano_contratos = 0
     for fila in filas:
         item = a_dict(fila)
         carpeta = fila.carpeta or ""
+        if (fila.numero_proceso or "") in procesos_ambiguos:
+            item["elementos_con_adicion"] = _conteo_adiciones_de(fila.identificador)
         disponible = bool(carpeta and expedientes.existe(carpeta))
         tamano = expedientes.tamano_carpeta(carpeta) if disponible else 0
         tamano_contratos += tamano
@@ -2661,6 +2788,35 @@ def _tipo_modificacion(crudo: str) -> TipoModificacion:
         return TipoModificacion(crudo or "adicion_valor")
     except ValueError:
         return TipoModificacion.ADICION_VALOR
+
+
+def _aviso_proceso_duplicado(identificador: str, numero_proceso: str) -> str:
+    """Avisa cuando el mismo número de proceso ya tiene otros análisis guardados.
+
+    Cada carga abre un expediente nuevo, así que el mismo contrato puede quedar varias veces
+    en la lista. Si no se dice, se abre el análisis equivocado —uno sin la adición aplicada— y
+    el alcance parece incompleto sin que nada haya fallado.
+    """
+    proceso = (numero_proceso or "").strip()
+    if not proceso:
+        return ""
+    repositorio, _ = _repositorio()
+    try:
+        filas = repositorio.listar(limite=2000)
+    except Exception:  # pragma: no cover - el aviso nunca debe tumbar el análisis
+        return ""
+    otros = [
+        fila
+        for fila in filas
+        if (fila.numero_proceso or "").strip() == proceso and fila.identificador != identificador
+    ]
+    if not otros:
+        return ""
+    return (
+        f"El proceso {proceso} ya tiene {len(otros) + 1} análisis guardados. Revisa en «Mis "
+        "contratos» que estás trabajando sobre el expediente correcto: cada uno lleva su "
+        "propia adición y su propia lista de entrega."
+    )
 
 
 def _persistir(guardado: AnalisisGuardado) -> str:
@@ -5504,6 +5660,7 @@ def descargar_acta_entrega_docx(
             carpeta,
             recibida_id=recibida_id.strip() or None,
             incluir_fotos=incluir_fotos,
+            generado_en=_ahora_utc(),
         )
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
@@ -5520,7 +5677,10 @@ def descargar_acta_entrega_docx(
 
 @aplicacion.get("/api/analisis/{clave}/entrega/reporte", response_class=HTMLResponse)
 def ver_reporte_entrega_supervisor(
-    clave: str, recibida_id: str = "", incluir_fotos: bool = True
+    clave: str,
+    recibida_id: str = "",
+    incluir_fotos: bool = True,
+    columnas: str = "esencial",
 ) -> HTMLResponse:
     """Entrega la vista imprimible (HTML / PDF) del reporte acumulado o de una recibida."""
     with _CANDADO_ENTREGAS:
@@ -5531,7 +5691,12 @@ def ver_reporte_entrega_supervisor(
             recibida_id=recibida_id.strip() or None,
             url_base_evidencias=f"/api/analisis/{quote(guardado.identificador)}/entrega/evidencias",
             url_base_reporte=f"/api/analisis/{quote(guardado.identificador)}/entrega/reporte",
+            url_retorno="/#/entrega",
             incluir_fotos=incluir_fotos,
+            columnas=columnas,
+            generado_en=_ahora_utc(),
+            huella_recursos=version_de_recursos(),
+            commit=CONFIGURACION.commit or "desconocida",
         )
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
@@ -5541,23 +5706,16 @@ def ver_reporte_entrega_supervisor(
 @aplicacion.get("/verificar/{token}", response_class=HTMLResponse)
 def pagina_verificacion_publica(token: str) -> HTMLResponse:
     """Entrega la vista minimalista y móvil-primera para verificar entregas mediante enlace público."""
-    with open(
-        os.path.join(RAIZ_WEB, "templates", "verificar_entrega.html"), encoding="utf-8"
-    ) as archivo:
-        pagina = archivo.read()
-    version = version_de_recursos()
-    pagina = pagina.replace("/estaticos/css/estilos.css", f"/estaticos/css/estilos.css?v={version}")
-    pagina = pagina.replace(
-        "/estaticos/js/verificar_entrega.js",
-        f"/estaticos/js/verificar_entrega.js?v={version}",
-    )
-    pagina = pagina.replace("__TOKEN_ENTREGA__", html.escape(token, quote=True))
-    return HTMLResponse(pagina, headers={"Cache-Control": "no-cache"})
+    # El escape del token lo hace el autoescape de Jinja, que también cubre las comillas.
+    return _pagina("verificar_entrega.html", token_entrega=token)
 
 
 @aplicacion.get("/verificar/{token}/reporte", response_class=HTMLResponse)
 def ver_reporte_entrega_publico(
-    token: str, recibida_id: str = "", incluir_fotos: bool = True
+    token: str,
+    recibida_id: str = "",
+    incluir_fotos: bool = True,
+    columnas: str = "esencial",
 ) -> HTMLResponse:
     """Entrega la vista imprimible del reporte de lo recibido desde el enlace público."""
     with _CANDADO_ENTREGAS:
@@ -5569,7 +5727,12 @@ def ver_reporte_entrega_publico(
             recibida_id=recibida_id.strip() or None,
             url_base_evidencias=f"/api/publico/entregas/{quote(limpio)}/evidencias",
             url_base_reporte=f"/verificar/{quote(limpio)}/reporte",
+            url_retorno=f"/verificar/{quote(limpio)}",
             incluir_fotos=incluir_fotos,
+            columnas=columnas,
+            generado_en=_ahora_utc(),
+            huella_recursos=version_de_recursos(),
+            commit=CONFIGURACION.commit or "desconocida",
         )
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error

@@ -8,12 +8,15 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        SUPERVISION_COMMIT: "${SOURCE_COMMIT:-}"
     restart: unless-stopped
     read_only: true
     expose:
       - "8065"
     environment:
       TZ: "America/Bogota"
+      SUPERVISION_COMMIT: "${SOURCE_COMMIT:-}"
       TMPDIR: "/tmp"
       SUPERVISION_HOST: "0.0.0.0"
       SUPERVISION_PUERTO: "8065"

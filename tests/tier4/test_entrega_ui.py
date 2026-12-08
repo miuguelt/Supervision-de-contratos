@@ -6,6 +6,7 @@ import io
 
 import pytest
 from PIL import Image
+from pypdf import PdfReader
 
 pytestmark = pytest.mark.tier4
 
@@ -181,6 +182,60 @@ def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_p
         assert not pag_rep.evaluate(
             "() => document.documentElement.scrollWidth > window.innerWidth"
         )
+
+        # El selector de alcance navegaba en `change`: con teclado, cada flecha disparaba una
+        # recarga y era imposible recorrer la lista. Ahora navega el botón «Aplicar».
+        url_antes = pag_rep.url
+        pag_rep.focus("#selector-alcance")
+        pag_rep.keyboard.press("ArrowDown")
+        pag_rep.keyboard.press("ArrowDown")
+        pag_rep.wait_for_timeout(250)
+        assert pag_rep.url == url_antes
+
+        # El botón «Volver» llamaba `window.close()` y además hacía `history.back()`.
+        assert pag_rep.get_attribute("#enlace-volver-reporte", "href") == "/#/entrega"
+
+        # Toda tabla del acta se anuncia con su rótulo y sus columnas.
+        assert pag_rep.evaluate(
+            """() => Array.from(document.querySelectorAll('.hoja table')).every(
+                (t) => (t.querySelector('caption')?.textContent || '').trim().length > 10
+                    && Array.from(t.querySelectorAll('thead th')).every(
+                        (th) => th.getAttribute('scope') === 'col'
+                    )
+            )"""
+        )
+
+        # La tabla de detalle bajó de doce columnas a siete: lo importante cabe de un vistazo.
+        assert (
+            pag_rep.evaluate(
+                "() => document.querySelectorAll('.tabla-detalle thead th').length"
+            )
+            == 7
+        )
+        con_desglose = pag_rep.context.new_page()
+        try:
+            con_desglose.goto(
+                f"{servidor}/api/analisis/{clave}/entrega/reporte?columnas=completo",
+                wait_until="domcontentloaded",
+            )
+            assert (
+                con_desglose.evaluate(
+                    "() => document.querySelectorAll('.tabla-detalle thead th').length"
+                )
+                == 9
+            )
+        finally:
+            con_desglose.close()
+
+        # El acta impresa reparte sus filas en más de una página y cada una repite el
+        # encabezado de columnas. Se comprueba sobre el PDF real, no sobre el CSS.
+        pdf = pag_rep.pdf(format="A4", print_background=False)
+        lector = PdfReader(io.BytesIO(pdf))
+        assert len(lector.pages) >= 2
+        paginas_con_encabezado = sum(
+            1 for hoja in lector.pages if "Pendiente" in (hoja.extract_text() or "")
+        )
+        assert paginas_con_encabezado >= 2, "el encabezado no se repitió al paginar"
     finally:
         contexto_rep.close()
 
@@ -496,3 +551,73 @@ def test_entrega_movil_responsividad_tira_previa_galeria_y_respaldo_camara(
         assert pie_visible
     finally:
         contexto_cam.close()
+
+
+def test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado(pagina, servidor) -> None:
+    """La descripción extensa de un elemento es prosa, no un encabezado.
+
+    En escritorio la región supera las 30rem y el párrafo debe quedar justificado
+    con separación silábica; en móvil la región es estrecha y debe alinearse a la
+    izquierda. En ningún caso el encabezado puede contener el párrafo completo.
+    """
+    pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
+    pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
+    pagina.click("#boton-ejemplo")
+    pagina.wait_for_selector("#documentos:not([hidden])", timeout=180000)
+    pagina.click(".nav-vista[data-vista-destino='vista-analizar']")
+    pagina.wait_for_selector("#vista-analizar:not([hidden])", timeout=10000)
+    pagina.click("#boton-analizar")
+    pagina.wait_for_selector("#seccion-hallazgos:not([hidden])", state="attached", timeout=180000)
+
+    pagina.click(".nav-vista[data-vista-destino='vista-entrega']")
+    pagina.wait_for_selector("#entrega-contenido:not([hidden])", timeout=10000)
+    pagina.wait_for_selector("#entrega-lista .entrega-tarjeta", timeout=10000)
+    pagina.click("#entrega-btn-toggle-enlace")
+    pagina.wait_for_selector("#entrega-enlace-caja:not([hidden])", timeout=10000)
+    url_publica = pagina.input_value("#entrega-enlace-url")
+
+    lectura = r"""() => {
+        const encabezados = Array.from(document.querySelectorAll('#pub-lista h3')).map((h) =>
+            (h.textContent || '').trim().split(/\s+/).filter(Boolean).length
+        );
+        const parrafos = Array.from(
+            document.querySelectorAll('#pub-lista p.entrega-tarjeta__descripcion')
+        ).map((p) => {
+            const estilo = getComputedStyle(p);
+            return {
+                clase: p.className,
+                alineacion: estilo.textAlign,
+                division: estilo.hyphens,
+                anchoRegion: p.closest('.entrega-tarjeta__info').clientWidth,
+            };
+        });
+        return { encabezados, parrafos };
+    }"""
+
+    for ancho, espera_justificado in ((1280, True), (390, False)):
+        contexto = pagina.context.browser.new_context(viewport={"width": ancho, "height": 900})
+        try:
+            pag = contexto.new_page()
+            pag.goto(url_publica, wait_until="domcontentloaded")
+            pag.wait_for_selector("#pub-lista .entrega-tarjeta", timeout=10000)
+            pag.wait_for_timeout(150)
+            datos = pag.evaluate(lectura)
+
+            assert datos["encabezados"], "La vista pública no mostró elementos."
+            for palabras in datos["encabezados"]:
+                assert palabras <= 20, (
+                    f"Un encabezado de la vista pública tiene {palabras} palabras: "
+                    "la descripción larga debe ir en un párrafo con la clase «prosa»."
+                )
+
+            assert datos["parrafos"], "Ningún elemento expuso su descripción como prosa."
+            for parrafo in datos["parrafos"]:
+                assert "prosa" in parrafo["clase"]
+                if espera_justificado and parrafo["anchoRegion"] >= 480:
+                    assert parrafo["alineacion"] == "justify"
+                    assert parrafo["division"] == "auto"
+                elif parrafo["anchoRegion"] < 480:
+                    assert parrafo["alineacion"] == "start"
+                    assert parrafo["division"] == "none"
+        finally:
+            contexto.close()

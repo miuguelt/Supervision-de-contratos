@@ -11,6 +11,9 @@ RUN uv venv /app/.venv \
     && uv pip install --python /app/.venv/bin/python --no-cache -r requirements.txt
 
 FROM python:3.12-slim AS runtime
+# Sello del código desplegado: Coolify lo pasa como argumento de construcción.
+ARG SUPERVISION_COMMIT=""
+LABEL org.opencontainers.image.revision="${SUPERVISION_COMMIT}"
 WORKDIR /app
 
 RUN apt-get update \
@@ -27,7 +30,8 @@ COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 COPY --chown=appuser:appgroup app/ ./app/
 COPY --chown=appuser:appgroup plantillas/ ./plantillas/
 
-ENV PATH="/app/.venv/bin:$PATH" \
+ENV SUPERVISION_COMMIT=${SUPERVISION_COMMIT} \
+    PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TMPDIR=/tmp \

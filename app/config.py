@@ -209,6 +209,23 @@ class Configuracion:
     dev_auth: bool = field(
         default_factory=lambda: _booleano("SUPERVISION_DEV_AUTH", False)
     )
+    entorno: str = field(
+        default_factory=lambda: (
+            _texto("SUPERVISION_ENTORNO") or _texto("ENVIRONMENT")
+        ).lower()
+    )
+    # Sello del código desplegado. Sin él no hay forma de distinguir «el navegador guardó una
+    # copia vieja» de «el despliegue no tomó», que se ven exactamente igual.
+    commit: str = field(
+        default_factory=lambda: _texto("SUPERVISION_COMMIT") or _texto("SOURCE_COMMIT")
+    )
+
+    @property
+    def es_produccion(self) -> bool:
+        """Cierto cuando el entorno declara producción o cuando se corre dentro de Coolify."""
+        return self.entorno in {"prod", "production", "produccion"} or bool(
+            _texto("COOLIFY_APP_ID")
+        )
 
     def __post_init__(self) -> None:
         if self.dev_auth:
@@ -255,8 +272,7 @@ def _validar_dev_auth_seguro(cfg: Configuracion) -> None:
         raise RuntimeError(
             "SUPERVISION_DEV_AUTH=true está prohibido dentro de Coolify."
         )
-    entorno = (_texto("SUPERVISION_ENTORNO") or _texto("ENVIRONMENT")).lower()
-    if entorno in {"prod", "production", "produccion"}:
+    if cfg.entorno in {"prod", "production", "produccion"}:
         raise RuntimeError(
             "SUPERVISION_DEV_AUTH=true está prohibido en entornos de producción."
         )

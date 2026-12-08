@@ -1,0 +1,693 @@
+/*
+  Estilos del reporte imprimible de entrega (HTML y PDF).
+
+  OJO: este archivo NO entra en `estilos.css`. El reporte se sirve autocontenido —se
+  imprime, se guarda como PDF y se abre desde el enlace público sin red—, así que su CSS
+  se incrusta en el render. Por eso tiene su propio `:root` y sus propias clases
+  (`.hoja`, `.ficha`, `.insignia`): no comparte ninguna con `modulos/entrega.css`, que es
+  íntegramente `.entrega-*`. Un cambio en el diseño de la pantalla no se refleja aquí, ni
+  al revés.
+
+  Los valores de `:root` ya coinciden con `modulos/tokens.css`: la paleta es una sola. El
+  ámbar de `--pendiente-fondo` se neutraliza a blanco dentro de `@media print`, porque una
+  celda ámbar en cada fila pendiente lee como resaltador y gasta tóner en un acta que se
+  imprime completa. Ver «Reporte imprimible de entrega» en `DESIGN.md`.
+
+  No queda ninguna divergencia con el sistema de diseño: la envoltura de tablas anchas se
+  llama `.tabla-contenedor`, como en el resto de la aplicación.
+*/
+
+:root {
+  color-scheme: light;
+  --fondo: #f4f7f9;
+  --superficie: #ffffff;
+  --superficie-alterna: #eef3f6;
+  --borde: #d3dee5;
+  --tinta: #1f2a33;
+  --tinta-suave: #4d5d6b;
+  --acento: #1f6f8b;
+  --acento-fuerte: #15536a;
+  --recibido: #2f6b4f;
+  --recibido-fondo: #ecf6f0;
+  --parcial: #8a5a12;
+  --parcial-fondo: #fdf4e3;
+  --pendiente: #4d5d6b;
+  --pendiente-fondo: #fff8d6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--tinta);
+  background: var(--fondo);
+  line-height: 1.5;
+}
+
+.barra-acciones {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.barra-acciones__grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.barra-acciones label,
+.barra-acciones select {
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.barra-acciones select {
+  padding: 0.45rem 2.25rem 0.45rem 0.75rem;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--superficie-alterna);
+  color: var(--tinta);
+}
+
+.chk-fotos {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 44px;
+  padding: 0.5rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--superficie-alterna);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn--principal {
+  background: var(--acento);
+  border-color: var(--acento);
+  color: #ffffff;
+}
+
+.btn--principal:hover {
+  background: var(--acento-fuerte);
+}
+
+.hoja {
+  container-type: inline-size;
+  inline-size: 100%;
+  max-inline-size: 62rem;
+  margin: 1rem auto 2rem;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  padding: 1.5rem 1.75rem;
+}
+
+:where(.hoja p, .hoja li, .hoja dd) {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  text-align: start;
+  text-align-last: start;
+  text-justify: inter-word;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+@container (min-inline-size: 30rem) {
+  :where(.hoja p, .hoja li, .hoja dd) {
+    text-align: justify;
+    text-align-last: start;
+    text-justify: inter-word;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+}
+
+h1,
+h2,
+h3,
+button,
+.btn,
+code,
+pre,
+.membrete__ceja,
+.membrete__sub,
+.resumen-cifra,
+.num,
+.insignia,
+.firma-caja,
+.barra-acciones,
+figcaption,
+table :is(p, li, dd) {
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+.membrete__ceja,
+.membrete__sub,
+table :is(p, li, dd) {
+  text-align: start;
+  text-align-last: start;
+}
+
+.membrete {
+  border-bottom: 2px solid var(--acento);
+  padding-bottom: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.membrete__ceja {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--acento-fuerte);
+}
+
+.membrete h1 {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 1.38rem;
+  line-height: 1.25;
+}
+
+.membrete__sub {
+  margin: 0;
+  color: var(--tinta-suave);
+  font-size: 0.92rem;
+}
+
+.ficha {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem 1.2rem;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.92rem;
+}
+
+.ficha__dato {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+
+.ficha__dato strong {
+  display: block;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--tinta-suave);
+}
+
+.resumen-banda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.1rem;
+}
+
+.resumen-cifra {
+  flex: 1 1 8rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.55rem 0.8rem;
+  background: var(--superficie);
+}
+
+.resumen-cifra span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--tinta-suave);
+}
+
+.resumen-cifra strong {
+  font-size: 1.15rem;
+}
+
+h2 {
+  margin: 1.35rem 0 0.6rem;
+  font-size: 1.06rem;
+  color: var(--acento-fuerte);
+}
+
+.tabla-contenedor {
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* `caption` es prosa según la Regla 7.4: ocupa el ancho de su región y no se divide. */
+caption {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin-block-end: 0.35rem;
+  font-size: 0.84rem;
+  color: var(--tinta-suave);
+  text-align: start;
+  text-align-last: start;
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+tbody th[scope="row"] {
+  background: var(--superficie);
+  font-weight: 400;
+  text-align: left;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+th,
+td {
+  border: 1px solid var(--borde);
+  padding: 0.48rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+th {
+  background: var(--superficie-alterna);
+  font-weight: 700;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/*
+  El encabezado sí envuelve: «Total contratado» no cabe en el ancho de una columna de cifras
+  y con `nowrap` se montaba sobre la columna siguiente. El `nowrap` existe para que no se
+  parta un número, no para un rótulo de dos palabras.
+*/
+th.num {
+  white-space: normal;
+}
+
+/*
+  La tabla de detalle pasó de doce columnas a siete. El desglose de la adición vive en la
+  sección de alcance y, cuando hace falta en la tabla, se pide con «Con desglose de
+  adiciones»; las notas y la trazabilidad bajaron a la celda del elemento, donde la prosa
+  tiene el ancho que la Regla 7.4 le exige en vez de la columna más angosta del acta.
+*/
+.col-indice {
+  width: 2.6rem;
+}
+
+.col-unidad {
+  width: 4.6rem;
+}
+
+.col-cifra {
+  width: 6rem;
+}
+
+.col-estado {
+  width: 7.5rem;
+}
+
+.celda-notas {
+  display: block;
+  margin-block-start: 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--tinta-suave);
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+.num .celda-notas {
+  text-align: right;
+}
+
+/* Cada dato del soporte en su línea: el `·` se leía como «punto medio» sin decir qué era. */
+.foto-dato {
+  display: block;
+}
+
+.insignia {
+  display: inline-block;
+  padding: 0.14rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/*
+  Refuerzo no cromático del estado. Chrome imprime sin gráficos de fondo por omisión, y sin
+  esto las tres insignias salían como el mismo texto gris. La marca viene del servicio en un
+  `span` con `aria-hidden`, y no de un `::before`, porque el lector de pantalla lee el
+  `content` de un pseudoelemento y no se puede silenciar.
+*/
+.insignia__marca {
+  margin-inline-end: 0.22rem;
+  font-weight: 700;
+}
+
+.insignia--recibido {
+  background: var(--recibido-fondo);
+  color: var(--recibido);
+}
+
+.insignia--parcial {
+  background: var(--parcial-fondo);
+  color: var(--parcial);
+}
+
+.insignia--pendiente {
+  background: var(--pendiente-fondo);
+  color: var(--pendiente);
+}
+
+.bloque-adicion {
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.9rem;
+  background: var(--superficie);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.bloque-adicion h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.97rem;
+  color: var(--acento-fuerte);
+}
+
+.bloque-adicion__meta {
+  margin: 0 0 0.6rem;
+  font-size: 0.84rem;
+  color: var(--tinta-suave);
+}
+
+.etiqueta-adicion {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--parcial);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--parcial);
+  background: var(--parcial-fondo);
+}
+
+.celda-retiro {
+  color: var(--parcial);
+}
+
+.bloque-foto-elemento {
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  break-inside: avoid;
+}
+
+.bloque-foto-elemento h3 {
+  margin: 0 0 0.6rem;
+  font-size: 0.96rem;
+}
+
+.rejilla-fotos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+
+.tarjeta-foto {
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.45rem;
+  background: var(--superficie);
+  break-inside: avoid;
+}
+
+/*
+  `object-fit: contain` y no `cover`: el recorte duro borraba del borde de la foto los
+  seriales y las placas de inventario, que son justo la prueba que la evidencia conserva.
+  El `aspect-ratio` mantiene la altura uniforme de la rejilla que antes daba `height`.
+*/
+.tarjeta-foto img {
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: var(--superficie-alterna);
+  border-radius: 6px;
+  display: block;
+}
+
+.tarjeta-foto figcaption {
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--tinta-suave);
+}
+
+.firmas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.6rem;
+  break-inside: avoid;
+}
+
+.firma-caja {
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 0.75rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 9.5rem;
+}
+
+.firma-caja__imagen {
+  max-width: 100%;
+  max-height: 82px;
+  object-fit: contain;
+  margin: 0 auto 0.4rem;
+  display: block;
+}
+
+.firma-caja__espacio {
+  height: 70px;
+}
+
+.firma-caja__linea {
+  border-top: 1px solid var(--tinta);
+  padding-top: 0.35rem;
+  font-size: 0.84rem;
+}
+
+.firma-caja__rol {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--tinta-suave);
+}
+
+/*
+  Sello de generación al pie. Chromium repite los elementos `position: fixed` en cada página
+  impresa, así que el contrato, la fecha y la versión quedan en todas las hojas sin plantilla
+  de página.
+*/
+.pie-impresion {
+  display: none;
+}
+
+.oculto {
+  display: none !important;
+}
+
+@media (max-width: 44rem) {
+  .barra-acciones {
+    padding: 0.75rem;
+  }
+
+  .barra-acciones__grupo {
+    inline-size: 100%;
+  }
+
+  .barra-acciones select,
+  .barra-acciones .btn {
+    flex: 1 1 auto;
+  }
+
+  .hoja {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 1rem;
+  }
+
+  .firmas {
+    grid-template-columns: 1fr;
+  }
+}
+
+/*
+  Márgenes del papel. `size: auto` a propósito: lo que descuadraba el acta entre equipos eran
+  los márgenes, no la bandeja, y fijar `size: A4` inhabilita el selector de papel de Chrome,
+  que rompería un flujo institucional en carta.
+*/
+@page {
+  size: auto;
+  /*
+    El margen inferior es mayor que el superior porque el pie repetido vive dentro de él: un
+    elemento fijo se sitúa al fondo del área de contenido y, sin esta reserva, la última fila
+    de la tabla quedaba debajo del sello.
+  */
+  margin: 14mm 12mm 22mm;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .no-imprimir {
+    display: none !important;
+  }
+
+  .hoja {
+    max-inline-size: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .tabla-contenedor {
+    overflow: visible;
+  }
+
+  /* Con los anchos del `colgroup` declarados, el reparto deja de depender del contenido. */
+  .tabla-detalle {
+    table-layout: fixed;
+  }
+
+  /*
+    El encabezado de columnas vuelve a aparecer en la página 2 y siguientes. Sin esto, el
+    detalle de elementos —la tabla más larga del acta— se leía a partir de la segunda hoja
+    sin saber qué cifra era cuál.
+  */
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+  tbody tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Un título no se queda huérfano al pie de la página, pero tampoco fuerza salto. */
+  h2,
+  h3,
+  caption,
+  .membrete {
+    break-after: avoid;
+  }
+
+  h2,
+  h3 {
+    break-inside: avoid;
+  }
+
+  /* El anexo es el bloque más alto del acta: partirlo deja medias fotografías. */
+  .reporte-fotos {
+    break-before: page;
+  }
+
+  .bloque-adicion,
+  .bloque-foto-elemento,
+  .tarjeta-foto,
+  .firmas {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /*
+    Los fondos decorativos se van a blanco en lugar de forzarse con `print-color-adjust`.
+    Así el acta sale igual esté o no marcado «Gráficos de fondo» en el diálogo de impresión,
+    en vez de depender de una casilla, y no gasta tóner en rellenos que no dicen nada: el
+    estado lo portan el color del texto, el borde y la marca de `.insignia__marca`.
+  */
+  .ficha,
+  .resumen-cifra,
+  .bloque-adicion,
+  .etiqueta-adicion,
+  .insignia,
+  .tarjeta-foto img,
+  th,
+  tbody th[scope="row"] {
+    background: #ffffff;
+  }
+
+  thead th {
+    border-block-end: 2px solid var(--tinta);
+  }
+
+  .tarjeta-foto img {
+    aspect-ratio: auto;
+    max-block-size: 62mm;
+  }
+
+  .pie-impresion {
+    display: block;
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    padding-block-start: 1mm;
+    border-block-start: 1px solid var(--borde);
+    font-size: 0.68rem;
+    color: var(--tinta-suave);
+  }
+}

@@ -1,3 +1,8 @@
+/* Ojo: el reporte imprimible (/entrega/reporte) NO usa este archivo.
+   Sus estilos viven en modulos/reporte_entrega.css, se incrustan en la plantilla y no
+   comparten clases con las .entrega-* de aquí. Un cambio en este archivo no cambia el
+   reporte; si quieres tocar el reporte, edita modulos/reporte_entrega.css. */
+
 /* ------------------------------------------------------------------ 5. Entrega de elementos */
 
 a.boton {
@@ -189,6 +194,54 @@ a.boton {
   overflow-wrap: break-word;
   word-break: normal;
   hyphens: none;
+}
+
+/*
+  Descripción extensa del elemento. Es prosa, no encabezado: por eso hereda la
+  justificación y la separación silábica de la política de base.css (Regla 7.4).
+*/
+.elemento-descripcion {
+  margin-block-start: 0.4rem;
+  min-inline-size: 0;
+}
+
+.entrega-tarjeta__descripcion {
+  margin: 0;
+  font-size: 0.93rem;
+  color: var(--tinta-suave);
+  line-height: var(--prosa-interlineado);
+}
+
+.elemento-descripcion__texto--plegado {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--prosa-plegado-lineas);
+  line-clamp: var(--prosa-plegado-lineas);
+  overflow: hidden;
+}
+
+.elemento-descripcion__alternar {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0.2rem 0;
+  margin-block-start: 0.2rem;
+  color: var(--acento-fuerte);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.elemento-descripcion__alternar:hover {
+  color: var(--acento);
+}
+
+.elemento-descripcion__alternar:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .entrega-tarjeta__meta {

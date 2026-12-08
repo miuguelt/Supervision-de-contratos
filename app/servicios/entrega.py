@@ -8,22 +8,31 @@ import json
 import os
 import uuid
 import zipfile
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import quote
 
 import zxingcpp
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
+from markupsafe import Markup
 from PIL import Image, ImageOps
 
+from app.dominio.entrega_acta import (
+    LineaActa,
+    ProyeccionActa,
+    RecibidaResumen,
+    proyectar_acta,
+)
 from app.dominio.entrega_elementos import lotes_de_adicion, resumen_entrega
 from app.dominio.modelos import (
     EstadoElementoEntrega,
     EstadoRecibidaEntrega,
     EvidenciaEntrega,
-    RecibidaEntrega,
     VerificacionEntrega,
 )
 from app.dominio.normalizacion import colapsar_espacios
@@ -40,10 +49,42 @@ CALIDAD_JPEG = 82
 PLANTILLAS_WEB = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "templates"
 )
+ESTATICOS_WEB = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "static"
+)
+RUTA_CSS_REPORTE = os.path.join(ESTATICOS_WEB, "css", "modulos", "reporte_entrega.css")
 _ENTORNO_PLANTILLAS = Environment(
     loader=FileSystemLoader(PLANTILLAS_WEB),
     autoescape=select_autoescape(["html", "xml"]),
+    # Era el único entorno Jinja del proyecto sin esta compuerta, y alimenta un documento que
+    # alguien firma: una variable olvidada tiene que romper el reporte en la primera petición
+    # en vez de salir vacía en silencio dentro del acta.
+    undefined=StrictUndefined,
 )
+_css_reporte_cache: tuple[float, Markup] | None = None
+# El reporte se edita como cualquier otra hoja, pero se sirve incrustado. Se relee cuando el
+# archivo cambia de fecha o tamaño, para no abrir el archivo en cada reporte.
+_SELLO_CSS_REPORTE_SEG = 1.0
+
+
+def css_reporte() -> Markup:
+    """CSS del reporte imprimible, listo para incrustar en la plantilla.
+
+    Devuelve ``Markup`` a propósito: el entorno escapa el HTML, y una cadena normal saldría
+    con los ``>`` de los selectores convertidos en entidades, lo que rompería el diseño.
+    """
+    global _css_reporte_cache
+    try:
+        marca = os.stat(RUTA_CSS_REPORTE)
+        sello = (marca.st_mtime, marca.st_size)
+    except OSError:  # pragma: no cover - el archivo viaja en la imagen
+        sello = (0.0, 0)
+    if _css_reporte_cache is not None and _css_reporte_cache[0] == sello:
+        return _css_reporte_cache[1]
+    with open(RUTA_CSS_REPORTE, encoding="utf-8") as archivo:
+        contenido = Markup(archivo.read())
+    _css_reporte_cache = (sello, contenido)
+    return contenido
 
 
 def _parece_imagen_por_bytes(contenido: bytes) -> bool:
@@ -251,12 +292,72 @@ def eliminar_archivo_evidencia(
         os.remove(ruta)
 
 
+ZONA_COLOMBIA = timezone(timedelta(hours=-5))
+"""Los instantes se guardan en UTC y el acta se lee en Colombia.
+
+Sin convertir, una constancia de una entrega de las 14:40 salía impresa a las 19:40.
+"""
+
+LONGITUD_HUELLA_VISIBLE = 16
+"""Caracteres de la huella SHA-256 que se muestran a una persona.
+
+El reporte mostraba doce y el acta dieciséis, de modo que la misma evidencia tenía dos
+huellas según el documento. La huella completa de 64 caracteres vive en el manifiesto del ZIP.
+"""
+
+
+def _texto_fecha_hora(valor: datetime | None, *, vacio: str = "Sin fecha") -> str:
+    """Escribe un instante en hora de Colombia, como ``dd/mm/aaaa hh:mm``."""
+    if valor is None:
+        return vacio
+    if valor.tzinfo is None:
+        # Los respaldos antiguos guardaron instantes sin zona; eran UTC por construcción.
+        valor = valor.replace(tzinfo=timezone.utc)
+    return valor.astimezone(ZONA_COLOMBIA).strftime("%d/%m/%Y %H:%M")
+
+
+def _texto_fecha_corta(valor: datetime | None, *, vacio: str = "") -> str:
+    """Escribe solo el día de un instante, en hora de Colombia."""
+    texto = _texto_fecha_hora(valor, vacio="")
+    return texto.split(" ")[0] if texto else vacio
+
+
+def _texto_canal(via_publica: bool) -> str:
+    """Nombra el canal por el que entró un dato, para la trazabilidad del acta."""
+    return "enlace público" if via_publica else "aplicación"
+
+
+def _huella_visible(sha256: str) -> str:
+    """Prefijo verificable de la huella de una evidencia, o aviso si no la tiene."""
+    if not sha256:
+        return "sin huella"
+    return sha256[:LONGITUD_HUELLA_VISIBLE]
+
+
 def _etiqueta_estado(estado: EstadoElementoEntrega) -> str:
     if estado is EstadoElementoEntrega.RECIBIDO:
         return "Recibido"
     if estado is EstadoElementoEntrega.PARCIAL:
         return "Parcial"
     return "Pendiente"
+
+
+MARCAS_ESTADO_ELEMENTO = {
+    "recibido": "●",
+    "parcial": "◐",
+    "pendiente": "○",
+}
+"""Refuerzo no cromático del estado para el acta impresa.
+
+Chrome imprime sin gráficos de fondo por omisión y las tres insignias salían como el mismo
+texto gris. Con la marca, el estado se distingue sin depender del color ni de una casilla del
+diálogo de impresión.
+"""
+
+
+def _marca_estado(estado: EstadoElementoEntrega) -> str:
+    """Marca que acompaña a la insignia de estado cuando el color no se imprime."""
+    return MARCAS_ESTADO_ELEMENTO.get(estado.value, "○")
 
 
 def _etiqueta_estado_recibida(estado: EstadoRecibidaEntrega) -> str:
@@ -277,17 +378,6 @@ def _texto_decimal(valor: Decimal | None) -> str:
     return texto.replace(".", ",")
 
 
-def _buscar_recibida(
-    verificacion: VerificacionEntrega, recibida_id: str | None
-) -> RecibidaEntrega | None:
-    limpio = (recibida_id or "").strip()
-    if not limpio:
-        return None
-    for rec in verificacion.recibidas:
-        if rec.identificador == limpio:
-            return rec
-    raise KeyError(f"No existe la recibida {limpio}.")
-
 
 def _metadatos_contrato_reporte(analisis: AnalisisGuardado) -> tuple[str, str, str]:
     contrato = (
@@ -307,15 +397,6 @@ def _metadatos_contrato_reporte(analisis: AnalisisGuardado) -> tuple[str, str, s
     )
     return contrato, contratista, supervisor
 
-
-def _ultima_recibida_con_firma(verificacion: VerificacionEntrega) -> RecibidaEntrega | None:
-    candidatas = [
-        rec
-        for rec in verificacion.recibidas
-        if rec.estado is not EstadoRecibidaEntrega.ANULADA
-        and (rec.firma_recibe_archivo or rec.firma_entrega_archivo)
-    ]
-    return candidatas[-1] if candidatas else None
 
 
 def generar_zip_evidencias(
@@ -445,6 +526,62 @@ def _agregar_celda_firma_docx(
     r_rol = p.add_run(titulo)
     r_rol.font.size = Pt(8)
 
+def _agregar_campo_docx(parrafo, instruccion: str, *, tamano: int = 8) -> None:
+    """Inserta un campo de Word (``PAGE``, ``NUMPAGES``) en un párrafo.
+
+    Word resuelve el campo al abrir y al imprimir el acta, así que la numeración sale igual
+    en Windows y en el contenedor. Es la razón por la que no hace falta un motor de PDF en el
+    servidor solo para numerar las páginas.
+    """
+    corrida = parrafo.add_run()
+    corrida.font.size = Pt(tamano)
+    inicio = OxmlElement("w:fldChar")
+    inicio.set(qn("w:fldCharType"), "begin")
+    texto = OxmlElement("w:instrText")
+    texto.set(qn("xml:space"), "preserve")
+    texto.text = instruccion
+    cierre = OxmlElement("w:fldChar")
+    cierre.set(qn("w:fldCharType"), "end")
+    for nodo in (inicio, texto, cierre):
+        corrida._r.append(nodo)
+
+
+def _agregar_pie_con_numeracion_docx(
+    seccion, *, contrato: str, generado_en_texto: str
+) -> None:
+    """Pone en el pie el contrato, el sello de generación y «Página X de Y»."""
+    parrafo = seccion.footer.paragraphs[0]
+    primera = parrafo.add_run(
+        f"{contrato} · Generada el {generado_en_texto} · Página "
+    )
+    primera.font.size = Pt(8)
+    _agregar_campo_docx(parrafo, "PAGE")
+    entre = parrafo.add_run(" de ")
+    entre.font.size = Pt(8)
+    _agregar_campo_docx(parrafo, "NUMPAGES")
+
+
+def _encabezar_tabla_docx(tabla, titulos: tuple[str, ...]) -> None:
+    """Escribe en negrita la fila de encabezados de una tabla del acta."""
+    for indice, titulo in enumerate(titulos):
+        celda = tabla.rows[0].cells[indice]
+        celda.text = titulo
+        for parrafo in celda.paragraphs:
+            for corrida in parrafo.runs:
+                corrida.bold = True
+                corrida.font.size = Pt(9)
+
+
+def _agregar_fila_docx(tabla, valores: tuple[str, ...]) -> None:
+    """Agrega una fila de datos con el cuerpo de letra del acta."""
+    celdas = tabla.add_row().cells
+    for indice, valor in enumerate(valores):
+        celdas[indice].text = valor
+    for celda in celdas:
+        for parrafo in celda.paragraphs:
+            for corrida in parrafo.runs:
+                corrida.font.size = Pt(9)
+
 
 def generar_acta_entrega_docx(
     analisis: AnalisisGuardado,
@@ -453,51 +590,55 @@ def generar_acta_entrega_docx(
     *,
     recibida_id: str | None = None,
     incluir_fotos: bool = True,
+    generado_en: datetime,
 ) -> bytes:
-    """Genera el acta de entrega en Word (acumulada o de una recibida específica)."""
-    verificacion = analisis.verificacion_entrega
-    resumen = resumen_entrega(verificacion)
-    contrato, contratista, supervisor = _metadatos_contrato_reporte(analisis)
-    recibida_obj = _buscar_recibida(verificacion, recibida_id)
+    """Genera el acta de entrega en Word (acumulada o de una recibida específica).
+
+    Comparte con el reporte imprimible la misma proyección (``_vista_acta``): las cantidades,
+    las fechas, el canal de registro y la huella de cada evidencia se calculan una sola vez,
+    así que los dos documentos del mismo contrato no pueden volver a contradecirse.
+    """
+    vista = _vista_acta(analisis, recibida_id=recibida_id)
+    alcance_rec = vista.proyeccion.recibida_alcance
+    por_recibida = alcance_rec is not None
+    resumen = vista.resumen
 
     doc = Document()
-    if recibida_obj is None:
-        doc.add_heading("Acta de verificación de entrega de elementos del contrato", level=1)
-    else:
+    _agregar_pie_con_numeracion_docx(
+        doc.sections[0],
+        contrato=vista.contrato,
+        generado_en_texto=_texto_fecha_hora(generado_en),
+    )
+
+    if por_recibida:
         doc.add_heading(
-            f"Acta de recibida #{recibida_obj.numero} — Verificación de entrega", level=1
+            f"Acta de recibida #{alcance_rec.numero} — Verificación de entrega", level=1
         )
+    else:
+        doc.add_heading("Acta de verificación de entrega de elementos del contrato", level=1)
 
     intro = doc.add_paragraph()
     intro.add_run("Entidad: ").bold = True
     intro.add_run("Centro de Gestión Agroempresarial del Oriente — SENA\n")
     intro.add_run("Contrato / Proceso: ").bold = True
-    intro.add_run(f"{contrato} ({analisis.numero_proceso or 'Sin proceso'})\n")
+    intro.add_run(f"{vista.contrato} ({vista.numero_proceso})\n")
     intro.add_run("Contratista: ").bold = True
-    intro.add_run(f"{contratista}\n")
+    intro.add_run(f"{vista.contratista}\n")
     intro.add_run("Objeto: ").bold = True
-    intro.add_run(f"{analisis.objeto or 'No registrado'}\n")
-    if recibida_obj is not None:
-        fecha_rec = (
-            (recibida_obj.finalizada_en or recibida_obj.iniciada_en).strftime("%d/%m/%Y %H:%M")
-            if (recibida_obj.finalizada_en or recibida_obj.iniciada_en)
-            else "Sin fecha"
-        )
+    intro.add_run(f"{vista.objeto}\n")
+    if vista.recibida_actual is not None:
+        actual = vista.recibida_actual
         intro.add_run("Recibida: ").bold = True
         intro.add_run(
-            f"#{recibida_obj.numero} ({_etiqueta_estado_recibida(recibida_obj.estado)}) · {fecha_rec}\n"
+            f"#{actual['numero']} ({actual['estado_etiqueta']}) · {actual['fecha_texto']}\n"
         )
         intro.add_run("Quien recibe: ").bold = True
-        intro.add_run(f"{recibida_obj.recibido_por or 'Sin registro'}\n")
-        if recibida_obj.entregado_por:
-            intro.add_run("Quien entrega: ").bold = True
-            intro.add_run(f"{recibida_obj.entregado_por}\n")
-        if recibida_obj.numero_remision:
-            intro.add_run("Remisión / Factura: ").bold = True
-            intro.add_run(f"{recibida_obj.numero_remision}\n")
-        if recibida_obj.observacion:
+        intro.add_run(f"{actual['recibido_por']}\n")
+        intro.add_run("Quien entrega / Remisión: ").bold = True
+        intro.add_run(f"{actual['entrega_remision']}\n")
+        if actual["observacion"]:
             intro.add_run("Observación de la jornada: ").bold = True
-            intro.add_run(f"{recibida_obj.observacion}\n")
+            intro.add_run(f"{actual['observacion']}\n")
     intro.add_run("Avance acumulado: ").bold = True
     intro.add_run(
         f"{resumen['recibidos']} recibidos, {resumen['parciales']} parciales, "
@@ -505,189 +646,134 @@ def generar_acta_entrega_docx(
         f"({resumen['porcentaje']} %). Total de evidencias: {resumen['total_evidencias']}."
     )
 
-    seccion_num = 1
-    if recibida_obj is None and verificacion.recibidas:
-        doc.add_heading(f"{seccion_num}. Historial de recibidas", level=2)
-        seccion_num += 1
+    # El alcance faltaba en el acta y sí estaba en el reporte: el mismo contrato se describía
+    # con dos alcances distintos según el documento que se abriera.
+    if vista.alcance:
+        doc.add_heading(
+            f"{vista.numeracion['alcance']}. Alcance contratado y sus adiciones", level=2
+        )
+        resumen_alcance = doc.add_paragraph()
+        resumen_alcance.add_run(
+            f"Contrato inicial: {vista.alcance['unidades_base']} unidades en "
+            f"{vista.alcance['items_iniciales']} ítems. "
+            f"Adiciones: +{vista.alcance['unidades_adicionadas']} unidades, "
+            f"{vista.alcance['items_con_adicion']} ítems ampliados y "
+            f"{vista.alcance['items_nuevos']} ítems nuevos. "
+            f"Total consolidado a entregar: {vista.alcance['unidades_total']} unidades."
+        )
+        for lote in vista.alcance["lotes"]:
+            etiqueta = lote["etiqueta"]
+            if lote["en_curso"]:
+                etiqueta = f"{etiqueta} (sin aplicar al informe)"
+            doc.add_heading(etiqueta, level=3)
+            doc.add_paragraph(
+                f"{lote['total_items']} ítem(s) · {lote['unidades']} unidades aportadas "
+                "al alcance del contrato."
+            )
+            tabla_lote = doc.add_table(rows=1, cols=4)
+            tabla_lote.style = "Table Grid"
+            _encabezar_tabla_docx(
+                tabla_lote,
+                ("Ítem del contrato", "Elemento", "Unidad", "Cantidad que aporta"),
+            )
+            for aporte in lote["aportes"]:
+                signo = "" if aporte["es_retiro"] else "+"
+                _agregar_fila_docx(
+                    tabla_lote,
+                    (
+                        str(aporte["numero"]),
+                        aporte["descripcion"],
+                        aporte["unidad"],
+                        f"{signo}{aporte['cantidad']}",
+                    ),
+                )
+
+    if vista.historial_recibidas:
+        doc.add_heading(
+            f"{vista.numeracion['historial']}. Historial de recibidas", level=2
+        )
         tabla_rec = doc.add_table(rows=1, cols=6)
         tabla_rec.style = "Table Grid"
-        for idx, titulo in enumerate(
-            ("Recibida", "Estado", "Fecha", "Quien recibe", "Remisión / Entrega", "Ítems")
-        ):
-            c = tabla_rec.rows[0].cells[idx]
-            c.text = titulo
-            for p in c.paragraphs:
-                for run in p.runs:
-                    run.bold = True
-                    run.font.size = Pt(9)
-        for rec in verificacion.recibidas:
-            fila_r = tabla_rec.add_row().cells
-            fecha_r = rec.finalizada_en or rec.iniciada_en
-            fila_r[0].text = f"#{rec.numero}"
-            fila_r[1].text = _etiqueta_estado_recibida(rec.estado)
-            fila_r[2].text = fecha_r.strftime("%d/%m/%Y %H:%M") if fecha_r else "—"
-            fila_r[3].text = rec.recibido_por or "—"
-            fila_r[4].text = " · ".join(
-                p for p in (rec.numero_remision, rec.entregado_por) if p
-            ) or "—"
-            fila_r[5].text = str(len(rec.partidas))
-            for celda in fila_r:
-                for p in celda.paragraphs:
-                    for run in p.runs:
-                        run.font.size = Pt(9)
+        _encabezar_tabla_docx(
+            tabla_rec,
+            ("Recibida", "Estado", "Fecha", "Quien recibe", "Remisión / Entrega", "Ítems"),
+        )
+        for rec in vista.historial_recibidas:
+            _agregar_fila_docx(
+                tabla_rec,
+                (
+                    f"#{rec['numero']}",
+                    str(rec["estado_etiqueta"]),
+                    str(rec["fecha_texto"]),
+                    str(rec["recibido_por"]),
+                    str(rec["entrega_remision"]),
+                    str(rec["total_partidas"]),
+                ),
+            )
 
-    doc.add_heading(f"{seccion_num}. Detalle de elementos verificados", level=2)
-    seccion_num += 1
-
-    partidas_rec = (
-        {p.elemento_id: p for p in recibida_obj.partidas} if recibida_obj is not None else {}
+    doc.add_heading(f"{vista.numeracion['tabla']}. Detalle de elementos verificados", level=2)
+    columnas = (
+        ("#", "Elemento", "Unidad", "Contratado")
+        + (("En esta recibida",) if por_recibida else ())
+        + ("Acumulado", "Pendiente", "Estado", "Verificación y notas")
     )
-    if recibida_obj is not None:
-        encabezados = (
-            "#",
-            "Elemento",
-            "Unidad",
-            "Contratado",
-            "En esta recibida",
-            "Acumulado",
-            "Pendiente",
-            "Verificación y notas",
-        )
-    else:
-        encabezados = (
-            "#",
-            "Elemento",
-            "Unidad",
-            "Contratado",
-            "Recibido",
-            "Estado",
-            "Verificación y notas",
-        )
-
-    tabla = doc.add_table(rows=1, cols=len(encabezados))
+    tabla = doc.add_table(rows=1, cols=len(columnas))
     tabla.style = "Table Grid"
-    for idx, titulo in enumerate(encabezados):
-        celda = tabla.rows[0].cells[idx]
-        celda.text = titulo
-        for parrafo in celda.paragraphs:
-            for run in parrafo.runs:
-                run.bold = True
-                run.font.size = Pt(9)
-
-    for elem in verificacion.elementos:
-        if recibida_obj is not None:
-            tiene_foto_rec = any(ev.recibida_id == recibida_obj.identificador for ev in elem.evidencias)
-            if elem.identificador not in partidas_rec and not tiene_foto_rec:
-                continue
-
-        fila = tabla.add_row().cells
-        fila[0].text = str(elem.numero)
-        fila[1].text = elem.descripcion
-        fila[2].text = elem.unidad or "UND"
-        fila[3].text = _texto_decimal(elem.cantidad_contratada)
-
-        acum = elem.cantidad_recibida or Decimal(0)
-        pendiente = max(Decimal(0), elem.cantidad_contratada - acum)
-        if recibida_obj is not None:
-            partida = partidas_rec.get(elem.identificador)
-            fila[4].text = _texto_decimal(partida.cantidad) if partida else "0"
-            fila[5].text = _texto_decimal(elem.cantidad_recibida)
-            fila[6].text = _texto_decimal(pendiente)
-            partes_detalle = []
-            if partida and partida.observacion:
-                partes_detalle.append(partida.observacion)
-            elif elem.observacion:
-                partes_detalle.append(elem.observacion)
-            evs_rec = [ev for ev in elem.evidencias if ev.recibida_id == recibida_obj.identificador]
-            if evs_rec:
-                partes_detalle.append(f"Fotos en esta recibida: {len(evs_rec)}")
-            fila[7].text = " · ".join(partes_detalle) or "—"
-        else:
-            fila[4].text = _texto_decimal(elem.cantidad_recibida)
-            fila[5].text = _etiqueta_estado(elem.estado)
-            partes_detalle = []
-            if elem.verificado_por:
-                canal = "enlace público" if elem.via_publica else "supervisor"
-                fecha_txt = elem.verificado_en.strftime("%d/%m/%Y %H:%M") if elem.verificado_en else ""
-                partes_detalle.append(f"{elem.verificado_por} ({canal}) {fecha_txt}".strip())
-            if elem.observacion:
-                partes_detalle.append(elem.observacion)
-            if elem.evidencias:
-                partes_detalle.append(f"Evidencias: {len(elem.evidencias)}")
-            fila[6].text = " · ".join(partes_detalle) or "—"
-
-        for celda in fila:
-            for parrafo in celda.paragraphs:
-                for run in parrafo.runs:
-                    run.font.size = Pt(9)
+    _encabezar_tabla_docx(tabla, columnas)
+    for fila in vista.filas:
+        valores = (
+            (str(fila["numero"]), str(fila["descripcion"]), str(fila["unidad"]), str(fila["contratado"]))
+            + ((str(fila["en_esta_recibida"]),) if por_recibida else ())
+            + (
+                str(fila["acumulado"]),
+                str(fila["pendiente"]),
+                str(fila["estado"]),
+                str(fila["detalle"]),
+            )
+        )
+        _agregar_fila_docx(tabla, valores)
 
     if incluir_fotos:
-        doc.add_heading(f"{seccion_num}. Registro fotográfico y soportes de entrega", level=2)
-        elementos_con_ev: list[tuple[int, str, list[EvidenciaEntrega]]] = []
-        for elem in verificacion.elementos:
-            evs = [
-                ev
-                for ev in elem.evidencias
-                if recibida_obj is None or ev.recibida_id == recibida_obj.identificador
-            ]
-            if evs:
-                elementos_con_ev.append((elem.numero, elem.descripcion, evs))
-
-        if not elementos_con_ev:
+        doc.add_heading(
+            f"{vista.numeracion['fotos']}. Registro fotográfico y soportes de entrega", level=2
+        )
+        if not vista.bloques_soportes:
             doc.add_paragraph("No se adjuntaron evidencias fotográficas o documentales.")
-        else:
-            for num_elem, desc_elem, evs in elementos_con_ev:
-                doc.add_heading(f"Elemento {num_elem}: {desc_elem}", level=3)
-                for ev in evs:
-                    fecha_ev = ev.subido_en.strftime("%d/%m/%Y %H:%M") if ev.subido_en else "Sin fecha"
-                    autor = ev.subido_por or "Sin nombre"
-                    canal = "enlace público" if ev.via_publica else "aplicación"
-                    p = doc.add_paragraph()
-                    p.add_run(
-                        f"Archivo: {ev.nombre_original or ev.archivo} · "
-                        f"Registrado por: {autor} ({canal}) el {fecha_ev} · "
-                        f"Huella SHA-256: {ev.sha256[:16]}..."
-                    )
-                    if ev.nota:
-                        p.add_run(f"\nNota: {ev.nota}")
-                    ruta = ruta_archivo_evidencia(expedientes, carpeta, ev.archivo)
-                    if ev.tipo_mime.startswith("image/") and os.path.isfile(ruta):
-                        img_p = doc.add_paragraph()
-                        img_p.add_run().add_picture(ruta, width=Inches(3.2))
+        for bloque in vista.bloques_soportes:
+            doc.add_heading(f"Elemento {bloque['numero']}: {bloque['descripcion']}", level=3)
+            for foto in bloque["fotos"]:
+                parrafo = doc.add_paragraph()
+                parrafo.add_run(
+                    f"Archivo: {foto['nombre']} · "
+                    f"Registrado por: {foto['autor']} ({foto['canal']}) el {foto['fecha']} · "
+                    f"{foto['etiqueta_recibida']} · "
+                    f"Huella SHA-256: {foto['huella']}..."
+                )
+                if foto["nota"]:
+                    parrafo.add_run(f"\nNota: {foto['nota']}")
+                ruta = ruta_archivo_evidencia(expedientes, carpeta, str(foto["archivo"]))
+                if foto["es_imagen"] and os.path.isfile(ruta):
+                    doc.add_paragraph().add_run().add_picture(ruta, width=Inches(3.2))
 
-    # Bloque de firmas al cierre del acta
-    referencia_firma = recibida_obj or _ultima_recibida_con_firma(verificacion)
-    if verificacion.recibidas or recibida_obj is not None:
+    if vista.historial_recibidas or por_recibida:
         doc.add_heading("Firmas de constancia", level=2)
         tabla_firmas = doc.add_table(rows=1, cols=3)
         tabla_firmas.style = "Table Grid"
-        _agregar_celda_firma_docx(
-            tabla_firmas.rows[0].cells[0],
-            titulo="Quien entrega",
-            nombre=(
-                (referencia_firma.entregado_por if referencia_firma else "")
-                or contratista
-            ),
-            archivo_firma=referencia_firma.firma_entrega_archivo if referencia_firma else "",
-            expedientes=expedientes,
-            carpeta=carpeta,
-        )
-        _agregar_celda_firma_docx(
-            tabla_firmas.rows[0].cells[1],
-            titulo="Quien recibe en sitio",
-            nombre=(referencia_firma.recibido_por if referencia_firma else "") or "Almacén / Receptor",
-            archivo_firma=referencia_firma.firma_recibe_archivo if referencia_firma else "",
-            expedientes=expedientes,
-            carpeta=carpeta,
-        )
-        _agregar_celda_firma_docx(
-            tabla_firmas.rows[0].cells[2],
-            titulo="Supervisor del contrato",
-            nombre=supervisor,
-            archivo_firma="",
-            expedientes=expedientes,
-            carpeta=carpeta,
-        )
+        for indice, (titulo, nombre, archivo) in enumerate(
+            (
+                ("Quien entrega", vista.nombre_firma_entrega, vista.firma_entrega_archivo),
+                ("Quien recibe en sitio", vista.nombre_firma_recibe, vista.firma_recibe_archivo),
+                ("Supervisor del contrato", vista.supervisor, ""),
+            )
+        ):
+            _agregar_celda_firma_docx(
+                tabla_firmas.rows[0].cells[indice],
+                titulo=titulo,
+                nombre=nombre,
+                archivo_firma=archivo,
+                expedientes=expedientes,
+                carpeta=carpeta,
+            )
 
     salida = io.BytesIO()
     doc.save(salida)
@@ -758,6 +844,225 @@ def _contexto_alcance(analisis: AnalisisGuardado) -> dict[str, object] | None:
         "lotes": lotes_ctx,
     }
 
+@dataclass(frozen=True)
+class VistaActa:
+    """La proyección del acta ya escrita en texto, lista para el reporte y para el Word.
+
+    Único lugar donde se decide cómo se escribe una cantidad, una fecha, un canal o una
+    huella. Cada consumidor le agrega lo único que de verdad los distingue: el reporte, las
+    direcciones de las evidencias; el acta, las imágenes leídas del disco.
+    """
+
+    proyeccion: ProyeccionActa
+    titulo: str
+    subtitulo: str
+    contrato: str
+    numero_proceso: str
+    contratista: str
+    supervisor: str
+    objeto: str
+    resumen: dict[str, object]
+    alcance: dict[str, object] | None
+    recibida_actual: dict[str, object] | None
+    recibidas_disponibles: tuple[dict[str, object], ...]
+    historial_recibidas: tuple[dict[str, object], ...]
+    filas: tuple[dict[str, object], ...]
+    bloques_soportes: tuple[dict[str, object], ...]
+    total_soportes: int
+    nombre_firma_entrega: str
+    nombre_firma_recibe: str
+    firma_entrega_archivo: str
+    firma_recibe_archivo: str
+    numeracion: dict[str, int]
+
+
+def _vista_recibida(recibida: RecibidaResumen) -> dict[str, object]:
+    """Escribe una jornada de recepción para el selector, la ficha y el historial."""
+    anulacion = None
+    if recibida.anulacion is not None:
+        anulacion = {
+            "motivo": recibida.anulacion.motivo or "Sin motivo registrado",
+            "por": recibida.anulacion.anulada_por or "Sin registro",
+            "fecha_texto": _texto_fecha_hora(recibida.anulacion.anulada_en),
+        }
+    return {
+        "identificador": recibida.identificador,
+        "numero": recibida.numero,
+        "estado_etiqueta": _etiqueta_estado_recibida(recibida.estado),
+        "fecha_corta": _texto_fecha_corta(recibida.fecha),
+        "fecha_texto": _texto_fecha_hora(recibida.fecha),
+        "recibido_por": recibida.recibido_por or "Sin registro",
+        "entrega_remision": " · ".join(
+            parte for parte in (recibida.numero_remision, recibida.entregado_por) if parte
+        )
+        or "Sin registro",
+        "observacion": recibida.observacion,
+        "canal": _texto_canal(recibida.via_publica),
+        "total_partidas": recibida.total_partidas,
+        "total_fotos": recibida.total_soportes,
+        "anulacion": anulacion,
+    }
+
+
+def _detalle_de_linea(linea: LineaActa, *, por_recibida: bool) -> str:
+    """Concatena la trazabilidad y las notas de un elemento en una sola celda.
+
+    El acta Word escribía el canal del registro y el reporte no, así que el mismo elemento
+    tenía dos historias. Aquí se escribe una vez para los dos documentos.
+    """
+    partes: list[str] = []
+    if not por_recibida and linea.verificado_por:
+        fecha = _texto_fecha_hora(linea.verificado_en, vacio="")
+        canal = _texto_canal(linea.via_publica)
+        partes.append(f"{linea.verificado_por} ({canal}) {fecha}".strip())
+    if linea.observacion:
+        partes.append(linea.observacion)
+    if linea.soportes:
+        rotulo = "Soportes en esta recibida" if por_recibida else "Soportes"
+        partes.append(f"{rotulo}: {len(linea.soportes)}")
+    return " · ".join(partes) or "—"
+
+
+def _vista_fila(linea: LineaActa, *, por_recibida: bool) -> dict[str, object]:
+    """Escribe en texto la fila de un elemento del contrato."""
+    return {
+        "numero": linea.numero,
+        "descripcion": linea.descripcion,
+        "unidad": linea.unidad,
+        "contratado": _texto_decimal(linea.contratado),
+        "base": _texto_decimal(linea.base),
+        "adicionado": _texto_decimal(linea.adicionado),
+        "tiene_adicion": linea.tiene_adicion,
+        "solo_adicion": linea.solo_adicion,
+        "aportes_texto": " · ".join(
+            f"{aporte.etiqueta}: {'+' if aporte.cantidad >= Decimal(0) else ''}"
+            f"{_texto_decimal(aporte.cantidad)}"
+            for aporte in linea.aportes
+        ),
+        "en_esta_recibida": (
+            _texto_decimal(linea.en_esta_recibida) if linea.en_esta_recibida is not None else "—"
+        ),
+        "acumulado": _texto_decimal(linea.acumulado),
+        "pendiente": _texto_decimal(linea.pendiente),
+        "estado": _etiqueta_estado(linea.estado),
+        "estado_clave": linea.estado.value,
+        "marca_estado": _marca_estado(linea.estado),
+        "detalle": _detalle_de_linea(linea, por_recibida=por_recibida),
+    }
+
+
+def _vista_soportes(proyeccion: ProyeccionActa) -> tuple[dict[str, object], ...]:
+    """Agrupa los soportes por elemento, rotulando de qué jornada salió cada uno."""
+    bloques = []
+    for linea in proyeccion.lineas:
+        if not linea.soportes:
+            continue
+        bloques.append(
+            {
+                "numero": linea.numero,
+                "descripcion": linea.descripcion,
+                "fotos": tuple(
+                    {
+                        "archivo": soporte.evidencia.archivo,
+                        "es_imagen": soporte.evidencia.tipo_mime.startswith("image/"),
+                        "nombre": soporte.evidencia.nombre_original or soporte.evidencia.archivo,
+                        "autor": soporte.evidencia.subido_por or "Sin nombre",
+                        "canal": _texto_canal(soporte.evidencia.via_publica),
+                        "fecha": _texto_fecha_hora(soporte.evidencia.subido_en),
+                        "huella": _huella_visible(soporte.evidencia.sha256),
+                        "nota": soporte.evidencia.nota,
+                        "etiqueta_recibida": soporte.etiqueta_recibida,
+                    }
+                    for soporte in linea.soportes
+                ),
+            }
+        )
+    return tuple(bloques)
+
+
+def _vista_acta(
+    analisis: AnalisisGuardado, *, recibida_id: str | None = None
+) -> VistaActa:
+    """Traduce la proyección del dominio a los textos que el acta y el reporte imprimen.
+
+    Levanta ``RecibidaInexistente`` —que es un ``KeyError``— si el alcance no existe.
+    """
+    proyeccion = proyectar_acta(analisis.verificacion_entrega, recibida_id=recibida_id)
+    contrato, contratista, supervisor = _metadatos_contrato_reporte(analisis)
+    alcance_rec = proyeccion.recibida_alcance
+    por_recibida = alcance_rec is not None
+
+    historial = tuple(_vista_recibida(rec) for rec in proyeccion.recibidas)
+    disponibles = tuple(
+        vista
+        for vista, rec in zip(historial, proyeccion.recibidas)
+        if rec.disponible
+    )
+
+    # El alcance y el historial solo tienen sentido en el consolidado: el acta de una jornada
+    # habla de esa jornada.
+    alcance = _contexto_alcance(analisis) if not por_recibida else None
+    mostrar_historial = not por_recibida and bool(historial)
+    numero_alcance = 1
+    numero_historial = numero_alcance + (1 if alcance else 0)
+    numero_tabla = numero_historial + (1 if mostrar_historial else 0)
+
+    # `proyeccion.cierre` y `proyeccion.firma_es_del_alcance` ya vienen calculados y todavía
+    # no se escriben en ningún documento: el sello de recepción cerrada y el aviso de cuál
+    # jornada respalda las firmas del consolidado son el siguiente paso de este módulo.
+    referencia = proyeccion.firma_referencia
+
+    return VistaActa(
+        proyeccion=proyeccion,
+        titulo=(
+            f"Reporte de recibida #{alcance_rec.numero}"
+            if alcance_rec is not None
+            else "Reporte acumulado de verificación de entrega"
+        ),
+        subtitulo=(
+            "Constancia parcial o total de elementos recibidos en jornada de entrega física."
+            if por_recibida
+            else "Consolidado general de todas las recibidas y saldos pendientes del contrato."
+        ),
+        contrato=contrato,
+        numero_proceso=analisis.numero_proceso or "Sin proceso",
+        contratista=contratista,
+        supervisor=supervisor,
+        objeto=analisis.objeto or "No registrado",
+        resumen=proyeccion.resumen,
+        alcance=alcance,
+        recibida_actual=_vista_recibida(alcance_rec) if alcance_rec is not None else None,
+        recibidas_disponibles=disponibles,
+        historial_recibidas=historial if mostrar_historial else (),
+        filas=tuple(_vista_fila(linea, por_recibida=por_recibida) for linea in proyeccion.lineas),
+        bloques_soportes=_vista_soportes(proyeccion),
+        total_soportes=proyeccion.total_soportes_alcance,
+        nombre_firma_entrega=(
+            (referencia.entregado_por if referencia else "") or contratista
+        ),
+        # Sin firma de respaldo el nombre queda en blanco, y repetir ahí el rol dejaba en el
+        # acta una casilla que decía «Quien recibe en sitio» dos veces.
+        nombre_firma_recibe=(
+            (referencia.recibido_por if referencia else "") or "Almacén / Receptor"
+        ),
+        firma_entrega_archivo=referencia.firma_entrega_archivo if referencia else "",
+        firma_recibe_archivo=referencia.firma_recibe_archivo if referencia else "",
+        numeracion={
+            "alcance": numero_alcance,
+            "historial": numero_historial,
+            "tabla": numero_tabla,
+            "fotos": numero_tabla + 1,
+        },
+    )
+
+
+COLUMNAS_CON_DESGLOSE = "completo"
+"""Valor de ``columnas`` que agrega a la tabla el desglose del contrato y de las adiciones.
+
+Por omisión la tabla muestra solo el total contratado: el desglose por lote ya está en la
+sección de alcance y como tres columnas más volvía ilegible el detalle en papel.
+"""
+
 
 def generar_reporte_html_entrega(
     analisis: AnalisisGuardado,
@@ -765,210 +1070,79 @@ def generar_reporte_html_entrega(
     recibida_id: str | None = None,
     url_base_evidencias: str,
     url_base_reporte: str,
+    url_retorno: str,
     incluir_fotos: bool = True,
+    columnas: str = "esencial",
+    generado_en: datetime,
+    huella_recursos: str = "",
+    commit: str = "",
 ) -> str:
-    """Renderiza el reporte HTML limpio e imprimible (acumulado o por recibida)."""
-    verificacion = analisis.verificacion_entrega
-    resumen = resumen_entrega(verificacion)
-    contrato, contratista, supervisor = _metadatos_contrato_reporte(analisis)
-    recibida_obj = _buscar_recibida(verificacion, recibida_id)
+    """Renderiza el reporte HTML limpio e imprimible (acumulado o por recibida).
+
+    ``generado_en`` no tiene valor por omisión a propósito: el servicio no consulta el reloj y
+    una ruta nueva no puede olvidarse de sellar el documento con su fecha de emisión.
+    """
+    vista = _vista_acta(analisis, recibida_id=recibida_id)
     base_ev = url_base_evidencias.rstrip("/")
 
-    recibidas_disponibles = []
-    historial_recibidas = []
-    for rec in verificacion.recibidas:
-        fecha_r = rec.finalizada_en or rec.iniciada_en
-        fecha_corta = fecha_r.strftime("%d/%m/%Y") if fecha_r else ""
-        fecha_texto = fecha_r.strftime("%d/%m/%Y %H:%M") if fecha_r else "Sin fecha"
-        fotos_rec = sum(
-            1
-            for e in verificacion.elementos
-            for ev in e.evidencias
-            if ev.recibida_id == rec.identificador
-        )
-        entrega_rem = " · ".join(
-            p for p in (rec.numero_remision, rec.entregado_por) if p
-        ) or "Sin registro"
-        item_rec = {
-            "identificador": rec.identificador,
-            "numero": rec.numero,
-            "estado_etiqueta": _etiqueta_estado_recibida(rec.estado),
-            "fecha_corta": fecha_corta,
-            "fecha_texto": fecha_texto,
-            "recibido_por": rec.recibido_por or "Sin registro",
-            "entrega_remision": entrega_rem,
-            "observacion": rec.observacion,
-            "total_partidas": len(rec.partidas),
-            "total_fotos": fotos_rec,
+    bloques_fotos = tuple(
+        {
+            **bloque,
+            "fotos": tuple(
+                {**foto, "url": f"{base_ev}/{quote(str(foto['archivo']))}"}
+                for foto in bloque["fotos"]
+            ),
         }
-        if rec.estado is not EstadoRecibidaEntrega.ANULADA:
-            recibidas_disponibles.append(item_rec)
-        historial_recibidas.append(item_rec)
-
-    recibida_actual_ctx = None
-    if recibida_obj is not None:
-        fecha_r = recibida_obj.finalizada_en or recibida_obj.iniciada_en
-        recibida_actual_ctx = {
-            "identificador": recibida_obj.identificador,
-            "numero": recibida_obj.numero,
-            "estado_etiqueta": _etiqueta_estado_recibida(recibida_obj.estado),
-            "fecha_texto": fecha_r.strftime("%d/%m/%Y %H:%M") if fecha_r else "Sin fecha",
-            "recibido_por": recibida_obj.recibido_por or "Sin registro",
-            "entrega_remision": " · ".join(
-                p for p in (recibida_obj.numero_remision, recibida_obj.entregado_por) if p
-            )
-            or "Sin registro",
-            "observacion": recibida_obj.observacion,
-        }
-
-    partidas_rec = (
-        {p.elemento_id: p for p in recibida_obj.partidas} if recibida_obj is not None else {}
-    )
-    filas = []
-    bloques_fotos = []
-    total_fotos_reporte = 0
-
-    for elem in verificacion.elementos:
-        evs_elem = [
-            ev
-            for ev in elem.evidencias
-            if recibida_obj is None or ev.recibida_id == recibida_obj.identificador
-        ]
-        if recibida_obj is not None and elem.identificador not in partidas_rec and not evs_elem:
-            continue
-
-        acum = elem.cantidad_recibida or Decimal(0)
-        pendiente = max(Decimal(0), elem.cantidad_contratada - acum)
-        partida = partidas_rec.get(elem.identificador)
-
-        detalles = []
-        if recibida_obj is not None:
-            if partida and partida.observacion:
-                detalles.append(partida.observacion)
-            elif elem.observacion:
-                detalles.append(elem.observacion)
-        else:
-            if elem.verificado_por:
-                fecha_txt = elem.verificado_en.strftime("%d/%m/%Y %H:%M") if elem.verificado_en else ""
-                detalles.append(f"{elem.verificado_por} {fecha_txt}".strip())
-            if elem.observacion:
-                detalles.append(elem.observacion)
-        if evs_elem:
-            detalles.append(f"Fotos: {len(evs_elem)}")
-
-        aportes_texto = " · ".join(
-            f"{aporte.etiqueta}: {'+' if aporte.cantidad >= Decimal(0) else ''}"
-            f"{_texto_decimal(aporte.cantidad)}"
-            for aporte in elem.aportes
-        )
-        filas.append(
-            {
-                "numero": elem.numero,
-                "descripcion": elem.descripcion,
-                "unidad": elem.unidad or "UND",
-                "contratado": _texto_decimal(elem.cantidad_contratada),
-                "base": _texto_decimal(elem.cantidad_base),
-                "adicionado": _texto_decimal(elem.cantidad_adicionada),
-                "tiene_adicion": elem.cantidad_adicionada > Decimal(0),
-                "solo_adicion": elem.origen_item == "adicion",
-                "aportes_texto": aportes_texto,
-                "en_esta_recibida": _texto_decimal(partida.cantidad) if partida else "0",
-                "acumulado": _texto_decimal(elem.cantidad_recibida),
-                "pendiente": _texto_decimal(pendiente),
-                "estado": _etiqueta_estado(elem.estado),
-                "estado_clave": elem.estado.value,
-                "detalle": " · ".join(detalles) or "—",
-            }
-        )
-
-        if evs_elem:
-            fotos_ctx = []
-            for ev in evs_elem:
-                total_fotos_reporte += 1
-                fecha_ev = ev.subido_en.strftime("%d/%m/%Y %H:%M") if ev.subido_en else "Sin fecha"
-                fotos_ctx.append(
-                    {
-                        "url": f"{base_ev}/{quote(ev.archivo)}",
-                        "es_imagen": ev.tipo_mime.startswith("image/"),
-                        "nombre": ev.nombre_original or ev.archivo,
-                        "autor": ev.subido_por or "Sin nombre",
-                        "fecha": fecha_ev,
-                        "huella": ev.sha256[:12] if ev.sha256 else "sin huella",
-                        "nota": ev.nota,
-                    }
-                )
-            bloques_fotos.append(
-                {
-                    "numero": elem.numero,
-                    "descripcion": elem.descripcion,
-                    "fotos": fotos_ctx,
-                }
-            )
-
-    ref_firma = recibida_obj or _ultima_recibida_con_firma(verificacion)
-    url_firma_entrega = (
-        f"{base_ev}/{quote(ref_firma.firma_entrega_archivo)}"
-        if ref_firma and ref_firma.firma_entrega_archivo
-        else ""
-    )
-    url_firma_recibe = (
-        f"{base_ev}/{quote(ref_firma.firma_recibe_archivo)}"
-        if ref_firma and ref_firma.firma_recibe_archivo
-        else ""
-    )
-    nombre_firma_entrega = (
-        (ref_firma.entregado_por if ref_firma else "") or contratista
-    )
-    nombre_firma_recibe = (
-        (ref_firma.recibido_por if ref_firma else "") or "Quien recibe en sitio"
-    )
-
-    alcance = _contexto_alcance(analisis) if recibida_obj is None else None
-    mostrar_historial = recibida_obj is None and bool(historial_recibidas)
-    seccion_alcance_numero = 1
-    seccion_historial_numero = seccion_alcance_numero + (1 if alcance else 0)
-    seccion_tabla_numero = seccion_historial_numero + (1 if mostrar_historial else 0)
-    seccion_fotos_numero = seccion_tabla_numero + 1
-
-    titulo_reporte = (
-        f"Reporte de recibida #{recibida_obj.numero}"
-        if recibida_obj is not None
-        else "Reporte acumulado de verificación de entrega"
-    )
-    subtitulo_reporte = (
-        "Constancia parcial o total de elementos recibidos en jornada de entrega física."
-        if recibida_obj is not None
-        else "Consolidado general de todas las recibidas y saldos pendientes del contrato."
+        for bloque in vista.bloques_soportes
     )
 
     plantilla = _ENTORNO_PLANTILLAS.get_template("reporte_entrega.html")
     return plantilla.render(
-        titulo_pagina=f"{titulo_reporte} — {contrato}",
-        titulo_reporte=titulo_reporte,
-        subtitulo_reporte=subtitulo_reporte,
-        contrato=contrato,
-        numero_proceso=analisis.numero_proceso or "Sin proceso",
-        contratista=contratista,
-        objeto=analisis.objeto or "No registrado",
-        resumen=resumen,
-        alcance=alcance,
-        seccion_alcance_numero=seccion_alcance_numero,
-        seccion_historial_numero=seccion_historial_numero,
-        recibida_id=recibida_obj.identificador if recibida_obj is not None else "",
-        recibida_actual=recibida_actual_ctx,
-        recibidas_disponibles=recibidas_disponibles,
-        mostrar_historial=mostrar_historial,
-        historial_recibidas=historial_recibidas,
-        seccion_tabla_numero=seccion_tabla_numero,
-        seccion_fotos_numero=seccion_fotos_numero,
-        filas=filas,
+        css_reporte=css_reporte(),
+        titulo_pagina=f"{vista.titulo} — {vista.contrato}",
+        titulo_reporte=vista.titulo,
+        subtitulo_reporte=vista.subtitulo,
+        contrato=vista.contrato,
+        numero_proceso=vista.numero_proceso,
+        contratista=vista.contratista,
+        objeto=vista.objeto,
+        resumen=vista.resumen,
+        alcance=vista.alcance,
+        seccion_alcance_numero=vista.numeracion["alcance"],
+        seccion_historial_numero=vista.numeracion["historial"],
+        recibida_id=(
+            vista.proyeccion.recibida_alcance.identificador
+            if vista.proyeccion.recibida_alcance is not None
+            else ""
+        ),
+        recibida_actual=vista.recibida_actual,
+        recibidas_disponibles=vista.recibidas_disponibles,
+        mostrar_historial=bool(vista.historial_recibidas),
+        historial_recibidas=vista.historial_recibidas,
+        seccion_tabla_numero=vista.numeracion["tabla"],
+        seccion_fotos_numero=vista.numeracion["fotos"],
+        filas=vista.filas,
         bloques_fotos=bloques_fotos,
-        total_fotos_reporte=total_fotos_reporte,
+        total_fotos_reporte=vista.total_soportes,
         incluir_fotos=incluir_fotos,
+        columnas=columnas,
+        mostrar_desglose=bool(vista.alcance) and columnas == COLUMNAS_CON_DESGLOSE,
         url_base_reporte=url_base_reporte,
-        url_firma_entrega=url_firma_entrega,
-        url_firma_recibe=url_firma_recibe,
-        nombre_firma_entrega=nombre_firma_entrega,
-        nombre_firma_recibe=nombre_firma_recibe,
-        nombre_supervisor=supervisor,
+        url_retorno=url_retorno,
+        generado_en_texto=_texto_fecha_hora(generado_en),
+        huella_recursos=huella_recursos,
+        commit=commit or "desconocida",
+        url_firma_entrega=(
+            f"{base_ev}/{quote(vista.firma_entrega_archivo)}"
+            if vista.firma_entrega_archivo
+            else ""
+        ),
+        url_firma_recibe=(
+            f"{base_ev}/{quote(vista.firma_recibe_archivo)}"
+            if vista.firma_recibe_archivo
+            else ""
+        ),
+        nombre_firma_entrega=vista.nombre_firma_entrega,
+        nombre_firma_recibe=vista.nombre_firma_recibe,
+        nombre_supervisor=vista.supervisor,
     )

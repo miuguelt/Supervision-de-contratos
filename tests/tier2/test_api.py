@@ -66,7 +66,7 @@ def cliente(tmp_path_factory):
 def test_la_pagina_de_inicio_se_entrega(cliente) -> None:
     respuesta = cliente.get("/")
     assert respuesta.status_code == 200
-    assert "Análisis de contratos" in respuesta.text
+    assert "Dashboard de contratos" in respuesta.text
     assert 'lang="es-CO"' in respuesta.text
 
 
@@ -347,7 +347,7 @@ class RepositorioCaido:
     def guardar(self, analisis):
         raise RepositorioNoDisponible("la base dejó de responder")
 
-    def listar(self, limite: int = 50):
+    def listar(self, limite: int = 50, usuario_id: str | None = None):
         raise RepositorioNoDisponible("la base dejó de responder")
 
     def obtener(self, identificador: str):
@@ -508,7 +508,7 @@ def test_los_documentos_y_paginas_en_imagen_se_pueden_visualizar(
 def test_el_ejemplo_completo_no_tiene_pendientes(cliente) -> None:
     datos = cliente.get("/api/ejemplos/completo").json()
     assert datos["pendientes"] == []
-    assert datos["resumen"]["contrato"] == "CO1.PCCNTR.7891056 de 2026"
+    assert datos["resumen"]["contrato"] == "CO1.PCCNTR.0000001 de 2026"
     assert datos["resumen"]["polizas"] == 2
 
 
@@ -538,13 +538,129 @@ def test_un_ejemplo_completo_ilegible_responde_500(cliente, monkeypatch, tmp_pat
 
 
 def test_la_pagina_obliga_a_revalidar_y_versiona_sus_recursos(cliente) -> None:
+    from app import main
+
+    huella = main.version_de_recursos()
     pagina = cliente.get("/")
     assert pagina.headers["cache-control"] == "no-cache"
-    assert "/estaticos/js/aplicacion.js?v=" in pagina.text
-    assert "/estaticos/css/estilos.css?v=" in pagina.text
+    assert f"/estaticos-v/{huella}/js/aplicacion.js" in pagina.text
+    assert f"/estaticos-v/{huella}/css/estilos.css" in pagina.text
+    # La huella también viaja en el documento, para poder compararla con la de /salud.
+    assert f'data-recursos="{huella}"' in pagina.text
+    assert "{{" not in pagina.text
+
+    # La ruta de siempre sigue sirviendo y sigue obligando a revalidar.
     script = cliente.get("/estaticos/js/aplicacion.js")
     assert script.headers["cache-control"] == "no-cache"
-    assert "pintarPlanAccion" in script.text
+    assert "function conectarEventos()" in script.text
+
+
+def test_los_modulos_importados_tambien_llegan_versionados(cliente) -> None:
+    """Regresión del problema real: los módulos viajaban con una URL que nunca cambiaba.
+
+    Las hojas y los módulos se importan con rutas relativas, así que al servir la entrada bajo
+    la ruta con huella, cada ``@import`` y cada ``import`` hereda la versión.
+    """
+    from app import main
+
+    huella = main.version_de_recursos()
+    for recurso in (
+        "css/estilos.css",
+        "css/modulos/tokens.css",
+        "css/modulos/entrega.css",
+        "js/aplicacion.js",
+        "js/modulos/entrega.js",
+    ):
+        respuesta = cliente.get(f"/estaticos-v/{huella}/{recurso}")
+        assert respuesta.status_code == 200, recurso
+        assert respuesta.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_una_huella_que_ya_no_esta_vigente_vuelve_a_revalidar(cliente) -> None:
+    """Cubre la ventana del despliegue: una pestaña vieja no debe guardar copias perpetuas."""
+    respuesta = cliente.get(f"/estaticos-v/{'0' * 12}/css/estilos.css")
+    assert respuesta.status_code == 200
+    assert respuesta.headers["cache-control"] == "no-cache"
+
+
+def test_una_huella_mal_formada_o_una_ruta_que_sube_de_nivel_no_se_sirven(cliente) -> None:
+    from app import main
+
+    huella = main.version_de_recursos()
+    assert cliente.get("/estaticos-v/no-hex/css/estilos.css").status_code == 404
+    assert cliente.get(f"/estaticos-v/{huella}/../../main.py").status_code == 404
+    assert cliente.get(f"/estaticos-v/{huella}/css/no-existe.css").status_code == 404
+
+
+def test_las_plantillas_no_dejan_rutas_de_recursos_sin_versionar() -> None:
+    """Guardia: un ``<link>`` o un ``<script src>`` nuevo sin versión rompe esta prueba.
+
+    Antes el versionado era un reemplazo de texto que, al no encontrar el literal, no hacía
+    nada y servía la página como si todo estuviera bien.
+    """
+    carpeta = os.path.join(RAIZ, "app", "web", "templates")
+    for nombre in ("index.html", "verificar_entrega.html"):
+        with open(os.path.join(carpeta, nombre), encoding="utf-8") as archivo:
+            contenido = archivo.read()
+        assert '"/estaticos/' not in contenido, nombre
+        assert contenido.count("{{ base_estaticos }}") >= 2, nombre
+
+
+def test_la_huella_mide_el_contenido_y_no_la_fecha_de_modificacion(tmp_path, monkeypatch) -> None:
+    """Con una huella por fecha, cada despliegue obligaría a redescargar todos los recursos."""
+    from app import main
+
+    estaticos = tmp_path / "static" / "css"
+    estaticos.mkdir(parents=True)
+    hoja = estaticos / "estilos.css"
+    hoja.write_text("body { color: #000; }", encoding="utf-8")
+    monkeypatch.setattr(main, "RAIZ_WEB", str(tmp_path))
+
+    primera = main._calcular_version_de_recursos()
+    os.utime(hoja, (0, 0))
+    assert main._calcular_version_de_recursos() == primera
+
+    hoja.write_text("body { color: #111; }", encoding="utf-8")
+    assert main._calcular_version_de_recursos() != primera
+
+
+def test_la_salud_sella_la_version_que_esta_sirviendo(cliente, monkeypatch) -> None:
+    """Sin este sello, «el navegador guardó una copia vieja» y «el despliegue no tomó» se ven igual."""
+    from app import main
+
+    datos = cliente.get("/salud").json()
+    version = datos["version"]
+    assert version["recursos"] == main.version_de_recursos()
+    assert version["aplicacion"] == main.aplicacion.version
+    assert version["commit"] == "desconocido"
+
+    monkeypatch.setattr(main.CONFIGURACION, "commit", "a1b2c3d", raising=False)
+    assert cliente.get("/salud").json()["version"]["commit"] == "a1b2c3d"
+
+
+def test_el_token_del_enlace_publico_sale_escapado(cliente) -> None:
+    """Regresión: el escape dejó de ser manual y lo hace el autoescape de la plantilla."""
+    respuesta = cliente.get('/verificar/x"><b onerror=alert(1)')
+    assert respuesta.status_code == 200
+    assert '<b onerror=alert(1)' not in respuesta.text
+    assert "&lt;b onerror=alert(1)" in respuesta.text
+
+
+def test_la_huella_se_recalcula_una_sola_vez_en_produccion(monkeypatch) -> None:
+    """En producción el proceso no tiene recarga y la imagen es de solo lectura."""
+    from app import main
+
+    llamadas = []
+    monkeypatch.setattr(main, "_HUELLA_RECURSOS", "")
+    monkeypatch.setattr(main, "_HUELLA_RECURSOS_SELLO", 0.0)
+    monkeypatch.setattr(
+        main, "_calcular_version_de_recursos", lambda: (llamadas.append(1), "abc123def456")[1]
+    )
+    monkeypatch.setattr(type(main.CONFIGURACION), "es_produccion", property(lambda self: True))
+
+    assert main.version_de_recursos() == "abc123def456"
+    assert main.version_de_recursos() == "abc123def456"
+    assert len(llamadas) == 1
 
 
 def test_el_analisis_trae_el_plan_de_accion(analisis_del_ejemplo) -> None:
@@ -1818,3 +1934,24 @@ def test_api_borrador_completo_y_docx_releen_poliza_pendiente(
     assert main._garantia_requiere_relectura(
         replace(garantia_truncada, codigo_seguridad="L2rE1qZPvO1TIQHuUqUnfg=")
     ) is False
+
+
+def test_una_marca_de_preparado_vieja_no_deja_sqlite_sin_tablas(cliente) -> None:
+    """La marca guarda la instancia preparada, no un ``True`` suelto.
+
+    Al recargar ``app.main`` (lo hacen varias pruebas) nace un ``_SQLITE`` nuevo con otra
+    ruta. Si un hilo de ``precalentar_ejemplo`` alcanzaba a leer la marca anterior, el
+    arranque daba por preparada una base sin tablas y ``listar`` reventaba con
+    ``no such table: analisis``. Comparar identidades lo impide.
+    """
+    from app import main
+    anterior = main._sqlite_preparado
+    try:
+        main._sqlite_preparado = object()  # marca de otra instancia, como tras recargar
+        repositorio, aviso = main._asegurar_sqlite()
+        assert aviso == ""
+        assert repositorio is main._SQLITE
+        assert main._sqlite_preparado is main._SQLITE
+        repositorio.listar(limite=1)  # no debe lanzar: las tablas existen
+    finally:
+        main._sqlite_preparado = anterior

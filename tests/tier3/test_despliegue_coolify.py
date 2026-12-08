@@ -51,6 +51,11 @@ def test_docker_compose_despliega_solo_la_aplicacion_en_red_coolify() -> None:
     # Coolify rechaza interpolación de variables (${...}) en el origen de volumes.
     assert "${" not in "\n".join(montajes)
 
+    # El sello del código viaja al build y a la ejecución. Con ":-" y no ":?" para que la
+    # ausencia del dato no impida desplegar: /salud dirá "desconocido" en lugar de mentir.
+    assert servicio["build"]["args"]["SUPERVISION_COMMIT"].startswith("${SOURCE_COMMIT")
+    assert "SUPERVISION_COMMIT" in entorno
+
     # Variables externas exigidas: DATABASE_URL y SUPERVISION_SESION_SECRETO.
     variables_exigidas = sorted(set(re.findall(r"\$\{([A-Z0-9_]+):\?", contenido)))
     assert variables_exigidas == [
@@ -73,3 +78,11 @@ def test_dockerfile_cumple_estandar_zona_horaria_y_usuario_no_privilegiado() -> 
     assert contenido.index("app.adaptadores.inicializar_bd") < contenido.index("uvicorn")
     assert "ejemplos/" not in contenido
     assert "doc/" not in contenido
+
+    # Los ARG son por etapa: si queda en el builder, el commit sale vacío y nadie se entera.
+    assert "ARG SUPERVISION_COMMIT" in contenido
+    assert "SUPERVISION_COMMIT=${SUPERVISION_COMMIT}" in contenido
+    assert "org.opencontainers.image.revision" in contenido
+    assert contenido.index("FROM python:3.12-slim AS runtime") < contenido.index(
+        "ARG SUPERVISION_COMMIT"
+    )

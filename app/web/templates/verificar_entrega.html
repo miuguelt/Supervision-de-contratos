@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="es-CO">
+<html lang="es-CO" data-recursos="{{ huella_recursos }}" data-commit="{{ commit }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f6f8b">
   <title>Verificación de entrega — SENA CGAO</title>
-  <link rel="stylesheet" href="/estaticos/css/estilos.css">
+  <link rel="stylesheet" href="{{ base_estaticos }}/css/estilos.css">
 </head>
 <body class="entrega-publica-body">
-  <main class="entrega-publica-contenedor" id="entrega-publica-app" data-token="__TOKEN_ENTREGA__">
+  <main class="entrega-publica-contenedor" id="entrega-publica-app" data-token="{{ token_entrega }}">
     <header class="tarjeta entrega-publica-cabecera">
       <p class="vista__ceja">SENA · Centro de Gestión Agroempresarial del Oriente</p>
       <div class="entrega-publica-cabecera__fila">
@@ -218,6 +218,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/estaticos/js/verificar_entrega.js"></script>
+  <script type="module" src="{{ base_estaticos }}/js/verificar_entrega.js"></script>
 </body>
 </html>

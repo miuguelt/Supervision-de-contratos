@@ -36,7 +36,13 @@ export async function analizar() {
     estado.borradorId = datos.analisis || "";
     recordarContratoActivo(estado.borradorId);
     aplicarResultado(datos);
-    mostrarAviso("aviso-analisis", "Análisis terminado. Revisa abajo qué falta y qué hacer.");
+    // Cuando el mismo proceso ya tiene otros análisis, eso es lo que hay que leer: seguir en
+    // el expediente equivocado hace que el alcance y las adiciones parezcan incompletos.
+    mostrarAviso(
+      "aviso-analisis",
+      datos.aviso_proceso_duplicado ||
+        "Análisis terminado. Revisa abajo qué falta y qué hacer."
+    );
     alternarSeccion("seccion-analizar", true);
     elemento("plan-accion").scrollIntoView({ behavior: "smooth", block: "start" });
     cargarHistorico();

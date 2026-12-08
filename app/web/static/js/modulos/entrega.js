@@ -9,6 +9,7 @@ import {
   abrirVisorFotos,
   prepararArchivosParaSubida,
 } from "./entrega_captura.js";
+import { construirTituloYDescripcion, dividirDescripcion, normalizarTexto } from "./texto.js";
 
 function claveContratoEntrega() {
   return estado.analisis || estado.borradorId || "";
@@ -368,7 +369,9 @@ function pintarGaleriaConsolidadaSupervisor(clave, verif, activa, cerrada) {
     const cabeza = document.createElement("div");
     cabeza.className = "tarjeta__cabeza";
     const h3 = document.createElement("h3");
-    h3.textContent = `${elem.numero}. ${elem.descripcion}`;
+    const completoGaleria = normalizarTexto(elem.descripcion);
+    h3.textContent = `${elem.numero}. ${dividirDescripcion(completoGaleria).titulo}`;
+    h3.title = completoGaleria;
     cabeza.append(h3);
 
     if (!cerrada) {
@@ -708,10 +711,10 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
         });
 
         const info = document.createElement("div");
-        info.className = "entrega-tarjeta__info";
-        const h3 = document.createElement("h3");
-        h3.textContent = `${elem.numero}. ${elem.descripcion}`;
-        info.append(h3);
+        info.className = "entrega-tarjeta__info region-prosa";
+        const { encabezado, descripcion } = construirTituloYDescripcion(elem);
+        info.append(encabezado);
+        if (descripcion) info.append(descripcion);
 
         const cabeceraAcciones = document.createElement("div");
         cabeceraAcciones.className = "entrega-tarjeta__estado-grupo";

@@ -53,10 +53,49 @@ body {
   text-align: start;
   text-align-last: start;
   text-justify: inter-word;
+  text-wrap: pretty;
 }
 
 .prosa {
   color: var(--tinta-suave);
+  line-height: var(--prosa-interlineado);
+}
+
+/*
+  Ritmo de párrafo: solo sobre la clase explícita, para no alterar el espaciado
+  heredado de los párrafos que ya fijan su propio margen.
+*/
+.prosa + .prosa {
+  margin-block-start: var(--prosa-separacion);
+}
+
+/* Excepciones declaradas de la política de prosa. */
+.prosa--izquierda,
+.prosa--compacta {
+  text-align: start;
+  text-align-last: start;
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+.prosa--compacta {
+  line-height: 1.45;
+}
+
+/* Medida de lectura acotada, para prosa larga fuera de tarjetas de ancho fijo. */
+.prosa--medida {
+  max-inline-size: var(--prosa-medida);
+}
+
+/*
+  Utilidad de región: la justificación depende de una consulta @container, y una
+  consulta sin contenedor ancestro es siempre falsa. Toda región que contenga prosa
+  debe ser contenedor; esta clase lo declara donde no lo haga ya un componente.
+  La prueba Tier 4 «test_toda_prosa_vive_en_una_region_contenedora» lo verifica.
+*/
+.region-prosa {
+  container-type: inline-size;
+  min-inline-size: 0;
 }
 
 /* La justificación y separación silábica dependen del ancho real de la región (>= 30rem). */
@@ -81,9 +120,55 @@ body {
     hyphens: auto;
     -webkit-hyphens: auto;
   }
+
+  /* Las excepciones declaradas mandan sobre la justificación de la región. */
+  .prosa--izquierda,
+  .prosa--compacta {
+    text-align: start;
+    text-align-last: start;
+    hyphens: none;
+    -webkit-hyphens: none;
+  }
+}
+
+/*
+  Respaldo para navegadores sin consultas de contenedor: se usa el ancho de la
+  ventana, que es la mejor aproximación disponible al ancho de la región.
+*/
+@supports not (container-type: inline-size) {
+  @media (min-width: 48rem) {
+    .prosa,
+    .hallazgo__descripcion,
+    .hallazgo__recomendacion,
+    main p,
+    main li,
+    main dd {
+      text-align: justify;
+      text-align-last: start;
+      text-justify: inter-word;
+      hyphens: auto;
+      -webkit-hyphens: auto;
+    }
+
+    .prosa--izquierda,
+    .prosa--compacta {
+      text-align: start;
+      hyphens: none;
+      -webkit-hyphens: none;
+    }
+  }
 }
 
 /* Elementos no narrativos conservan su alineación propia y no dividen palabras. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  text-wrap: balance;
+}
+
 h1,
 h2,
 h3,

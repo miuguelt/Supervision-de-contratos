@@ -311,6 +311,21 @@ def avisos_de_adiciones(
     return avisos
 
 
+def conteo_elementos_con_adicion(
+    expediente: Expediente,
+    informe: InformeSupervision | None = None,
+    bitacora: BitacoraModificaciones | None = None,
+) -> int:
+    """Cuenta los elementos de entrega cuyo alcance creció por una adición.
+
+    Sirve para distinguir en la lista de contratos cuál de varios análisis del mismo proceso
+    tiene la adición incorporada: sin ese dato, dos filas idénticas llevan a abrir la que no
+    la tiene y a concluir que las cantidades no se suman.
+    """
+    filas, _ = filas_de_entrega(expediente, lotes_de_adicion(informe, bitacora))
+    return sum(1 for fila in filas if fila.cantidad_adicionada > Decimal(0))
+
+
 def _elemento_desde_fila(fila: _FilaEntrega) -> ElementoEntrega:
     adicionada = max(Decimal(0), fila.cantidad_adicionada)
     if fila.origen_item == "adicion":

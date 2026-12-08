@@ -88,7 +88,7 @@ def test_informe_inicia_con_secciones_secundarias_plegadas(pagina) -> None:
     assert pagina.is_hidden("#bloque-ejecucion")
     assert pagina.is_hidden("#bloque-trazabilidad")
 
-    _activar_bloque_informe("bloque-garantias")
+    _activar_bloque_informe(pagina, "bloque-garantias")
     assert pagina.is_visible("#bloque-garantias")
     assert pagina.locator("#bloque-garantias").evaluate("nodo => nodo.open")
 
@@ -892,7 +892,7 @@ def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
     assert idioma.lower().startswith("es")
 
     medidas = pagina.evaluate(
-        """() => Array.from(document.querySelectorAll('main .tarjeta > p.prosa')).map((p) => {
+        """() => Array.from(document.querySelectorAll('main p.prosa')).map((p) => {
             const estilo = getComputedStyle(p);
             const estiloRegion = getComputedStyle(p.parentElement);
             // clientWidth ya excluye los bordes de la región; solo falta descontar su relleno.
@@ -938,6 +938,98 @@ def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
     for item in no_narrativos:
         assert item["division"] == "none"
         assert item["alineacion"] != "justify"
+
+
+LIMITE_PALABRAS_ENCABEZADO = 20
+
+
+def test_ningun_encabezado_es_un_parrafo(pagina) -> None:
+    """Un encabezado es una etiqueta corta, nunca un párrafo disfrazado.
+
+    Un texto largo dentro de un h1..h6 queda fuera de la política de prosa de la
+    Regla 7.4 (no se justifica ni se separa en sílabas) y arruina la navegación
+    por encabezados de los lectores de pantalla.
+    """
+    pagina.set_viewport_size({"width": 1440, "height": 900})
+    pagina.wait_for_timeout(150)
+
+    largos = pagina.evaluate(
+        r"""(limite) => Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => ({
+                tag: el.tagName.toLowerCase(),
+                texto: (el.textContent || '').trim().replace(/\s+/g, ' '),
+            }))
+            .filter((el) => el.texto.split(' ').filter(Boolean).length > limite)""",
+        LIMITE_PALABRAS_ENCABEZADO,
+    )
+
+    assert not largos, (
+        "Estos encabezados contienen prosa y deben dividirse en un título breve más "
+        f"un párrafo con la clase «prosa»: {largos}"
+    )
+
+
+def test_toda_prosa_vive_en_una_region_contenedora(pagina) -> None:
+    """La justificación depende de una consulta @container sin contenedor ancestro.
+
+    Una consulta @container sin contenedor es siempre falsa, así que un párrafo
+    fuera de una región contenedora pierde la justificación en silencio. Esta
+    prueba convierte esa falla invisible en una falla visible.
+    """
+    pagina.set_viewport_size({"width": 1440, "height": 900})
+    pagina.wait_for_timeout(150)
+
+    huerfanos = pagina.evaluate(
+        """() => Array.from(document.querySelectorAll('main p.prosa'))
+            .filter((p) => p.getClientRects().length > 0)
+            .filter((p) => {
+                let nodo = p.parentElement;
+                while (nodo) {
+                    if (getComputedStyle(nodo).containerType !== 'normal') return false;
+                    nodo = nodo.parentElement;
+                }
+                return true;
+            })
+            .map((p) => (p.textContent || '').trim().slice(0, 60))"""
+    )
+
+    assert not huerfanos, (
+        "Estos párrafos no tienen una región contenedora y nunca se justificarán. "
+        f"Agregue «region-prosa» o «container-type: inline-size» a su región: {huerfanos}"
+    )
+
+
+def test_la_division_de_descripciones_respeta_el_limite_de_titulo(pagina) -> None:
+    """El ayudante de composición separa un título breve del detalle en prosa."""
+    resultado = pagina.evaluate(
+        """async () => {
+            const mod = await import('/estaticos/js/modulos/texto.js');
+            const largo = 'Equipo que mide la potencia muscular isométrica. Está diseñado '
+                + 'para medir el poder de agarre de las manos derecha e izquierda.'
+                + 'Dinamómetro de mano con empuñadura ergonómica ajustable.';
+            return {
+                limite: mod.LIMITE_TITULO,
+                largo: mod.dividirDescripcion(largo),
+                corto: mod.dividirDescripcion('Guantes de nitrilo talla M'),
+                vacio: mod.dividirDescripcion(''),
+                cifras: mod.normalizarTexto(
+                    'Precisión de 1,5 kg, hasta 1.000 ciclos, marca INVERSIONES S.A.S. SENA'
+                ),
+            };
+        }"""
+    )
+
+    assert resultado["largo"]["titulo"] == "Equipo que mide la potencia muscular isométrica."
+    assert "Dinamómetro" in resultado["largo"]["detalle"]
+    # El punto pegado a la palabra siguiente se separa para que el texto se lea.
+    assert "izquierda. Dinamómetro" in resultado["largo"]["detalle"]
+    assert resultado["corto"] == {"titulo": "Guantes de nitrilo talla M", "detalle": ""}
+    assert resultado["vacio"] == {"titulo": "", "detalle": ""}
+    # Los decimales, los separadores de miles y las siglas con puntos quedan intactos.
+    assert resultado["cifras"] == (
+        "Precisión de 1,5 kg, hasta 1.000 ciclos, marca INVERSIONES S.A.S. SENA"
+    )
 
 
 def test_el_texto_se_lee_completo_con_zoom_al_doscientos(pagina) -> None:
@@ -1889,7 +1981,7 @@ def test_indice_bloques_y_filtros_avanzados_en_hallazgos_y_obligaciones(pagina) 
     assert pagina.locator("#informe-subtabs .informe-subtab").count() == 10
 
     # Saltar a Garantías desde las subpestañas del informe.
-    _activar_bloque_informe("bloque-garantias")
+    _activar_bloque_informe(pagina, "bloque-garantias")
     assert pagina.is_visible("#bloque-garantias")
     assert pagina.locator("#bloque-garantias").evaluate("n => n.open")
 
@@ -1917,7 +2009,7 @@ def test_indice_bloques_y_filtros_avanzados_en_hallazgos_y_obligaciones(pagina) 
     assert pagina.locator("#hallazgos .hallazgo").count() == altos
 
     # Buscador de obligaciones: los 4 estados
-    _activar_bloque_informe("bloque-ejecucion")
+    _activar_bloque_informe(pagina, "bloque-ejecucion")
     total_obligaciones = pagina.locator("#obligaciones tr").count()
     assert total_obligaciones > 10
 

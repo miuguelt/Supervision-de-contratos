@@ -40,6 +40,13 @@
   color: var(--tinta-suave);
 }
 
+/* Distingue varios análisis del mismo proceso: sin esto, las filas se ven idénticas. */
+.contrato-subdato--distintivo {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
 .contrato-acciones {
   display: flex;
   flex-wrap: wrap;

@@ -5,8 +5,9 @@ from __future__ import annotations
 import importlib
 import io
 import os
+import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -631,14 +632,20 @@ def test_la_entrega_suma_las_adiciones_sin_sincronizacion_manual(entorno_api) ->
     )
     assert recibido["estado"] == "recibido"
 
-    # El reporte imprimible trae las tres cifras y una sección por adición.
+    # El reporte imprimible trae la sección de alcance y el total consolidado. El desglose
+    # del contrato inicial y de las adiciones vive allí; en la tabla de detalle solo entra
+    # cuando se pide, porque tres columnas más volvían ilegible el acta impresa.
     reporte = cliente.get(f"/api/analisis/{clave}/entrega/reporte")
     assert reporte.status_code == 200
     pagina = reporte.text
     assert "Alcance contratado y sus adiciones" in pagina
-    assert "Contrato inicial" in pagina
     assert "Total contratado" in pagina
     assert "Ítem nuevo de adición" in pagina
+    assert "Contrato inicial" not in pagina
+
+    con_desglose = cliente.get(f"/api/analisis/{clave}/entrega/reporte?columnas=completo")
+    assert con_desglose.status_code == 200
+    assert "Contrato inicial" in con_desglose.text
 
 
 def test_el_enlace_publico_tambien_ve_el_alcance_consolidado(entorno_api) -> None:
@@ -699,3 +706,360 @@ def test_recepcion_cerrada_no_cambia_y_avisa_de_la_adicion_pendiente(entorno_api
     micro = datos["verificacion"]["elementos"][0]
     assert micro["cantidad_contratada"] == "2"
     assert "Reabre la recepción" in datos["aviso_persistencia"]
+
+
+def _sembrar_contrato_con_adicion(main_mod, *, proceso: str, cantidad: str) -> str:
+    """Siembra un análisis del proceso dado con una adición ya incorporada al alcance."""
+    from app.dominio.modelos import DetalleJustificacionModificacion, ItemModificacion
+
+    ahora = datetime.now(timezone.utc)
+    exp = Expediente(
+        numero_proceso=proceso,
+        numero_contrato="CO1.PCCNTR.777777",
+        objeto="Adquisición de elementos deportivos",
+        adjudicatario="Proveedor CGAO S.A.S.",
+        items=(
+            ItemPrecio(numero=1, descripcion="Balón de voleibol", unidad="UND", cantidad=Decimal("2")),
+        ),
+    )
+    informe = InformeSupervision(
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            items=(
+                ItemModificacion(
+                    numero=1,
+                    descripcion="Balón de voleibol",
+                    unidad="UND",
+                    cantidad_modificada=Decimal(cantidad),
+                ),
+            ),
+        )
+    )
+    # Se imita el flujo real: primero se registra el borrador de la carga, cuando todavía no
+    # se conoce el número de proceso, y solo después el análisis lo completa. Por eso el
+    # repositorio no puede fusionar las filas y el mismo proceso termina repetido en la lista.
+    repo, _ = main_mod._repositorio()
+    borrador = AnalisisGuardado(
+        identificador="",
+        numero_proceso="",
+        objeto="",
+        creado=ahora,
+        actualizado=ahora,
+        expediente=Expediente(),
+        informe=InformeSupervision(),
+        metadatos={"carpeta": main_mod.expedientes.crear(), "estado": "cargado"},
+    )
+    clave = repo.guardar(borrador)
+    analisis = AnalisisGuardado(
+        identificador=clave,
+        numero_proceso=exp.numero_proceso,
+        objeto=exp.objeto,
+        creado=ahora,
+        actualizado=ahora,
+        expediente=exp,
+        informe=informe,
+        metadatos={"carpeta": borrador.metadatos["carpeta"], "estado": "analizado"},
+    )
+    return repo.guardar(analisis)
+
+
+def test_el_listado_marca_cual_analisis_del_mismo_proceso_tiene_la_adicion(entorno_api) -> None:
+    """Dos análisis del mismo proceso se ven iguales en la lista; el conteo los separa."""
+    cliente, main_mod = entorno_api
+    proceso = "MC-RS-CGAO-777-2026"
+    con_adicion = _sembrar_contrato_con_adicion(main_mod, proceso=proceso, cantidad="10")
+    sin_adicion = _sembrar_contrato_con_adicion(main_mod, proceso=proceso, cantidad="0")
+
+    filas = cliente.get("/api/analisis?limite=500").json()["analisis"]
+    por_clave = {fila["identificador"]: fila for fila in filas}
+    assert por_clave[con_adicion]["elementos_con_adicion"] == 1
+    assert por_clave[sin_adicion]["elementos_con_adicion"] == 0
+    # La carpeta viaja al cliente: es lo único que distingue las dos filas en pantalla.
+    assert por_clave[con_adicion]["carpeta"] != por_clave[sin_adicion]["carpeta"]
+
+
+def test_el_listado_no_calcula_adiciones_cuando_el_proceso_no_se_repite(entorno_api) -> None:
+    """El conteo cuesta una lectura por fila, así que solo se hace donde hay ambigüedad."""
+    cliente, main_mod = entorno_api
+    solitario = _sembrar_contrato_con_adicion(
+        main_mod, proceso="MC-RS-CGAO-778-2026", cantidad="5"
+    )
+    filas = cliente.get("/api/analisis?limite=500").json()["analisis"]
+    fila = next(f for f in filas if f["identificador"] == solitario)
+    assert "elementos_con_adicion" not in fila
+
+
+def test_el_aviso_de_proceso_duplicado_solo_aparece_cuando_hay_otro_analisis(entorno_api) -> None:
+    _, main_mod = entorno_api
+    proceso = "MC-RS-CGAO-779-2026"
+    primero = _sembrar_contrato_con_adicion(main_mod, proceso=proceso, cantidad="1")
+
+    assert main_mod._aviso_proceso_duplicado(primero, "") == ""
+    assert main_mod._aviso_proceso_duplicado(primero, proceso) == ""
+
+    segundo = _sembrar_contrato_con_adicion(main_mod, proceso=proceso, cantidad="2")
+    aviso = main_mod._aviso_proceso_duplicado(segundo, proceso)
+    assert proceso in aviso
+    assert "2 análisis guardados" in aviso
+
+
+def test_el_conteo_de_adiciones_devuelve_cero_cuando_el_analisis_no_existe(entorno_api) -> None:
+    """El listado es una vista de apoyo: un análisis ilegible no puede tumbarla."""
+    _, main_mod = entorno_api
+    assert main_mod._conteo_adiciones_de("no-existe") == 0
+
+
+# --------------------------------------------------------------------------------------
+# El reporte imprimible y el acta Word comparten una sola proyección
+# --------------------------------------------------------------------------------------
+
+
+def _celdas(fragmento: str) -> list[str]:
+    """Texto de cada celda de una fila HTML, sin etiquetas."""
+    celdas = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", fragmento, re.S)
+    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", celda)).strip() for celda in celdas]
+
+
+def _tabla_detalle_html(pagina: str) -> tuple[list[str], list[list[str]]]:
+    """Encabezados y filas de la tabla de detalle del reporte imprimible."""
+    tabla = re.search(r'<table class="tabla-detalle">(.*?)</table>', pagina, re.S)
+    assert tabla is not None, "el reporte no trae la tabla de detalle"
+    cuerpo = tabla.group(1)
+    encabezados = _celdas(re.search(r"<thead>(.*?)</thead>", cuerpo, re.S).group(1))
+    filas = [
+        _celdas(fila)
+        for fila in re.findall(
+            r"<tr>(.*?)</tr>", re.search(r"<tbody>(.*?)</tbody>", cuerpo, re.S).group(1), re.S
+        )
+    ]
+    return encabezados, filas
+
+
+def _tabla_detalle_docx(contenido: bytes) -> tuple[list[str], list[list[str]]]:
+    """Encabezados y filas de la tabla de detalle del acta Word."""
+    doc = Document(io.BytesIO(contenido))
+    tabla = next(t for t in doc.tables if t.rows[0].cells[0].text.strip() == "#")
+    filas = [[celda.text.strip() for celda in fila.cells] for fila in tabla.rows]
+    return filas[0], filas[1:]
+
+
+def _columna(encabezados: list[str], titulo: str) -> int:
+    assert titulo in encabezados, f"falta la columna {titulo} en {encabezados}"
+    return encabezados.index(titulo)
+
+
+def _contrato_con_recibida_firmada(cliente, main_mod) -> tuple[str, str, str]:
+    """Siembra un contrato con una recibida finalizada, una foto y una nota.
+
+    Devuelve la clave del análisis, el identificador del elemento fotografiado y el de la
+    recibida, que es el material mínimo para comparar el reporte con el acta.
+    """
+    clave = _sembrar_contrato(main_mod)
+    elementos = cliente.get(f"/api/analisis/{clave}/entrega").json()["verificacion"]["elementos"]
+    elem1 = elementos[0]["identificador"]
+
+    assert (
+        cliente.patch(
+            f"/api/analisis/{clave}/entrega/recibidas/partida",
+            json={
+                "elemento_id": elem1,
+                "cantidad": "1",
+                "observacion": "Llegó una sola unidad",
+                "verificado_por": "Ana Supervisora",
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        cliente.post(
+            f"/api/analisis/{clave}/entrega/elementos/{elem1}/evidencias",
+            files=[("archivos", ("acta.png", _imagen_png_bytes(800, 600, "RGB"), "image/png"))],
+        ).status_code
+        == 200
+    )
+    finalizada = cliente.post(
+        f"/api/analisis/{clave}/entrega/recibidas/finalizar",
+        json={
+            "recibido_por": "Beto Almacenista",
+            "entregado_por": "Proveedor CGAO S.A.S.",
+            "numero_remision": "REM-77",
+        },
+    )
+    assert finalizada.status_code == 200, finalizada.text
+    recibida_id = finalizada.json()["verificacion"]["recibidas"][0]["identificador"]
+    return clave, elem1, recibida_id
+
+
+def test_el_reporte_y_el_acta_coinciden_en_el_pendiente_de_cada_elemento(entorno_api) -> None:
+    """El reporte y el acta calculaban las cantidades por separado y ya habían divergido."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+
+    enc_html, filas_html = _tabla_detalle_html(
+        cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    )
+    enc_docx, filas_docx = _tabla_detalle_docx(
+        cliente.get(f"/api/analisis/{clave}/entrega/acta.docx").content
+    )
+
+    for titulo in ("Pendiente", "Acumulado"):
+        col_html, col_docx = _columna(enc_html, titulo), _columna(enc_docx, titulo)
+        del_html = {fila[0]: fila[col_html] for fila in filas_html}
+        del_docx = {fila[0]: fila[col_docx] for fila in filas_docx}
+        assert del_html == del_docx, titulo
+    assert len(filas_html) == len(filas_docx) == 2
+
+
+def test_el_reporte_y_el_acta_muestran_la_misma_huella_de_dieciseis_caracteres(
+    entorno_api,
+) -> None:
+    """La misma evidencia tenía dos huellas distintas según el documento que se abriera."""
+    cliente, main_mod = entorno_api
+    clave, elem1, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    elemento = next(
+        e
+        for e in cliente.get(f"/api/analisis/{clave}/entrega").json()["verificacion"]["elementos"]
+        if e["identificador"] == elem1
+    )
+    huella = elemento["evidencias"][0]["sha256"]
+
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    acta = Document(io.BytesIO(cliente.get(f"/api/analisis/{clave}/entrega/acta.docx").content))
+    texto_acta = "\n".join(p.text for p in acta.paragraphs)
+
+    assert huella[:16] in pagina
+    assert huella[:16] in texto_acta
+    # Doce caracteres no alcanzan para verificar nada y ya no se usan en ningún documento.
+    assert huella[:12] not in pagina.replace(huella[:16], "")
+
+
+def test_el_reporte_rotula_el_canal_por_el_que_se_registro_cada_dato(entorno_api) -> None:
+    """El acta Word escribía el canal y el reporte lo ocultaba: faltaba trazabilidad."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert "(aplicación)" in pagina
+
+
+def test_el_reporte_acumulado_rotula_de_cual_recibida_salio_cada_soporte(entorno_api) -> None:
+    """En el consolidado se mezclaban las fotos de todas las jornadas sin distinguirlas."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert "Recibida #1" in pagina
+    assert "Registró: Ana Supervisora" in pagina or "Registró:" in pagina
+
+
+def test_el_reporte_sin_registro_fotografico_no_trae_ninguna_imagen_de_evidencia(
+    entorno_api,
+) -> None:
+    """Antes solo se ocultaban con CSS: el celular en sitio descargaba los megabytes igual."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    sin_fotos = cliente.get(
+        f"/api/analisis/{clave}/entrega/reporte?incluir_fotos=false"
+    ).text
+    assert "/entrega/evidencias/" not in sin_fotos
+    assert "El registro fotográfico se excluyó de este reporte." in sin_fotos
+
+    con_fotos = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert "/entrega/evidencias/" in con_fotos
+
+
+def test_el_reporte_lleva_el_sello_de_generacion_con_fecha_version_y_huella(
+    entorno_api,
+) -> None:
+    """Un acta impresa sin fecha de emisión ni versión no se puede archivar ni reproducir."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    pie = re.search(r'<footer class="pie-impresion">(.*?)</footer>', pagina, re.S)
+    assert pie is not None
+    texto = pie.group(1)
+    assert "Generado el" in texto
+    assert "Versión" in texto
+    assert main_mod.version_de_recursos() in texto
+
+
+def test_las_fechas_del_reporte_se_escriben_en_hora_de_colombia(entorno_api) -> None:
+    """El acta decía 19:40 cuando en Bogotá eran las 14:40: los instantes se guardan en UTC."""
+    cliente, main_mod = entorno_api
+    clave, elem1, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    elemento = next(
+        e
+        for e in cliente.get(f"/api/analisis/{clave}/entrega").json()["verificacion"]["elementos"]
+        if e["identificador"] == elem1
+    )
+    subido_en = datetime.fromisoformat(elemento["evidencias"][0]["subido_en"])
+    esperado = subido_en.astimezone(timezone(timedelta(hours=-5))).strftime("%d/%m/%Y %H:%M")
+
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert f"Fecha: {esperado}" in pagina
+
+
+def test_un_alcance_inexistente_en_el_reporte_responde_404(entorno_api) -> None:
+    """Un identificador inventado en la dirección no puede devolver un acta en blanco."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    token = cliente.post(
+        f"/api/analisis/{clave}/entrega/enlace", json={"activo": True}
+    ).json()["verificacion"]["token_publico"]
+
+    assert (
+        cliente.get(
+            f"/api/analisis/{clave}/entrega/reporte?recibida_id=inventado"
+        ).status_code
+        == 404
+    )
+    assert cliente.get(f"/verificar/{token}/reporte?recibida_id=inventado").status_code == 404
+    assert (
+        cliente.get(f"/api/analisis/{clave}/entrega/acta.docx?recibida_id=inventado").status_code
+        == 404
+    )
+
+
+def test_el_reporte_publico_y_el_del_supervisor_solo_difieren_en_sus_direcciones(
+    entorno_api,
+) -> None:
+    """Toda mejora del reporte tiene que llegar a las dos rutas, y antes nada lo vigilaba."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    # `_sembrar_contrato` devuelve el identificador que el repositorio asignó, que es el que
+    # las dos rutas usan para construir las direcciones de evidencias y del propio reporte.
+    identificador = clave
+    token = cliente.post(
+        f"/api/analisis/{clave}/entrega/enlace", json={"activo": True}
+    ).json()["verificacion"]["token_publico"]
+
+    def _normalizar(pagina: str) -> str:
+        for direccion in (
+            f"/api/analisis/{identificador}/entrega/evidencias",
+            f"/api/publico/entregas/{token}/evidencias",
+            f"/api/analisis/{identificador}/entrega/reporte",
+            f"/verificar/{token}/reporte",
+            f"/verificar/{token}",
+            "/#/entrega",
+        ):
+            pagina = pagina.replace(direccion, "ALCANCE")
+        # El sello de generación cambia de minuto entre las dos peticiones.
+        return re.sub(r"Generado el [^·]+·", "Generado el SELLO ·", pagina)
+
+    del_supervisor = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    del_publico = cliente.get(f"/verificar/{token}/reporte").text
+    assert _normalizar(del_supervisor) == _normalizar(del_publico)
+
+
+def test_el_enlace_de_volver_del_reporte_apunta_a_una_direccion_real(entorno_api) -> None:
+    """El botón llamaba `window.close()` y además volvía atrás: hacía dos cosas opuestas."""
+    cliente, main_mod = entorno_api
+    clave, _, _ = _contrato_con_recibida_firmada(cliente, main_mod)
+    token = cliente.post(
+        f"/api/analisis/{clave}/entrega/enlace", json={"activo": True}
+    ).json()["verificacion"]["token_publico"]
+
+    pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert '<a class="btn" id="enlace-volver-reporte" href="/#/entrega">' in pagina
+    assert "window.close()" not in pagina
+
+    publico = cliente.get(f"/verificar/{token}/reporte").text
+    assert f'href="/verificar/{token}"' in publico

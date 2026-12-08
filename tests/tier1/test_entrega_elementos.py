@@ -10,6 +10,7 @@ import pytest
 from app.dominio.entrega_elementos import (
     actualizar_datos_recibida,
     avisos_de_adiciones,
+    conteo_elementos_con_adicion,
     lotes_de_adicion,
     agregar_elemento_manual,
     agregar_evidencia_elemento,
@@ -196,6 +197,33 @@ def test_items_de_adicion_sin_cantidad_util_se_reportan_en_vez_de_desaparecer() 
     avisos = avisos_de_adiciones(_expediente_base(), _detalle(()), retiro)
     assert len(avisos) == 1
     assert "Lona de protección" in avisos[0]
+
+
+def test_el_conteo_de_elementos_con_adicion_distingue_analisis_del_mismo_proceso() -> None:
+    """Es el dato que separa dos análisis idénticos en la lista: uno con adición y otro sin."""
+    # Sin modificación activa ni bitácora, nada creció: el alcance es el del contrato.
+    assert conteo_elementos_con_adicion(_expediente_base()) == 0
+    assert conteo_elementos_con_adicion(_expediente_base(), _detalle(())) == 0
+
+    # Una adición sobre un ítem del contrato y otra que entra como ítem nuevo: dos elementos.
+    informe = _detalle(
+        (
+            _item_mod(1, "Balón de voleibol profesional", "4"),
+            _item_mod(0, "Lona de protección", "3"),
+        )
+    )
+    assert conteo_elementos_con_adicion(_expediente_base(), informe) == 2
+
+    # Lo mismo registrado en la bitácora, sin detalle vigente, cuenta igual.
+    aplicada = _bitacora(
+        ((_item_mod(1, "Balón de voleibol profesional", "4"),), AHORA),
+    )
+    assert conteo_elementos_con_adicion(_expediente_base(), None, aplicada) == 1
+
+    # Un ítem que la modificación dejó en cero no cuenta: no creció el alcance.
+    assert conteo_elementos_con_adicion(
+        _expediente_base(), _detalle((_item_mod(1, "Balón de voleibol profesional", "0"),))
+    ) == 0
 
 
 def test_resincroniza_preservando_estado_y_fusiona_filas_de_adicion() -> None:

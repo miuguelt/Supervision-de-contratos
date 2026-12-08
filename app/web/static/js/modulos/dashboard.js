@@ -2,7 +2,7 @@
 
 import { abrirAnalisis, analizar, aplicarResultado, contarSeveridad } from "./analizar.js";
 import { cargarSalud } from "./api.js";
-import { ROTULOS_GENERALES, agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, formatearBytes, formatearPesos, mostrarAviso, pedir, texto, urlArchivoExpediente, urlArchivoModificacion } from "./estado.js";
+import { ROTULOS_GENERALES, agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, fechaYHora, formatearBytes, formatearPesos, mostrarAviso, pedir, plural, texto, urlArchivoExpediente, urlArchivoModificacion } from "./estado.js";
 import { eliminarSoporteModificacion } from "./informe.js";
 import { MAPA_SECCION_A_VISTA, confirmarAccion, iniciarNuevoContrato, irABloqueInforme } from "./navegacion.js";
 import { abrirVisorDesdeContrato } from "./visor.js";
@@ -747,6 +747,16 @@ export function pintarContratos() {
     return;
   }
 
+  // Varios análisis del mismo proceso se ven idénticos en la lista: hay que distinguirlos
+  // por su expediente y su fecha, o se abre el equivocado y el alcance parece incompleto.
+  const conteoPorProceso = new Map();
+  for (const f of visibles) {
+    const clave = f.numero_proceso || "";
+    if (!clave) continue;
+    conteoPorProceso.set(clave, (conteoPorProceso.get(clave) || 0) + 1);
+  }
+  const procesoRepetido = (f) => (conteoPorProceso.get(f.numero_proceso || "") || 0) > 1;
+
   for (const fila of visibles) {
     const tr = cuerpo.insertRow();
     if (fila.identificador === estado.analisis || fila.identificador === estado.borradorId) {
@@ -808,6 +818,24 @@ export function pintarContratos() {
       subCarpeta.className = "contrato-subdato";
       subCarpeta.textContent = `Carpeta: ${fila.carpeta}`;
       bloqueTitulo.append(subCarpeta);
+    }
+    if (fila.carpeta && procesoRepetido(fila)) {
+      const sufijo = String(fila.carpeta).split("__").pop();
+      const subExpediente = document.createElement("p");
+      subExpediente.className = "contrato-subdato contrato-subdato--distintivo";
+      const actualizado = fechaYHora(fila.actualizado);
+      subExpediente.textContent = actualizado
+        ? `Expediente ${sufijo} · actualizado ${actualizado}`
+        : `Expediente ${sufijo}`;
+      bloqueTitulo.append(subExpediente);
+    }
+    const conAdicion = Number(fila.elementos_con_adicion || 0);
+    if (conAdicion > 0) {
+      const insignia = document.createElement("span");
+      insignia.className = "tarjeta__insignia entrega-badge--adicion";
+      insignia.textContent = `Con adición (${conAdicion})`;
+      insignia.title = `${plural(conAdicion, "elemento")} con cantidad adicionada en la entrega.`;
+      bloqueTitulo.append(insignia);
     }
     const parrafoObjeto = document.createElement("p");
     parrafoObjeto.className = "prosa";

@@ -26,10 +26,76 @@ Interfaz sobria, luminosa y de alta legibilidad para sesiones prolongadas de lec
 
 ## Regla de ancho, composición y legibilidad (Regla 7.4)
 
-- Toda prosa (`.prosa`, `p`, `li`, `dd`, `legend`, `caption`) ocupa el `100 %` del ancho interno disponible de su región (`inline-size: 100%`, `max-inline-size: 100%`, `min-inline-size: 0`).
-- La justificación (`text-align: justify; text-align-last: start`) se activa mediante consultas de contenedor (`@container (min-inline-size: 40rem)`) según el ancho real de la región, nunca del ancho de pantalla.
-- División silábica desactivada (`hyphens: none`), envoltura natural (`white-space: normal; word-break: normal`) y cero truncamiento de texto natural.
+La política vive en `app/web/static/css/modulos/base.css` y sus valores en
+`app/web/static/css/modulos/tokens.css`. Es una sola regla para toda la aplicación.
+
+### Qué es prosa y qué no
+
+- **Un encabezado es una etiqueta corta.** `h1`–`h6` nombran una sección; nunca contienen un
+  párrafo. El límite práctico son 20 palabras, y la prueba Tier 4
+  `test_ningun_encabezado_es_un_parrafo` lo hace cumplir en todas las vistas.
+- **Todo texto narrativo lleva la clase `.prosa`.** Esa clase es el contrato: es lo que
+  recibe justificación, separación silábica, interlineado y ritmo de párrafo.
+- Cuando los datos traen una descripción extensa en un solo campo,
+  `app/web/static/js/modulos/texto.js` la separa con `dividirDescripcion()` en un título
+  breve para el encabezado y un detalle que se pinta como `<p class="prosa">`.
+
+### Composición
+
+- Toda prosa (`.prosa`, `p`, `li`, `dd`, `legend`, `caption`) ocupa el `100 %` del ancho
+  interno disponible de su región (`inline-size: 100%`, `max-inline-size: 100%`,
+  `min-inline-size: 0`). La medida acotada (`--prosa-medida`) es opcional y se pide con
+  `.prosa--medida`.
+- La justificación (`text-align: justify; text-align-last: start`) y la separación silábica
+  (`hyphens: auto`, habilitada por `lang="es-CO"`) se activan mediante consultas de
+  contenedor (`@container (min-inline-size: 30rem)`) según el ancho real de la región, nunca
+  del ancho de pantalla. Por debajo de ese umbral el texto se alinea a la izquierda y no se
+  divide en sílabas.
+- `text-wrap: pretty` en la prosa evita líneas viudas; `text-wrap: balance` reparte los
+  encabezados de varias líneas.
+- Excepciones declaradas: `.prosa--izquierda` y `.prosa--compacta` nunca se justifican.
+  Cualquier otra excepción se agrega a la lista de elementos no narrativos de `base.css`.
+- Envoltura natural (`white-space: normal; word-break: normal`) y cero truncamiento de texto
+  natural. Un detalle muy largo se pliega con `line-clamp` y un botón «Ver más» accesible,
+  nunca se recorta con puntos suspensivos sin salida.
 - Tablas amplias contenidas en `.tabla-contenedor` con desplazamiento horizontal propio.
+
+### Regiones contenedoras
+
+Una consulta `@container` sin contenedor ancestro es **siempre falsa**: la prosa pierde la
+justificación en silencio. Toda región que contenga prosa debe declarar
+`container-type: inline-size`, bien por su componente, bien con la utilidad `.region-prosa`.
+La prueba Tier 4 `test_toda_prosa_vive_en_una_region_contenedora` convierte esa falla
+invisible en una falla visible.
+
+El umbral de 30rem está repetido en `base.css` y en las pruebas Tier 4 porque las consultas
+`@container` no admiten variables CSS en su condición. El token
+`--prosa-umbral-justificado` documenta el valor; si cambia, debe cambiar en los tres sitios.
+
+## Reporte imprimible de entrega
+
+El reporte de entrega (`app/web/static/css/modulos/reporte_entrega.css`) se sirve
+autocontenido: se imprime, se guarda como PDF y se abre desde el enlace público sin red. Por
+eso su CSS se incrusta en el render en lugar de enlazarse, no entra al barril `estilos.css` y
+declara su propio `:root`.
+
+- **Los ocho colores del reporte son los canónicos de esta paleta.** No quedan divergencias.
+- **El ámbar `--pendiente-fondo: #fff8d6` se neutraliza a blanco dentro de `@media print`.**
+  En pantalla significa «pendiente», como en el resto de la aplicación; impreso, una celda
+  ámbar en cada fila pendiente lee como resaltador y gasta tóner en un acta que se imprime
+  completa.
+- **Los fondos decorativos se imprimen en blanco, no se fuerzan con `print-color-adjust`.**
+  El acta sale igual esté o no marcado «Gráficos de fondo» en el diálogo de impresión. El
+  estado de cada elemento lo portan el color del texto, el borde `currentColor` de la
+  insignia y la marca `●` / `◐` / `○` de `.insignia__marca`, nunca el relleno.
+- **El papel usa `@page { size: auto; margin: 14mm 12mm 16mm }`.** Lo que descuadraba el acta
+  entre equipos eran los márgenes; fijar `size: A4` inhabilita el selector de papel de Chrome
+  y rompería un flujo institucional en carta.
+- La envoltura de tablas anchas se llama `.tabla-contenedor`, igual que en el resto de la
+  aplicación, y el umbral de justificación es el canónico de 30rem.
+
+Los ocho colores están ratcheteados por
+`tests/tier3/test_reporte_entrega_estilos.py::test_los_tokens_del_reporte_siguen_siendo_los_mismos_de_antes`.
 
 ## Contratos de estabilidad (Pruebas Tier 4)
 

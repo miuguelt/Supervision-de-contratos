@@ -32,4 +32,17 @@
   /* Geometría del marco de aplicación */
   --ancho-sidebar: 16.5rem;
   --ancho-sidebar-colapsada: 4.5rem;
+
+  /* Composición de prosa (Regla 7.4). Fuente única de la política de párrafos. */
+  --prosa-interlineado: 1.6;
+  --prosa-separacion: 0.65rem;
+  --prosa-medida: 68ch;
+  --prosa-plegado-lineas: 4;
+  /*
+    Umbral de justificación: una región se justifica desde 30rem (480 px) de ancho.
+    Las consultas @container no admiten variables en su condición, así que el valor
+    se repite literalmente en base.css y en las pruebas Tier 4. Si cambia acá,
+    debe cambiar en los dos sitios.
+  */
+  --prosa-umbral-justificado: 30rem;
 }

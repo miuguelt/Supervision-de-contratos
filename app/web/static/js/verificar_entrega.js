@@ -10,6 +10,7 @@ import {
   abrirVisorFotos,
   prepararArchivosParaSubida,
 } from "./modulos/entrega_captura.js";
+import { construirTituloYDescripcion } from "./modulos/texto.js";
 
 const CLAVE_VERIFICADOR = "cgao_entrega_verificador";
 
@@ -721,10 +722,10 @@ function pintarEntregaPublica({ preservarScroll = false } = {}) {
       cabecera.className = "entrega-tarjeta__cabecera";
 
       const info = document.createElement("div");
-      info.className = "entrega-tarjeta__info";
-      const titulo = document.createElement("h3");
-      titulo.textContent = `${elem.numero}. ${elem.descripcion}`;
-      info.append(titulo);
+      info.className = "entrega-tarjeta__info region-prosa";
+      const { encabezado, descripcion } = construirTituloYDescripcion(elem);
+      info.append(encabezado);
+      if (descripcion) info.append(descripcion);
 
       const estadoBadge = document.createElement("span");
       estadoBadge.className = `tarjeta__insignia entrega-badge--${elem.estado}`;
