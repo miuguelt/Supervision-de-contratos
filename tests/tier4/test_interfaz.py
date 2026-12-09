@@ -15,6 +15,15 @@ import pytest
 pytestmark = pytest.mark.tier4
 
 ANCHOS = (320, 390, 768, 1440, 1920, 2560)
+
+# Contenedores y modificadores que base.css declara como excepción de la política de prosa:
+# conservan la alineación propia de su función y no dividen palabras. Es el espejo de la
+# lista de elementos no narrativos de «app/web/static/css/modulos/base.css».
+EXCEPCIONES_PROSA = (
+    ".prosa--izquierda, .prosa--compacta, nav, [role='tablist'], .barra-lateral, "
+    ".barra-superior, .vacio, .vista-vacia, .zona-carga__etiqueta, .entrega-cifra, "
+    ".entrega-metrica, .resumen__ficha, table"
+)
 EVIDENCIA = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "evidencia"
 )
@@ -51,8 +60,44 @@ _ABRIR_ANALISIS = r"""async (clave) => {
 }"""
 
 
+_ESTADO_NAVEGACION = r"""() => {
+    const vistas = [...document.querySelectorAll('main .vista')]
+        .filter((vista) => !vista.hidden)
+        .map((vista) => vista.id);
+    const tarjetas = [...document.querySelectorAll('section.tarjeta[data-colapsable="true"]')]
+        .map((seccion) => {
+            const boton = seccion.querySelector('.tarjeta__alternar');
+            const abierta = boton ? boton.getAttribute('aria-expanded') : 'sin-boton';
+            return seccion.id + ':' + (seccion.hidden ? 'oculta' : 'visible') + '/' + abierta;
+        });
+    return 'ruta=' + location.hash
+        + ' vistas a la vista=[' + vistas.join(', ') + ']'
+        + ' tarjetas=[' + tarjetas.join(', ') + ']';
+}"""
+
+
+def _clic_visible(pagina, selector: str) -> None:
+    """Hace clic en un control y, si no llega a estar a la vista, dice qué lo tapaba.
+
+    Playwright informa «element is not visible» y nombra el control, no lo que lo oculta. Como
+    la aplicación pinta por partes, el motivo real suele ser que la vista o la tarjeta que
+    contiene el control cambió de estado después de que la navegación se dio por buena, y el
+    mensaje manda a revisar el botón en vez de la navegación que se perdió.
+    """
+    from playwright.sync_api import TimeoutError as TiempoAgotadoPlaywright
+
+    try:
+        pagina.wait_for_selector(selector, state="visible")
+    except TiempoAgotadoPlaywright as error:  # pragma: no cover - solo al fallar
+        pytest.fail(
+            f"El control «{selector}» nunca llegó a estar a la vista. "
+            f"{pagina.evaluate(_ESTADO_NAVEGACION)}. Detalle: {error}"
+        )
+    pagina.click(selector)
+
+
 def _ir_a_vista(pagina, id_vista: str) -> None:
-    pagina.click(f".nav-vista[data-vista-destino='{id_vista}']")
+    _clic_visible(pagina, f".nav-vista[data-vista-destino='{id_vista}']")
     pagina.wait_for_selector(f"#{id_vista}:not([hidden])", timeout=10000)
 
 
@@ -65,10 +110,10 @@ def _activar_bloque_informe(pagina, id_bloque: str) -> None:
 
 def _analizar_el_ejemplo(pagina) -> None:
     _ir_a_vista(pagina, "vista-cargar")
-    pagina.click("#boton-ejemplo")
+    _clic_visible(pagina, "#boton-ejemplo")
     pagina.wait_for_selector("#documentos:not([hidden])", timeout=180000)
     _ir_a_vista(pagina, "vista-analizar")
-    pagina.click("#boton-analizar")
+    _clic_visible(pagina, "#boton-analizar")
     pagina.wait_for_selector("#seccion-hallazgos:not([hidden])", state="attached", timeout=180000)
 
 
@@ -957,6 +1002,12 @@ def test_no_hay_desplazamiento_horizontal_accidental(pagina, ancho: int) -> None
 
 @pytest.mark.parametrize("ancho", ANCHOS)
 def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
+    """La prosa llena el interior de su región y se justifica en cualquier ancho.
+
+    La justificación y la separación silábica ya no dependen de un umbral de ancho: se
+    aplican de 320 px en adelante. Solo conservan la alineación inicial las excepciones
+    que base.css declara, recogidas en «EXCEPCIONES_PROSA».
+    """
     pagina.set_viewport_size({"width": ancho, "height": 900})
     pagina.wait_for_timeout(150)
 
@@ -964,33 +1015,42 @@ def test_la_prosa_ocupa_el_ancho_de_su_region(pagina, ancho: int) -> None:
     assert idioma.lower().startswith("es")
 
     medidas = pagina.evaluate(
-        """() => Array.from(document.querySelectorAll('main p.prosa')).map((p) => {
+        f"""() => Array.from(document.querySelectorAll('main p.prosa')).map((p) => {{
             const estilo = getComputedStyle(p);
             const estiloRegion = getComputedStyle(p.parentElement);
             // clientWidth ya excluye los bordes de la región; solo falta descontar su relleno.
             const interior = p.parentElement.clientWidth
                 - parseFloat(estiloRegion.paddingLeft)
                 - parseFloat(estiloRegion.paddingRight);
-            return {
+            return {{
+                clase: p.className,
+                region: p.parentElement.className,
+                texto: (p.textContent || '').trim().slice(0, 60),
                 ancho: p.getBoundingClientRect().width,
                 interior,
                 alineacion: estilo.textAlign,
                 division: estilo.hyphens,
                 corte: estilo.wordBreak,
-            };
-        })"""
+                excepcion: Boolean(p.closest({EXCEPCIONES_PROSA!r})),
+            }};
+        }})"""
     )
 
     assert medidas
     for medida in medidas:
-        assert medida["ancho"] >= medida["interior"] - 1
-        assert medida["corte"] == "normal"
-        if medida["interior"] >= 480:
-            assert medida["alineacion"] == "justify"
-            assert medida["division"] == "auto"
+        detalle = (
+            f"párrafo «{medida['texto']}» con clases «{medida['clase']}» "
+            f"dentro de «{medida['region']}»"
+        )
+        assert medida["ancho"] >= medida["interior"] - 1, detalle
+        assert medida["corte"] == "normal", detalle
+        if medida["excepcion"]:
+            # Excepción declarada en base.css: conserva su alineación propia.
+            assert medida["alineacion"] == "start", detalle
+            assert medida["division"] == "none", detalle
         else:
-            assert medida["alineacion"] == "start"
-            assert medida["division"] == "none"
+            assert medida["alineacion"] == "justify", detalle
+            assert medida["division"] == "auto", detalle
 
     no_narrativos = pagina.evaluate(
         """() => Array.from(
@@ -1043,11 +1103,12 @@ def test_ningun_encabezado_es_un_parrafo(pagina) -> None:
 
 
 def test_toda_prosa_vive_en_una_region_contenedora(pagina) -> None:
-    """La justificación depende de una consulta @container sin contenedor ancestro.
+    """Toda prosa vive dentro de una región declarada como contenedor de consulta.
 
-    Una consulta @container sin contenedor es siempre falsa, así que un párrafo
-    fuera de una región contenedora pierde la justificación en silencio. Esta
-    prueba convierte esa falla invisible en una falla visible.
+    Una consulta @container sin contenedor ancestro es siempre falsa. La justificación
+    ya no depende de una de ellas, pero los componentes sí ajustan su composición al
+    ancho real de la región, así que un párrafo fuera de una región contenedora
+    quedaría fuera de esos ajustes en silencio. Esta prueba lo vuelve visible.
     """
     pagina.set_viewport_size({"width": 1440, "height": 900})
     pagina.wait_for_timeout(150)
@@ -1958,7 +2019,7 @@ def test_tarjetas_agrupadas_y_descarga_en_seccion_7_y_paso_1(pagina, tmp_path) -
 
     _ir_a_vista(pagina, "vista-cargar")
     pagina.set_input_files("#archivos", [str(cotizacion_orig), str(factura_orig)])
-    pagina.click("#boton-cargar")
+    _clic_visible(pagina, "#boton-cargar")
     pagina.wait_for_selector("#documentos:not([hidden])", timeout=30000)
 
     # Tarjetas agrupadas en Paso 1 y filtro rápido

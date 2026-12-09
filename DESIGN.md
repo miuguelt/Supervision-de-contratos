@@ -47,10 +47,9 @@ La política vive en `app/web/static/css/modulos/base.css` y sus valores en
   `min-inline-size: 0`). La medida acotada (`--prosa-medida`) es opcional y se pide con
   `.prosa--medida`.
 - La justificación (`text-align: justify; text-align-last: start`) y la separación silábica
-  (`hyphens: auto`, habilitada por `lang="es-CO"`) se activan mediante consultas de
-  contenedor (`@container (min-inline-size: 30rem)`) según el ancho real de la región, nunca
-  del ancho de pantalla. Por debajo de ese umbral el texto se alinea a la izquierda y no se
-  divide en sílabas.
+  (`hyphens: auto`, habilitada por `lang="es-CO"`) se aplican en **cualquier ancho de
+  región**, desde 320 px. No hay umbral: la prosa de una tarjeta en celular se compone igual
+  que la de un informe en escritorio.
 - `text-wrap: pretty` en la prosa evita líneas viudas; `text-wrap: balance` reparte los
   encabezados de varias líneas.
 - Excepciones declaradas: `.prosa--izquierda` y `.prosa--compacta` nunca se justifican.
@@ -62,15 +61,33 @@ La política vive en `app/web/static/css/modulos/base.css` y sus valores en
 
 ### Regiones contenedoras
 
-Una consulta `@container` sin contenedor ancestro es **siempre falsa**: la prosa pierde la
-justificación en silencio. Toda región que contenga prosa debe declarar
-`container-type: inline-size`, bien por su componente, bien con la utilidad `.region-prosa`.
-La prueba Tier 4 `test_toda_prosa_vive_en_una_region_contenedora` convierte esa falla
-invisible en una falla visible.
+Una consulta `@container` sin contenedor ancestro es **siempre falsa**. La justificación ya
+no depende de una de ellas, pero los componentes sí ajustan su composición al ancho real de
+la región, así que toda región que contenga prosa debe declarar `container-type: inline-size`,
+bien por su componente, bien con la utilidad `.region-prosa`. La prueba Tier 4
+`test_toda_prosa_vive_en_una_region_contenedora` convierte esa falla invisible en una falla
+visible.
 
-El umbral de 30rem está repetido en `base.css` y en las pruebas Tier 4 porque las consultas
-`@container` no admiten variables CSS en su condición. El token
-`--prosa-umbral-justificado` documenta el valor; si cambia, debe cambiar en los tres sitios.
+### Apilar antes que comprimir
+
+En un contenedor estrecho las regiones se apilan antes de comprimir las palabras. La tarjeta
+de elemento de entrega (`.entrega-tarjeta`, que es su propio contenedor de consulta) lo
+resuelve en `app/web/static/css/modulos/entrega.css` con `@container (max-inline-size: 30rem)`:
+la región de texto pasa a `flex-basis: 100%`, las insignias de estado suben a su propio
+renglón con `order: -1`, el botón de recibido baja con `order: 1` y la banda de cifras
+(`.entrega-metricas-grid`) baja a dos columnas, con la cifra que trae desglose ocupando la
+fila completa. Sin esa regla, en un celular de 390 px la insignia se quedaba con cerca de un
+tercio del ancho de la tarjeta y la descripción se leía en una columna de ~246 px.
+
+### Decisión registrada: justificación sin umbral
+
+La sección 7.4 canónica prescribe justificar solo cuando la región de lectura alcanza las
+`30rem`. Este proyecto justifica en todo ancho por decisión explícita del usuario del
+**2026-12-08**, tomada al revisar la vista celular del enlace público de entrega. El token
+`--prosa-umbral-justificado` se retiró de `tokens.css` por quedar sin uso, y las pruebas
+Tier 4 `test_la_prosa_ocupa_el_ancho_de_su_region` y
+`test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado` exigen ahora `justify` en los
+seis anchos de referencia. El estándar del workspace DevBrain no se modificó.
 
 ## Reporte imprimible de entrega
 
@@ -92,7 +109,7 @@ declara su propio `:root`.
   entre equipos eran los márgenes; fijar `size: A4` inhabilita el selector de papel de Chrome
   y rompería un flujo institucional en carta.
 - La envoltura de tablas anchas se llama `.tabla-contenedor`, igual que en el resto de la
-  aplicación, y el umbral de justificación es el canónico de 30rem.
+  aplicación, y la prosa del acta sigue la misma política: justificada en todo ancho.
 
 Los ocho colores están ratcheteados por
 `tests/tier3/test_reporte_entrega_estilos.py::test_los_tokens_del_reporte_siguen_siendo_los_mismos_de_antes`.

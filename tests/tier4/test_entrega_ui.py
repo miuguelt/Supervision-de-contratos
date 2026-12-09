@@ -556,9 +556,11 @@ def test_entrega_movil_responsividad_tira_previa_galeria_y_respaldo_camara(
 def test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado(pagina, servidor) -> None:
     """La descripción extensa de un elemento es prosa, no un encabezado.
 
-    En escritorio la región supera las 30rem y el párrafo debe quedar justificado
-    con separación silábica; en móvil la región es estrecha y debe alinearse a la
-    izquierda. En ningún caso el encabezado puede contener el párrafo completo.
+    El párrafo queda justificado con separación silábica en cualquier ancho, y su
+    región ocupa el interior completo de la tarjeta: en celular la insignia de estado
+    sube a su propio renglón en lugar de robarle la columna al texto. La banda de
+    cifras baja a dos columnas en tarjetas angostas. En ningún caso el encabezado
+    puede contener el párrafo completo.
     """
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
@@ -584,17 +586,30 @@ def test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado(pagina, servid
             document.querySelectorAll('#pub-lista p.entrega-tarjeta__descripcion')
         ).map((p) => {
             const estilo = getComputedStyle(p);
+            const tarjeta = p.closest('.entrega-tarjeta');
+            const estiloTarjeta = getComputedStyle(tarjeta);
+            // clientWidth ya excluye los bordes; solo falta descontar el relleno.
+            const interiorTarjeta = tarjeta.clientWidth
+                - parseFloat(estiloTarjeta.paddingLeft)
+                - parseFloat(estiloTarjeta.paddingRight);
             return {
                 clase: p.className,
                 alineacion: estilo.textAlign,
                 division: estilo.hyphens,
                 anchoRegion: p.closest('.entrega-tarjeta__info').clientWidth,
+                interiorTarjeta,
             };
         });
-        return { encabezados, parrafos };
+        const cifras = Array.from(
+            document.querySelectorAll('#pub-lista .entrega-metricas-grid')
+        ).map((g) => getComputedStyle(g).gridTemplateColumns
+            .trim()
+            .split(/\s+/)
+            .filter((v) => parseFloat(v) > 0).length);
+        return { encabezados, parrafos, cifras };
     }"""
 
-    for ancho, espera_justificado in ((1280, True), (390, False)):
+    for ancho, columnas_cifras in ((1280, 3), (390, 2)):
         contexto = pagina.context.browser.new_context(viewport={"width": ancho, "height": 900})
         try:
             pag = contexto.new_page()
@@ -613,11 +628,22 @@ def test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado(pagina, servid
             assert datos["parrafos"], "Ningún elemento expuso su descripción como prosa."
             for parrafo in datos["parrafos"]:
                 assert "prosa" in parrafo["clase"]
-                if espera_justificado and parrafo["anchoRegion"] >= 480:
-                    assert parrafo["alineacion"] == "justify"
-                    assert parrafo["division"] == "auto"
-                elif parrafo["anchoRegion"] < 480:
-                    assert parrafo["alineacion"] == "start"
-                    assert parrafo["division"] == "none"
+                assert parrafo["alineacion"] == "justify"
+                assert parrafo["division"] == "auto"
+                if parrafo["interiorTarjeta"] <= 480:
+                    # Tarjeta angosta: las insignias se apilan y el texto toma todo el ancho.
+                    assert parrafo["anchoRegion"] >= parrafo["interiorTarjeta"] - 1, (
+                        f"A {ancho} px la descripción solo dispone de "
+                        f"{parrafo['anchoRegion']} px dentro de una tarjeta de "
+                        f"{parrafo['interiorTarjeta']} px de interior: la insignia de "
+                        "estado le está robando la columna."
+                    )
+
+            assert datos["cifras"], "Ningún elemento mostró su banda de cifras."
+            for columnas in datos["cifras"]:
+                assert columnas == columnas_cifras, (
+                    f"A {ancho} px la banda de cifras tiene {columnas} columnas y se "
+                    f"esperaban {columnas_cifras}."
+                )
         finally:
             contexto.close()

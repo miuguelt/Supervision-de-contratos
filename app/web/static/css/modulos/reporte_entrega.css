@@ -131,28 +131,22 @@ body {
   padding: 1.5rem 1.75rem;
 }
 
+/*
+  Misma política de composición que la aplicación: la prosa del acta se justifica en
+  cualquier ancho de región, con separación silábica apoyada en «lang="es-CO"».
+*/
 :where(.hoja p, .hoja li, .hoja dd) {
   inline-size: 100%;
   max-inline-size: 100%;
   min-inline-size: 0;
-  text-align: start;
+  text-align: justify;
   text-align-last: start;
   text-justify: inter-word;
   white-space: normal;
   word-break: normal;
   overflow-wrap: break-word;
-  hyphens: none;
-  -webkit-hyphens: none;
-}
-
-@container (min-inline-size: 30rem) {
-  :where(.hoja p, .hoja li, .hoja dd) {
-    text-align: justify;
-    text-align-last: start;
-    text-justify: inter-word;
-    hyphens: auto;
-    -webkit-hyphens: auto;
-  }
+  hyphens: auto;
+  -webkit-hyphens: auto;
 }
 
 h1,

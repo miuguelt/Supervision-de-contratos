@@ -311,6 +311,41 @@ a.boton {
   font-weight: 700;
 }
 
+/*
+  Tarjeta angosta (celular o lista estrecha): las regiones se apilan antes de comprimir el
+  texto, como pide la Regla 7.4. El título y la descripción toman el ancho completo de la
+  tarjeta; las insignias de estado suben a su propio renglón y el botón de recibido baja,
+  para que el orden visual sea estado, texto y acción. En la vista pública las insignias
+  cuelgan de la cabecera, y en la del supervisor van dentro de «entrega-tarjeta__estado-grupo»:
+  por eso se ordenan los dos casos.
+*/
+@container (max-inline-size: 30rem) {
+  .entrega-tarjeta__cabecera {
+    justify-content: flex-start;
+  }
+
+  .entrega-tarjeta__info {
+    flex-basis: 100%;
+  }
+
+  .entrega-tarjeta__cabecera > .tarjeta__insignia,
+  .entrega-tarjeta__cabecera > .entrega-tarjeta__estado-grupo {
+    order: -1;
+  }
+
+  .entrega-tarjeta__cabecera > .entrega-chulo {
+    order: 1;
+  }
+
+  .entrega-metricas-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .entrega-metrica--adicion {
+    grid-column: 1 / -1;
+  }
+}
+
 .entrega-tarjeta__controles {
   display: grid;
   grid-template-columns: minmax(min(100%, 10.5rem), auto) minmax(min(100%, 13rem), 1fr) auto;
