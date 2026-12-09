@@ -399,7 +399,7 @@ def test_informe_entrada_invalida_levanta_un_hallazgo_al_guardar(pagina) -> None
     assert "LG-12" in pagina.inner_text("#hallazgos")
 
 
-def test_informe_reinicio_recupera_el_estado_guardado(pagina) -> None:
+def test_informe_reinicio_recupera_el_estado_guardado(pagina, recargar_pagina) -> None:
     _analizar_el_ejemplo(pagina)
     _ir_a_vista(pagina, "vista-informe")
     campos = pagina.locator("#campos-generales .campo")
@@ -411,7 +411,7 @@ def test_informe_reinicio_recupera_el_estado_guardado(pagina) -> None:
     )
 
     # Se recarga la página y se recupera el análisis desde el histórico.
-    pagina.reload(wait_until="domcontentloaded")
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
@@ -688,7 +688,7 @@ def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, 
     assert "factura_extra_fe100.xml" in pagina.inner_text(".fila-detalle-contrato")
 
 
-def test_respaldo_en_interfaz_y_persistencia_de_archivo_cargado(pagina, tmp_path) -> None:
+def test_respaldo_en_interfaz_y_persistencia_de_archivo_cargado(pagina, recargar_pagina, tmp_path) -> None:
     factura = tmp_path / "soporte_persistente.xml"
     factura.write_text("<Invoice><ID>PERS-1</ID></Invoice>", encoding="utf-8")
 
@@ -698,7 +698,7 @@ def test_respaldo_en_interfaz_y_persistencia_de_archivo_cargado(pagina, tmp_path
     pagina.wait_for_selector("#documentos:not([hidden])", timeout=30000)
 
     # Recargar la página confirma que el expediente cargado quedó en SQLite antes de analizar.
-    pagina.reload(wait_until="domcontentloaded")
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico tr", timeout=15000)
     texto_historico = pagina.inner_text("#historico")
@@ -825,7 +825,7 @@ def test_la_seccion_siete_registra_el_archivo_la_advertencia_y_el_asiento(pagina
     assert "Materiales cargados" in pagina.inner_text("#modificacion-bitacora-cuerpo")
 
 
-def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> None:
+def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina, recargar_pagina) -> None:
     """Los cuatro estados de la sección 6: vacía, válida, con advertencia y reiniciada."""
     _analizar_el_ejemplo(pagina)
     _ir_a_vista(pagina, "vista-informe")
@@ -900,7 +900,7 @@ def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> N
 
     # Reinicio: tras recargar y reabrir el contrato, la sección se vuelve a pintar desde el
     # servidor, sin volver a aplicar la modificación.
-    pagina.reload(wait_until="domcontentloaded")
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
@@ -918,7 +918,7 @@ def test_el_tramite_ante_subdireccion_redacta_el_correo_y_los_pasos(pagina) -> N
     assert "Pasos del supervisor" in pagina.inner_text("#modificacion-tramite-pasos")
 
 
-def test_la_constancia_de_una_advertencia_se_guarda_y_se_puede_comprobar(pagina) -> None:
+def test_la_constancia_de_una_advertencia_se_guarda_y_se_puede_comprobar(pagina, recargar_pagina) -> None:
     _analizar_el_ejemplo(pagina)
     _ir_a_vista(pagina, "vista-informe")
     _cargar_materiales_de_la_modificacion(pagina)
@@ -957,7 +957,7 @@ def test_la_constancia_de_una_advertencia_se_guarda_y_se_puede_comprobar(pagina)
     )
 
     # Reinicio: tras recargar y reabrir el contrato, la constancia sigue ahí.
-    pagina.reload(wait_until="domcontentloaded")
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
     pagina.click("#historico button")
@@ -1752,7 +1752,7 @@ def test_la_tabla_de_fuentes_declara_que_no_consulta_al_abrir(pagina) -> None:
     pagina.click("#cerrar-modal-sistema")
 
 
-def test_comprobar_fuentes_cuatro_estados(pagina) -> None:
+def test_comprobar_fuentes_cuatro_estados(pagina, recargar_pagina) -> None:
     """Los cuatro estados del control: entrada válida, inválida, vacía y reinicio.
 
     Con las fuentes deshabilitadas, el sondeo responde 503 y la interfaz lo dice en lugar de
@@ -1780,8 +1780,7 @@ def test_comprobar_fuentes_cuatro_estados(pagina) -> None:
     assert boton.is_enabled()
 
     # Reinicio: al recargar, el aviso desaparece y el estado se vuelve a leer de /salud.
-    pagina.reload(wait_until="domcontentloaded")
-    pagina.wait_for_selector("#estado-reglas:not(:text('—'))", state="attached", timeout=15000)
+    recargar_pagina(pagina)
     assert pagina.inner_text("#aviso-comprobar-fuentes").strip() == ""
     assert pagina.inner_text("#estado-fuentes").strip() == "Deshabilitadas"
 
@@ -1807,7 +1806,7 @@ def test_la_tabla_de_fuentes_contiene_su_propio_desplazamiento(pagina) -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
+def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina, recargar_pagina) -> None:
     """Antes, el clic en «Proceso y contrato» dejaba la pantalla muda hasta un minuto.
 
     Se cubren los cuatro estados del flujo. El retraso se introduce en el transporte con
@@ -1826,11 +1825,7 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
     assert pagina.evaluate(_ESTADO_ABRIENDO) == ""
 
     _analizar_el_ejemplo(pagina)
-    pagina.reload(wait_until="domcontentloaded")
-    # El estado del sistema vive en un diálogo cerrado: se espera su presencia, no su vista.
-    pagina.wait_for_selector(
-        "#estado-reglas:not(:text('—'))", state="attached", timeout=15000
-    )
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
@@ -1914,16 +1909,12 @@ def test_abrir_un_contrato_muestra_el_testigo_de_carga(pagina) -> None:
 
 
 def test_abrir_un_contrato_no_pide_la_segunda_fase_si_el_inventario_esta_al_dia(
-    pagina,
+    pagina, recargar_pagina
 ) -> None:
     """El inventario que deja la carga del expediente evita la segunda fase al reabrirlo."""
     _analizar_el_ejemplo(pagina)
     pagina.evaluate("() => window.localStorage.removeItem('cgao_contrato_activo')")
-    pagina.reload(wait_until="domcontentloaded")
-    # El estado del sistema vive en un diálogo cerrado: se espera su presencia, no su vista.
-    pagina.wait_for_selector(
-        "#estado-reglas:not(:text('—'))", state="attached", timeout=15000
-    )
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 
@@ -1942,7 +1933,7 @@ def test_abrir_un_contrato_no_pide_la_segunda_fase_si_el_inventario_esta_al_dia(
     assert int(pagina.inner_text("#resumen-total-documentos")) > 0
 
 
-def test_la_segunda_fase_completa_la_tabla_de_documentos(pagina) -> None:
+def test_la_segunda_fase_completa_la_tabla_de_documentos(pagina, recargar_pagina) -> None:
     """Cuando el contrato no trae inventario, la tabla se puebla ya y la segunda fase la refina.
 
     La respuesta de la primera fase se reescribe al vuelo para que diga que el inventario está
@@ -1953,11 +1944,7 @@ def test_la_segunda_fase_completa_la_tabla_de_documentos(pagina) -> None:
 
     _analizar_el_ejemplo(pagina)
     pagina.evaluate("() => window.localStorage.removeItem('cgao_contrato_activo')")
-    pagina.reload(wait_until="domcontentloaded")
-    # El estado del sistema vive en un diálogo cerrado: se espera su presencia, no su vista.
-    pagina.wait_for_selector(
-        "#estado-reglas:not(:text('—'))", state="attached", timeout=15000
-    )
+    recargar_pagina(pagina)
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico button", timeout=30000)
 

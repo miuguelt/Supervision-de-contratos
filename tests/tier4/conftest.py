@@ -182,30 +182,62 @@ def servidor(tmp_path_factory) -> Iterator[str]:
     bitacora.close()
 
 
-@pytest.fixture
-def pagina(servidor, page):
-    """Página abierta en la aplicación, con los errores de consola vigilados."""
+def _abrir_y_esperar_estado(page, base: str, *, recargar: bool) -> None:
+    """Deja la página cargada y con el estado del sistema ya pintado.
+
+    Espera primero a que el servidor conteste rápido y solo después navega, para que el plazo
+    de la interfaz se gaste midiendo la interfaz y no haciendo cola. Sirve igual al abrir la
+    aplicación y al recargarla a mitad de prueba, que es cuando el servidor viene de analizar
+    un expediente completo y más tarda en contestar su estado.
+    """
     from playwright.sync_api import TimeoutError as TiempoAgotadoPlaywright
 
-    latencia = _esperar_servidor_disponible(servidor)
-    errores: list[str] = []
-    page.on("pageerror", lambda error: errores.append(str(error)))
-    # El plazo rige toda la prueba y no solo estas dos esperas: así una máquina cargada se
-    # atiende subiendo una variable de entorno, sin editar prueba por prueba.
-    page.set_default_timeout(PLAZO_INTERFAZ_MS)
-    page.goto(servidor, wait_until="domcontentloaded")
+    latencia = _esperar_servidor_disponible(base)
+    if recargar:
+        page.reload(wait_until="domcontentloaded")
+    else:
+        page.goto(base, wait_until="domcontentloaded")
     try:
-        page.wait_for_selector("#estado-reglas:not(:text('—'))", state="attached")
+        # El estado del sistema vive en un diálogo cerrado: se espera su presencia, no su vista.
+        page.wait_for_selector(
+            "#estado-reglas:not(:text('—'))", state="attached", timeout=PLAZO_INTERFAZ_MS
+        )
         # El histórico se pide aparte y llega después del estado: sin esta espera, una prueba
         # que lo lea de inmediato encuentra la tabla todavía vacía.
-        page.wait_for_selector("#historico tr", state="attached")
+        page.wait_for_selector("#historico tr", state="attached", timeout=PLAZO_INTERFAZ_MS)
     except TiempoAgotadoPlaywright as error:  # pragma: no cover - servidor saturado
         pytest.fail(
             "La aplicación no terminó de pintar su estado inicial dentro de "
             f"{PLAZO_INTERFAZ_MS} ms. La consulta de estado tardó {latencia:.1f} s antes de "
-            f"abrir la página; el estado de reglas dice "
+            f"cargar la página; el estado de reglas dice "
             f"{page.inner_text('#estado-reglas')!r} y el histórico tiene "
             f"{page.locator('#historico tr').count()} filas. Detalle: {error}"
         )
+
+
+@pytest.fixture
+def pagina(servidor, page):
+    """Página abierta en la aplicación, con los errores de consola vigilados."""
+    errores: list[str] = []
+    page.on("pageerror", lambda error: errores.append(str(error)))
+    # El plazo rige toda la prueba y no solo las esperas del arnés: así una máquina cargada se
+    # atiende subiendo una variable de entorno, sin editar prueba por prueba.
+    page.set_default_timeout(PLAZO_INTERFAZ_MS)
+    _abrir_y_esperar_estado(page, servidor, recargar=False)
     yield page
     assert not errores, f"La página lanzó errores de JavaScript: {errores}"
+
+
+@pytest.fixture
+def recargar_pagina(servidor):
+    """Recarga la aplicación con la misma espera del arnés, para usarla dentro de una prueba.
+
+    Una prueba que recarga por su cuenta vuelve a depender de que el servidor conteste su
+    estado a tiempo, justo después de haberle dado trabajo pesado. Con esta espera el fallo,
+    si llega, habla del servidor y no de un selector que nunca apareció.
+    """
+
+    def recargar(page) -> None:
+        _abrir_y_esperar_estado(page, servidor, recargar=True)
+
+    return recargar
