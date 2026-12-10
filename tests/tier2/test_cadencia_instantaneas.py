@@ -86,7 +86,17 @@ def test_la_instantanea_en_disco_fija_la_cadencia_tras_reiniciar(escenario) -> N
 
     recien_arrancado = ServicioRespaldos(raiz=respaldos.raiz, max_instantaneas=5)
     assert recien_arrancado.instantanea_vencida(900) is False
-    assert recien_arrancado.instantanea_vencida(0.001) is True
+
+    # El paquete se envejece en disco en lugar de comparar contra un intervalo de un
+    # milisegundo. En Windows «time.time()» avanza a saltos de unos quince milisegundos, así
+    # que una instantánea recién escrita puede medir cero segundos de antigüedad y parecer más
+    # nueva que cualquier intervalo diminuto. Con la fecha corrida, la rama del vencimiento se
+    # comprueba sin depender de la granularidad del reloj.
+    paquete = os.path.join(recien_arrancado.carpeta_instantaneas, _instantaneas(respaldos)[0])
+    envejecido = time.time() - 5.0
+    os.utime(paquete, (envejecido, envejecido))
+
+    assert recien_arrancado.instantanea_vencida(1) is True
 
 
 def test_la_copia_caliente_se_sincroniza_aunque_no_toque_el_paquete(escenario) -> None:

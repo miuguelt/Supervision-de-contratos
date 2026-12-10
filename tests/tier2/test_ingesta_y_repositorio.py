@@ -581,6 +581,55 @@ def test_organizar_carpeta_y_respaldos_verificados(tmp_path, expediente_minimo) 
         respaldos.restaurar_zip(bufer.getvalue(), repo, expedientes)
 
 
+def test_el_respaldo_no_copia_los_temporales_ni_muere_si_un_archivo_desaparece(
+    tmp_path, expediente_minimo
+) -> None:
+    """La copia caliente recorre el almacén vivo, que cambia mientras se copia.
+
+    «guardar_inventario» escribe un «.tmp» y lo renombra enseguida, así que el recorrido podía
+    listar un archivo que ya no estaba al abrirlo y «POST /api/respaldos/crear» respondía 500.
+    El manifiesto y el paquete .zip ya saltaban los «.tmp»; la copia del árbol, no.
+    """
+    from app.adaptadores.repositorio_sqlite import RepositorioSqlite
+    from app.servicios.respaldos import ServicioRespaldos, _copiar_si_cambia
+
+    almacen = tmp_path / "almacen"
+    expedientes = Expedientes(raiz=str(almacen))
+    exp_id = expedientes.crear()
+    expedientes.guardar_carga(exp_id, "estudio.pdf", b"%PDF-1.4 contenido")
+    carpeta = expedientes.organizar_carpeta(exp_id, "MC-RS-CGAO-077/2026")
+
+    repo = RepositorioSqlite(str(tmp_path / "datos" / "supervision.db"))
+    repo.preparar()
+    analisis = analisis_de_prueba(expediente_minimo)
+    analisis.metadatos["carpeta"] = carpeta
+    repo.guardar(analisis)
+
+    # Un temporal a medio escribir, como el que deja el inventario de documentos.
+    salidas = os.path.join(expedientes.ruta(carpeta), "salidas")
+    os.makedirs(salidas, exist_ok=True)
+    temporal = os.path.join(salidas, "inventario-documentos.json.4242.deadbeef.tmp")
+    with open(temporal, "w", encoding="utf-8") as archivo:
+        archivo.write("{}")
+
+    respaldos = ServicioRespaldos(raiz=str(tmp_path / "respaldos"), max_instantaneas=2)
+    estado = respaldos.sincronizar(repo, expedientes, crear_instantanea_zip=False)
+
+    assert estado["disponible"] is True
+    copiados = {
+        os.path.relpath(os.path.join(raiz, nombre), respaldos.carpeta_actual).replace("\\", "/")
+        for raiz, _, nombres in os.walk(respaldos.carpeta_actual)
+        for nombre in nombres
+    }
+    assert not [c for c in copiados if c.endswith(".tmp")], copiados
+    assert any(c.endswith("estudio.pdf") for c in copiados), copiados
+
+    # El archivo que desaparece entre el recorrido y la copia se omite, no rompe el respaldo.
+    destino = str(tmp_path / "copia" / "se-borro-en-el-camino.pdf")
+    _copiar_si_cambia(str(almacen / "se-borro-en-el-camino.pdf"), destino)
+    assert not os.path.exists(destino)
+
+
 def test_respaldos_y_sqlite_cubren_bordes_y_errores(tmp_path, expediente_minimo) -> None:
     import io
     import json

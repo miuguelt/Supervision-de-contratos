@@ -1266,16 +1266,28 @@ def test_api_contraste_secop_bajo_demanda(cliente, analisis_del_ejemplo, monkeyp
     assert cliente.post("/api/analisis/no-existe/secop/contrastar").status_code == 404
 
 
-def test_persistencia_entre_reinicios_y_respaldos_api(tmp_path, monkeypatch) -> None:
+def test_persistencia_entre_reinicios_y_respaldos_api(tmp_path) -> None:
     almacen = tmp_path / "almacen"
     datos_dir = tmp_path / "datos"
     respaldos_dir = tmp_path / "respaldos"
-    monkeypatch.setenv("SUPERVISION_ALMACEN", str(almacen))
-    monkeypatch.setenv("SUPERVISION_SQLITE_RUTA", str(datos_dir / "supervision.db"))
-    monkeypatch.setenv("SUPERVISION_RESPALDOS", str(respaldos_dir))
-    monkeypatch.setenv("SUPERVISION_MOTOR_BD", "sqlite")
-    monkeypatch.setenv("SUPERVISION_FUENTES_HABILITADAS", "")
-    monkeypatch.setenv("SUPERVISION_IA_PROVEEDOR", "ninguno")
+    # El entorno se guarda y se restaura a mano, no con «monkeypatch»: este caso recarga
+    # «app.main» dentro de su «finally», y monkeypatch deshace las variables después del
+    # cuerpo de la prueba. Con monkeypatch, esa última recarga volvía a leer las rutas
+    # temporales de este caso y dejaba «main.expedientes» y la base SQLite apuntando a ellas
+    # para el resto del módulo, que comparte un cliente de alcance de módulo. Las demás
+    # pruebas escribían entonces sus inventarios en un almacén ajeno que acumulaba carpetas,
+    # y el resultado de «_precalentar_inventarios», que tiene límite, pasaba a depender del
+    # orden de ejecución.
+    propias = {
+        "SUPERVISION_ALMACEN": str(almacen),
+        "SUPERVISION_SQLITE_RUTA": str(datos_dir / "supervision.db"),
+        "SUPERVISION_RESPALDOS": str(respaldos_dir),
+        "SUPERVISION_MOTOR_BD": "sqlite",
+        "SUPERVISION_FUENTES_HABILITADAS": "",
+        "SUPERVISION_IA_PROVEEDOR": "ninguno",
+    }
+    anteriores = {clave: os.environ.get(clave) for clave in propias}
+    os.environ.update(propias)
 
     # Simula una carpeta previa en almacen/ antes de encender la app.
     carpeta_previa = almacen / "carpeta_previa"
@@ -1347,6 +1359,11 @@ def test_persistencia_entre_reinicios_y_respaldos_api(tmp_path, monkeypatch) -> 
             )
             assert invalido.status_code == 400
     finally:
+        for clave, valor in anteriores.items():
+            if valor is None:
+                os.environ.pop(clave, None)
+            else:
+                os.environ[clave] = valor
         importlib.reload(config)
         importlib.reload(main)
 

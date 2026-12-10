@@ -70,13 +70,26 @@ def _validar_entrada_zip(nombre_entrada: str) -> tuple[str, ...]:
 
 
 def _copiar_si_cambia(origen: str, destino: str) -> None:
+    """Copia el archivo solo si cambió de tamaño o de fecha.
+
+    El recorrido va por el almacén vivo mientras la aplicación lo sigue usando, así que un
+    archivo que ``os.walk`` acaba de listar puede estar borrado cuando se va a leer. Esa
+    carrera no debe tumbar el respaldo: se omite el archivo y la próxima sincronización
+    refleja la baja.
+    """
     os.makedirs(os.path.dirname(destino), exist_ok=True)
-    if os.path.isfile(destino):
-        est_orig = os.stat(origen)
-        est_dest = os.stat(destino)
-        if est_orig.st_size == est_dest.st_size and int(est_orig.st_mtime) == int(est_dest.st_mtime):
-            return
-    shutil.copy2(origen, destino)
+    try:
+        if os.path.isfile(destino):
+            est_orig = os.stat(origen)
+            est_dest = os.stat(destino)
+            if (
+                est_orig.st_size == est_dest.st_size
+                and int(est_orig.st_mtime) == int(est_dest.st_mtime)
+            ):
+                return
+        shutil.copy2(origen, destino)
+    except FileNotFoundError:
+        return
 
 
 @dataclass
@@ -207,6 +220,14 @@ class ServicioRespaldos:
         for raiz, _, nombres in os.walk(origen):
             rel = os.path.relpath(raiz, origen)
             for nombre in nombres:
+                # Los «.tmp» son escrituras atómicas a medio camino: «guardar_inventario»
+                # crea uno y lo renombra enseguida. Copiarlos era una carrera perdida —el
+                # archivo ya no estaba cuando «shutil.copy2» lo abría, y «POST
+                # /api/respaldos/crear» moría con FileNotFoundError—, y además no describen
+                # ningún estado. El manifiesto y el paquete .zip ya los saltaban; aquí
+                # faltaba, que es donde empieza la copia caliente.
+                if nombre.endswith(".tmp"):
+                    continue
                 ruta_orig = os.path.join(raiz, nombre)
                 ruta_rel = nombre if rel == "." else os.path.join(rel, nombre)
                 esperados.add(ruta_rel)
