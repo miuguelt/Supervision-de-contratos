@@ -1162,6 +1162,64 @@ legend {
   color: var(--tinta);
 }
 
+.boton--aceptar {
+  background: var(--informativa, #1b6b45);
+  border-color: var(--informativa, #1b6b45);
+  color: #fff;
+  font-weight: 600;
+}
+
+.boton--aceptar:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.mod-etapa-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  margin-block-end: 0.75rem;
+  border-radius: calc(var(--radio) - 2px);
+  border: 1px solid var(--borde);
+}
+
+.mod-etapa-banner .prosa {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.mod-etapa-banner--previa {
+  background: var(--media-fondo);
+  border-color: #e9d4a8;
+  color: var(--media);
+}
+
+.mod-etapa-banner--formalizada {
+  background: var(--informativa-fondo);
+  border-color: color-mix(in srgb, var(--informativa) 35%, var(--borde));
+  color: var(--informativa);
+}
+
+.pago-aviso-adicion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-top: 0.7rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--media-fondo);
+  border: 1px solid #e9d4a8;
+}
+
+.pago-aviso-adicion .prosa {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
 /* ------------------------------------------------------------------ mejoras de navegación y organización */
 
 .menu-buscador {

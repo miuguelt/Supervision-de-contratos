@@ -656,6 +656,40 @@ def _valor_modificacion_efectivo(detalle: DetalleJustificacionModificacion) -> D
     return detalle.valor_modificacion or Decimal("0")
 
 
+def _adiciones_previas_sin_actual(
+    expediente: Expediente,
+    detalle: DetalleJustificacionModificacion,
+    valor_mod: Decimal,
+    es_adicion_economica: bool,
+) -> Decimal:
+    """Suma las adiciones previas formalizadas excluyendo una coincidencia de la actual ya guardada."""
+    definicion = CATALOGO_MODIFICACIONES.get(detalle.tipo)
+    nombre_actual = definicion.nombre if definicion is not None else ""
+    excluir_actual = (
+        definicion is not None
+        and detalle.estado_tramite is EstadoTramiteModificacion.FORMALIZADA
+        and es_adicion_economica
+        and valor_mod > 0
+    )
+    total = Decimal("0")
+    ya_excluida = False
+    for mod in expediente.modificaciones:
+        if mod.valor is None or mod.valor <= 0:
+            continue
+        if (
+            excluir_actual
+            and not ya_excluida
+            and mod.tipo == nombre_actual
+            and mod.valor == valor_mod
+            and mod.dias == detalle.dias_adicionales
+            and mod.nueva_fecha_terminacion == detalle.nueva_fecha_terminacion
+        ):
+            ya_excluida = True
+            continue
+        total += mod.valor
+    return total
+
+
 def analizar_viabilidad_modificacion(
     expediente: Expediente,
     informe: InformeSupervision | None,
@@ -666,14 +700,13 @@ def analizar_viabilidad_modificacion(
     valor_inicial = expediente.valor_adjudicado or (
         a_decimal(informe.valor_inicial.valor) if informe else None
     )
-    adiciones_previas = sum(
-        (m.valor for m in expediente.modificaciones if m.valor is not None and m.valor > 0),
-        Decimal("0"),
-    )
     valor_mod = _valor_modificacion_efectivo(detalle)
     es_adicion_economica = detalle.tipo in (
         TipoModificacion.ADICION_VALOR,
         TipoModificacion.ADICION_Y_PRORROGA,
+    )
+    adiciones_previas = _adiciones_previas_sin_actual(
+        expediente, detalle, valor_mod, es_adicion_economica
     )
     adicion_acumulada = adiciones_previas + (valor_mod if es_adicion_economica and valor_mod > 0 else Decimal("0"))
 

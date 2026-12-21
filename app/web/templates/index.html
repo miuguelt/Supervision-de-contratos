@@ -1123,6 +1123,13 @@
                           <option value="modificacion_administrativa">Modificación administrativa (lugar, forma de pago o cesión)</option>
                         </select>
                       </label>
+                      <label class="campo" for="modificacion-estado-tramite">
+                        <span>¿En qué etapa está esta modificación?</span>
+                        <select id="modificacion-estado-tramite">
+                          <option value="solicitud_previa">En solicitud previa (para autorizar otrosí — aún no suma al valor del contrato)</option>
+                          <option value="formalizada">Formalizada / otrosí suscrito (aceptada — suma al valor vigente, entrega y pagos)</option>
+                        </select>
+                      </label>
                     </div>
 
                     <section class="mod-tarjeta" id="modificacion-tarjeta-referencia" aria-labelledby="titulo-mod-referencia">
@@ -1298,13 +1305,6 @@
                       </summary>
                       <div class="bloque-colapsable__contenido">
                         <div class="campos">
-                          <label class="campo" for="modificacion-estado-tramite">
-                            <span>Estado del trámite en este informe</span>
-                            <select id="modificacion-estado-tramite">
-                              <option value="solicitud_previa">Solicitud previa (para autorizar otrosí — Adición/Prórroga N/A y Certificación autoriza)</option>
-                              <option value="formalizada">Seguimiento formalizado (otrosí suscrito — actualiza Valor Actual, Adición y/o Prórroga)</option>
-                            </select>
-                          </label>
                           <label class="campo" for="modificacion-modo-obligaciones">
                             <span>Estado de las obligaciones contractuales</span>
                             <select id="modificacion-modo-obligaciones">
@@ -1455,6 +1455,9 @@
                     </section>
 
                     <div class="acciones">
+                      <button type="button" class="boton boton--aceptar" id="boton-mod-formalizar">
+                        Aceptar y formalizar en el contrato
+                      </button>
                       <button type="button" class="boton boton--principal" id="boton-mod-generar">
                         Aplicar y descargar informe en Word
                       </button>

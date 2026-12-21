@@ -9,7 +9,7 @@ import { conectarEventosEntrega } from "./modulos/entrega.js";
 import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
 import { pintarHallazgos } from "./modulos/hallazgos.js";
-import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, descargarItemsExcel, exportarExcelModificacion, extraerArchivosExcelModificacion, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
+import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, descargarItemsExcel, exportarExcelModificacion, extraerArchivosExcelModificacion, formalizarModificacionEnContrato, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
 import { abrirMenuMovil, abrirModalApp, activarBloqueInforme, activarTabGuia, actualizarBuscadorNavegacion, actualizarSeccionActivaPorScroll, alternarBloquesInforme, alternarSeccion, alternarSubindiceInforme, cerrarBuscadorNavegacion, cerrarMenuMovil, cerrarModalApp, consultaEscritorioMenu, contraerTodasLasSecciones, expandirTodasLasSecciones, inicializarSidebarColapsable, iniciarNuevoContrato, irABloqueInforme, mostrarAvisoMenu, mostrarVista, navegarASeccion, obtenerIndiceResultadoBuscador, resaltarNodoTemporal, resaltarResultadoBuscador, sincronizarAccesibilidadMenu } from "./modulos/navegacion.js";
 import { abrirVisor, actualizarVisor, actualizarZoomImagen, cambiarPestanaVisor, cerrarVisor, copiarAlPortapapeles, ejecutarBusquedaVisor, limpiarBusquedaVisor, moverCoincidenciaVisor, textoCompletoVista, textoDePaginaVista } from "./modulos/visor.js";
 
@@ -874,6 +874,10 @@ function conectarEventos() {
   if (btnModParsear) btnModParsear.addEventListener("click", importarSolicitudCsvModificacion);
   const btnModSugerir = elemento("boton-mod-sugerir-tope");
   if (btnModSugerir) btnModSugerir.addEventListener("click", sugerirTopeModificacion);
+  const btnModFormalizar = elemento("boton-mod-formalizar");
+  if (btnModFormalizar) {
+    btnModFormalizar.addEventListener("click", () => formalizarModificacionEnContrato());
+  }
   const btnModGenerar = elemento("boton-mod-generar");
   if (btnModGenerar) {
     btnModGenerar.addEventListener("click", () => aplicarModificacionAlInforme({ descargarWord: true }));

@@ -2188,3 +2188,44 @@ def test_indice_bloques_y_filtros_avanzados_en_hallazgos_y_obligaciones(pagina) 
     pagina.fill("#filtro-texto-obligaciones", "seguridad")
     filtradas = pagina.locator("#obligaciones tr").count()
     assert 0 < filtradas < total_obligaciones
+
+
+def test_aceptar_y_formalizar_adicion_actualiza_valor_vigente_en_pagos(pagina) -> None:
+    """Al formalizar con un clic una adición, el valor vigente del Paso 6 suma sin duplicar."""
+    _analizar_el_ejemplo(pagina)
+    _cargar_materiales_de_la_modificacion(pagina)
+
+    # Por defecto queda en solicitud_previa: aplicar al informe conserva el valor inicial.
+    pagina.click("#boton-mod-aplicar")
+    pagina.wait_for_function(
+        "() => document.querySelector('#aviso-modificacion').textContent.includes('Modificación aplicada')",
+        timeout=30000,
+    )
+    assert "Solicitud previa" in pagina.inner_text("#modificacion-diagnostico")
+    assert pagina.is_visible("#boton-mod-formalizar")
+
+    # En Paso 6 debe advertir que hay una adición en solicitud previa y ofrecer ir a formalizarla.
+    _ir_a_vista(pagina, "vista-pago")
+    pagina.wait_for_selector(".pago-aviso-adicion", timeout=15000)
+    assert "$ 10.318.193" in pagina.inner_text(".pago-saldo") or "$10.318.193" in pagina.inner_text(".pago-saldo")
+    pagina.click("[data-accion-pago='ir-formalizar-adicion']")
+    pagina.wait_for_selector("#boton-mod-formalizar", timeout=15000)
+
+    # Aceptar y formalizar con un clic.
+    pagina.click("#boton-mod-formalizar")
+    pagina.wait_for_function(
+        "() => document.querySelector('#aviso-modificacion').textContent.includes('formalizada')",
+        timeout=30000,
+    )
+    assert pagina.input_value("#modificacion-estado-tramite") == "formalizada"
+    assert pagina.is_hidden("#boton-mod-formalizar")
+    assert "Formalizada" in pagina.inner_text("#modificacion-diagnostico")
+
+    # Al volver a Paso 6, ya no hay aviso pendiente y el valor vigente refleja la suma.
+    _ir_a_vista(pagina, "vista-pago")
+    pagina.wait_for_function(
+        "() => !document.querySelector('.pago-aviso-adicion')",
+        timeout=15000,
+    )
+    texto_saldo = pagina.inner_text(".pago-saldo")
+    assert "10.318.193" not in texto_saldo

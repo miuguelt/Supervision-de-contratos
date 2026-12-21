@@ -1,6 +1,7 @@
 /* Módulo pago.js — Paso 6 (Trámite de pago guiado, formatos originales y ensamblador PDF). */
 
 import { elemento, estado, mostrarAviso } from "./estado.js";
+import { irABloqueInforme } from "./modulos/navegacion.js";
 import {
   escaparHtml,
   renderizarFormularioGil010,
@@ -237,9 +238,21 @@ async function marcarSiifRegistrado(valor) {
   }
 }
 
-function renderizarSaldoAcumulado(saldo) {
+function renderizarSaldoAcumulado(saldo, modPendiente = null) {
   if (!saldo) return "";
   const clase = saldo.excede_valor_vigente ? "pago-saldo--alerta" : "";
+  const avisoAdicion = modPendiente
+    ? `<div class="pago-aviso-adicion">
+        <p class="prosa">
+          Tienes una <strong>${escaparHtml(modPendiente.nombre || "adición")}</strong> por
+          <strong>${formatearMoneda(modPendiente.valor)}</strong> en estado
+          <em>Solicitud previa</em>. Mientras no la aceptes y formalices, este saldo solo muestra el valor sin sumar la adición.
+        </p>
+        <button type="button" class="boton boton--compacto boton--aceptar" data-accion-pago="ir-formalizar-adicion">
+          Ir a aceptar y formalizar adición
+        </button>
+      </div>`
+    : "";
   return `
     <section class="tarjeta pago-saldo ${clase}" aria-label="Saldo acumulado del contrato">
       <div class="pago-saldo-grid">
@@ -261,6 +274,7 @@ function renderizarSaldoAcumulado(saldo) {
         </div>
       </div>
       <p class="prosa pago-saldo-mensaje">${escaparHtml(saldo.mensaje || "")}</p>
+      ${avisoAdicion}
     </section>`;
 }
 
@@ -569,7 +583,7 @@ export function pintarPagos() {
   const siifRegistrado = Boolean(datosPagos.siif_registrado_supervisor || registradoLocal);
   const asistente = renderizarAsistenteSiif(datosPagos.catalogos || {}, siifRegistrado);
   const perfilHtml = renderizarPerfilSupervisor(datosPagos.perfil_supervisor);
-  const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado);
+  const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado, datosPagos.modificacion_pendiente);
 
   const claveActual = claveContratoActual();
   const prefacturaHtml = renderizarSeccionPrefactura(datosPagos, claveActual);
@@ -803,6 +817,7 @@ export function conectarEventosPagos() {
     }
     const accion = btn.dataset.accionPago;
     if (accion === "nuevo") crearNuevoPago();
+    else if (accion === "ir-formalizar-adicion") irABloqueInforme("bloque-modificacion", "#boton-mod-formalizar");
     else if (accion === "guardar") guardarPagoActual();
     else if (accion === "eliminar") eliminarPagoActual();
     else if (accion === "guardar-perfil") guardarPerfilSupervisor();

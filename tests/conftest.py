@@ -135,6 +135,7 @@ def pytest_configure(config) -> None:
 _FIXTURES_LENTAS = frozenset(
     {
         "analisis_del_ejemplo",
+        "contrato_con_modificacion",
         "documentos_muestra",
         "expediente_muestra",
     }
@@ -146,6 +147,26 @@ _PRUEBAS_OCR_LENTAS = frozenset(
         "test_leer_poliza_respalda_vigencia_general_y_expediente_real_con_pasada2",
         "test_clasificar_documentos_reintenta_alta_precision_en_pdf_escaneado_desconocido",
         "test_api_carga_zip_agrega_documentos_y_consulta_secop",
+        "test_eliminar_el_analisis_borra_tambien_los_documentos",
+        "test_si_la_base_cae_al_analizar_se_guarda_en_memoria",
+        "test_si_la_base_cae_al_guardar_el_informe_se_conserva_en_memoria",
+        "test_un_analisis_sin_carpeta_registrada_se_elimina_igual",
+        "test_cargar_ejemplo_reutiliza_borrador_intacto_sin_duplicar",
+        "test_flujo_completo_modificacion_ejemplo_real_y_word",
+        "test_la_modificacion_formalizada_queda_contando_para_la_siguiente",
+        "test_volver_a_analizar_el_expediente_no_borra_la_memoria",
+        "test_extraer_excel_exportar_y_aplicar_solo_con_materiales",
+        "test_descargar_informe_y_anexo_no_contamina_reanalisis",
+        "test_guardar_informe_enriquece_obligaciones_y_respeta_edicion_manual",
+        "test_borrador_completo_endpoint_y_precarga_automatica",
+        "test_agregar_documentos_a_contrato_guardado_y_eliminar_archivo",
+        "test_api_releer_caratula_e_importar_verificacion",
+        "test_api_borrador_completo_y_docx_releen_poliza_pendiente",
+        "test_servicio_analisis_activa_respaldo_vision_cuando_ocr_deja_por_confirmar",
+        "test_persistencia_entre_reinicios_y_respaldos_api",
+        "test_el_precalentamiento_salta_las_carpetas_que_ya_no_estan",
+        "test_varios_analisis_seguidos_dejan_una_sola_instantanea",
+        "test_el_supervisor_siempre_obtiene_la_instantanea_que_pide",
     }
 )
 

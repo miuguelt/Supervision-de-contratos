@@ -2752,13 +2752,19 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
   const det = asegurarDetalleModificacion();
   if (!caja || !det) return;
   const meta = elemento("meta-modificacion");
+  const esFormalizada = det.estado_tramite === "formalizada";
   if (meta) {
     if (!det.activa) {
       meta.textContent = "Sin modificación";
     } else {
       const def = definicionModificacionActual(det.tipo);
-      meta.textContent = def ? def.nombre : det.tipo;
+      const sufijoEtapa = esFormalizada ? "Formalizada" : "Solicitud previa";
+      meta.textContent = `${def ? def.nombre : det.tipo} · ${sufijoEtapa}`;
     }
+  }
+  const btnFormalizar = elemento("boton-mod-formalizar");
+  if (btnFormalizar) {
+    btnFormalizar.hidden = !det.activa || esFormalizada;
   }
   if (!det.activa) {
     caja.innerHTML = "";
@@ -2789,14 +2795,44 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
   caja.classList.toggle("modificacion-diagnostico--alerta", exceso > 0 || (diagServidor && diagServidor.cumple_cdp === false));
   caja.innerHTML = "";
 
-  const adicionesPrevias =
-    diagServidor && diagServidor.adiciones_previas !== undefined
-      ? parsearMontoLocal(diagServidor.adiciones_previas) ?? 0
-      : ((estado.expedienteDatos && estado.expedienteDatos.modificaciones) || []).reduce(
-          (acc, m) => acc + (parsearMontoLocal(m.valor) ?? 0),
-          0
-        );
+  let adicionesPrevias = 0;
+  if (diagServidor && diagServidor.adiciones_previas !== undefined) {
+    adicionesPrevias = parsearMontoLocal(diagServidor.adiciones_previas) ?? 0;
+  } else {
+    const nombreTipo = (definicionModificacionActual(det.tipo) || {}).nombre || "";
+    const excluirActual = esFormalizada && esAdicion && total > 0;
+    let yaExcluida = false;
+    for (const m of (estado.expedienteDatos && estado.expedienteDatos.modificaciones) || []) {
+      const val = parsearMontoLocal(m.valor) ?? 0;
+      if (val <= 0) continue;
+      if (excluirActual && !yaExcluida && (!nombreTipo || m.tipo === nombreTipo) && Math.abs(val - total) < 0.01) {
+        yaExcluida = true;
+        continue;
+      }
+      adicionesPrevias += val;
+    }
+  }
   const nuevoValor = valorInicial !== null ? valorInicial + adicionesPrevias + total : null;
+
+  const bannerEtapa = document.createElement("div");
+  bannerEtapa.className = `mod-etapa-banner ${esFormalizada ? "mod-etapa-banner--formalizada" : "mod-etapa-banner--previa"}`;
+  const textoEtapa = document.createElement("p");
+  textoEtapa.className = "prosa";
+  if (esFormalizada) {
+    textoEtapa.textContent =
+      "Estado: Formalizada (otrosí suscrito). El valor vigente del contrato ya incluye esta modificación en Entrega (Paso 5) y Trámite de pago (Paso 6).";
+    bannerEtapa.append(textoEtapa);
+  } else {
+    textoEtapa.textContent =
+      "Estado: En solicitud previa. Todavía no suma al valor vigente ni al Paso 6; cuando se suscriba el otrosí, acéptala para incorporarla al contrato.";
+    const btnRapido = document.createElement("button");
+    btnRapido.type = "button";
+    btnRapido.className = "boton boton--aceptar boton--compacto";
+    btnRapido.textContent = "Aceptar y formalizar ahora";
+    btnRapido.addEventListener("click", () => formalizarModificacionEnContrato());
+    bannerEtapa.append(textoEtapa, btnRapido);
+  }
+  caja.append(bannerEtapa);
 
   const rejillaMetricas = document.createElement("div");
   rejillaMetricas.className = "mod-metricas-grid";
@@ -3121,6 +3157,7 @@ function pintarModificacion() {
   estadoTramite.onchange = () => {
     det.estado_tramite = estadoTramite.value;
     marcarCambiosSinGuardar(true);
+    pintarDiagnosticoModificacionLocal();
   };
 
   const cdpNumero = estado.expedienteDatos && estado.expedienteDatos.cdp && estado.expedienteDatos.cdp.numero;
@@ -3461,13 +3498,31 @@ export async function sugerirTopeModificacion() {
   }
 }
 
-export async function aplicarModificacionAlInforme({ descargarWord = false } = {}) {
+export async function formalizarModificacionEnContrato() {
+  const det = asegurarDetalleModificacion();
+  if (!estado.analisis || !det) return;
+  det.activa = true;
+  det.estado_tramite = "formalizada";
+  const chkActiva = elemento("modificacion-activa");
+  if (chkActiva) chkActiva.checked = true;
+  const selEstado = elemento("modificacion-estado-tramite");
+  if (selEstado) selEstado.value = "formalizada";
+  await aplicarModificacionAlInforme({
+    descargarWord: false,
+    mensajeExito:
+      "Modificación aceptada y formalizada. El valor vigente ya se actualizó en Entrega (Paso 5) y Trámite de pago (Paso 6).",
+  });
+}
+
+export async function aplicarModificacionAlInforme({ descargarWord = false, mensajeExito = "" } = {}) {
   const det = asegurarDetalleModificacion();
   if (!estado.analisis || !det) return;
   const btnAplicar = elemento("boton-mod-aplicar");
   const btnGenerar = elemento("boton-mod-generar");
+  const btnFormalizar = elemento("boton-mod-formalizar");
   if (btnAplicar) btnAplicar.disabled = true;
   if (btnGenerar) btnGenerar.disabled = true;
+  if (btnFormalizar) btnFormalizar.disabled = true;
   mostrarAviso(
     "aviso-modificacion",
     descargarWord
@@ -3508,12 +3563,16 @@ export async function aplicarModificacionAlInforme({ descargarWord = false } = {
       descargar(await resp.blob(), nombreArchivoDescarga("Informe de supervision"));
       mostrarAviso("aviso-modificacion", "Sección 7 aplicada e informe en Word descargado.");
     } else {
-      mostrarAviso("aviso-modificacion", "Modificación aplicada y reglas verificadas.");
+      mostrarAviso("aviso-modificacion", mensajeExito || "Modificación aplicada y reglas verificadas.");
     }
   } catch (error) {
     mostrarAviso("aviso-modificacion", error.message, true);
   } finally {
     if (btnAplicar) btnAplicar.disabled = false;
     if (btnGenerar) btnGenerar.disabled = false;
+    if (btnFormalizar) {
+      btnFormalizar.disabled = false;
+      btnFormalizar.hidden = !det.activa || det.estado_tramite === "formalizada";
+    }
   }
 }

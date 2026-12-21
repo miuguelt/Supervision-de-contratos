@@ -15,6 +15,8 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.adaptadores.serializacion import a_dict, desde_dict
+from app.dominio.modelos import EstadoTramiteModificacion, TipoModificacion
+from app.dominio.modificaciones import CATALOGO_MODIFICACIONES, analizar_viabilidad_modificacion
 from app.dominio.tramite_pago import (
     CodigoHitoPago,
     DatosActaRecibo,
@@ -100,6 +102,26 @@ def _resumen_tramite(tramite: TramitePago, hoy: date) -> dict[str, Any]:
     }
 
 
+def _modificacion_pendiente_de_formalizar(guardado) -> dict[str, str] | None:
+    """Informa al Paso 6 si hay una adición en solicitud previa que aún no suma al valor vigente."""
+    detalle = getattr(guardado.informe, "detalle_modificacion", None)
+    if (
+        detalle is None
+        or not detalle.activa
+        or detalle.estado_tramite is not EstadoTramiteModificacion.SOLICITUD_PREVIA
+        or detalle.tipo not in (TipoModificacion.ADICION_VALOR, TipoModificacion.ADICION_Y_PRORROGA)
+    ):
+        return None
+    diagnostico = analizar_viabilidad_modificacion(guardado.expediente, guardado.informe, detalle)
+    if diagnostico.valor_modificacion <= 0:
+        return None
+    return {
+        "tipo": detalle.tipo.value,
+        "nombre": CATALOGO_MODIFICACIONES[detalle.tipo].nombre,
+        "valor": str(diagnostico.valor_modificacion),
+    }
+
+
 def _serializar_gestion(
     guardado,
     hoy: date,
@@ -112,6 +134,7 @@ def _serializar_gestion(
     saldo = calcular_saldo_acumulado_pagos(
         guardado.expediente, guardado.informe, gestion.tramites
     )
+    mod_pendiente = _modificacion_pendiente_de_formalizar(guardado)
     facturas_exp = [
         {
             "numero": f.numero,
@@ -140,6 +163,7 @@ def _serializar_gestion(
         "siif_registrado_supervisor": gestion.siif_registrado_supervisor,
         "tramites": [_resumen_tramite(t, hoy) for t in gestion.tramites],
         "saldo_acumulado": a_dict(saldo),
+        "modificacion_pendiente": mod_pendiente,
         "validaciones_prefactura": [a_dict(v) for v in gestion.validaciones_prefactura],
         "facturas_expediente": facturas_exp,
         "recibidas_entrega": recibidas_ent,

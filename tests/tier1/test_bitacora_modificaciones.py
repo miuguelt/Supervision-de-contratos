@@ -1075,3 +1075,21 @@ def test_retirar_fuentes_y_facturas_conserva_documentos_del_expediente_y_cadena_
     assert bitacora.asientos[0].accion is AccionBitacora.SOPORTE_AGREGADO
     assert bitacora.asientos[1].accion is AccionBitacora.SOPORTE_ELIMINADO
     assert [f.nombre for f in bitacora.fuentes] == ["Contrato.pdf", "Cotizacion.xlsx"]
+
+
+def test_re_evaluar_modificacion_formalizada_no_la_cuenta_doble() -> None:
+    expediente = replace(
+        expediente_con_items(),
+        valor_adjudicado=Decimal("2000000"),
+        modificaciones=(
+            ModificacionContrato(tipo="Prórroga en plazo de ejecución", dias=5),
+        ),
+    )
+    detalle = detalle_adicion(estado_tramite=EstadoTramiteModificacion.FORMALIZADA)
+    primero = diagnosticar(expediente, detalle)
+    con_memoria = acumular_modificacion_en_expediente(expediente, detalle, primero)
+    re_evaluado = diagnosticar(con_memoria, detalle)
+    assert re_evaluado.adiciones_previas == Decimal("0")
+    assert re_evaluado.valor_modificacion == Decimal("935000")
+    assert re_evaluado.nuevo_valor_proyectado == Decimal("2935000")
+    assert re_evaluado.cumple_tope_50 is True
