@@ -580,3 +580,147 @@
     justify-content: space-between;
   }
 }
+
+/* ------------------------------------------------------------------ Copiloto contextual */
+
+.copiloto-contrato {
+  container-type: inline-size;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 0.85rem 1rem;
+  margin-block-end: 1rem;
+  display: grid;
+  gap: 0.7rem;
+  min-inline-size: 0;
+}
+
+.copiloto-contrato[data-estado-copiloto="alerta"] {
+  background: var(--media-fondo);
+  border-color: color-mix(in srgb, var(--media) 35%, var(--borde));
+}
+
+.copiloto-contrato[data-estado-copiloto="ok"] {
+  background: var(--informativa-fondo);
+  border-color: color-mix(in srgb, var(--informativa) 35%, var(--borde));
+}
+
+.copiloto-contrato__principal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.copiloto-contrato__orientacion {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.copiloto-contrato__etiqueta-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.copiloto-contrato__estado {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--acento-fuerte);
+}
+
+.copiloto-contrato[data-estado-copiloto="alerta"] .copiloto-contrato__estado {
+  color: var(--media);
+}
+
+.copiloto-contrato[data-estado-copiloto="ok"] .copiloto-contrato__estado {
+  color: var(--informativa);
+}
+
+.copiloto-contrato__texto {
+  min-inline-size: 0;
+}
+
+.copiloto-contrato__texto .prosa {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--tinta);
+}
+
+.copiloto-contrato__accion {
+  flex: 0 0 auto;
+}
+
+.copiloto-contrato__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-block-start: 0.6rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--borde) 75%, transparent);
+  min-inline-size: 0;
+}
+
+.copiloto-contrato__metricas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-inline-size: 0;
+}
+
+.copiloto-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  font-size: 0.8rem;
+  color: var(--tinta);
+  font-variant-numeric: tabular-nums;
+}
+
+.copiloto-chip__rotulo {
+  color: var(--tinta-suave);
+}
+
+.copiloto-chip--media {
+  background: var(--media-fondo);
+  border-color: color-mix(in srgb, var(--media) 35%, var(--borde));
+  color: var(--media);
+}
+
+.copiloto-chip--ok {
+  background: var(--informativa-fondo);
+  border-color: color-mix(in srgb, var(--informativa) 35%, var(--borde));
+  color: var(--informativa);
+}
+
+.copiloto-misiones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.copiloto-mision--activa {
+  background: var(--acento-fuerte);
+  border-color: var(--acento-fuerte);
+  color: #ffffff;
+}
+
+@container (max-inline-size: 42rem) {
+  .copiloto-contrato__accion {
+    inline-size: 100%;
+  }
+
+  .copiloto-contrato__accion .boton {
+    inline-size: 100%;
+  }
+}

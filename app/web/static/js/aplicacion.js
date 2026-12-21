@@ -106,6 +106,40 @@ function conectarEventos() {
       cerrarMenuMovil();
     });
   }
+  for (const mBtn of document.querySelectorAll("[data-mision]")) {
+    mBtn.addEventListener("click", () => {
+      const mision = mBtn.dataset.mision;
+      if (mision === "informe") {
+        if (!estado.analisis || !estado.informe) {
+          mostrarAvisoMenu("Analiza el expediente primero para abrir el informe mensual.");
+          mostrarVista("vista-analizar");
+          return;
+        }
+        irABloqueInforme("bloque-aspectos");
+      } else if (mision === "entrega") {
+        if (!estado.analisis && !estado.borradorId) {
+          mostrarAvisoMenu("Carga documentos primero para registrar entregas.");
+          mostrarVista("vista-cargar");
+          return;
+        }
+        mostrarVista("vista-entrega");
+      } else if (mision === "adicion") {
+        if (!estado.analisis || !estado.informe) {
+          mostrarAvisoMenu("Analiza el expediente primero para tramitar una adición.");
+          mostrarVista("vista-analizar");
+          return;
+        }
+        irABloqueInforme("bloque-modificacion");
+      } else if (mision === "pago") {
+        if (!estado.analisis && !estado.borradorId) {
+          mostrarAvisoMenu("Carga documentos primero para iniciar un trámite de pago.");
+          mostrarVista("vista-cargar");
+          return;
+        }
+        mostrarVista("vista-pago");
+      }
+    });
+  }
   for (const btnVisor of [elemento("acceso-sidebar-visor"), elemento("dash-btn-visor")]) {
     if (!btnVisor) continue;
     btnVisor.addEventListener("click", () => {

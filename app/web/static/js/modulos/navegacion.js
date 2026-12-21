@@ -2,7 +2,7 @@
 
 import { pintarFuentes } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
-import { actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
+import { actualizarCopilotoContrato, actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
 import { cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
@@ -238,6 +238,7 @@ export function mostrarVista(idVista, { actualizarHash = true } = {}) {
 
   cerrarMenuMovil();
   mostrarAvisoMenu("");
+  actualizarCopilotoContrato();
   window.scrollTo({ top: 0, behavior: "auto" });
   if (idVista === "vista-entrega" && (estado.analisis || estado.borradorId)) {
     cargarEntrega({ silencioso: true });
@@ -303,6 +304,62 @@ export function activarBloqueInforme(idBloque) {
     }
   }
   marcarSubenlaceInformeActivo(elegido);
+  actualizarNavegacionBloquesInforme(elegido);
+  actualizarCopilotoContrato();
+}
+
+function actualizarNavegacionBloquesInforme(elegido) {
+  const nav = elemento("informe-nav-bloques");
+  if (!nav) return;
+  const idx = BLOQUES_INFORME_IDS.indexOf(elegido);
+  if (idx < 0) {
+    nav.replaceChildren();
+    return;
+  }
+  const etiquetaDe = (id) => {
+    const tab = document.querySelector(`#informe-subtabs [data-bloque-tab="${id}"]`);
+    if (!tab) return id;
+    const clon = tab.cloneNode(true);
+    const meta = clon.querySelector(".informe-subtab__meta");
+    if (meta) meta.remove();
+    return (clon.textContent || "").trim();
+  };
+  nav.replaceChildren();
+  const btnPrev = document.createElement("button");
+  btnPrev.type = "button";
+  btnPrev.className = "boton boton--compacto";
+  if (idx > 0) {
+    const idPrev = BLOQUES_INFORME_IDS[idx - 1];
+    btnPrev.textContent = `← Anterior: ${etiquetaDe(idPrev)}`;
+    btnPrev.addEventListener("click", () => {
+      activarBloqueInforme(idPrev);
+      elemento("informe-subtabs")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  } else {
+    btnPrev.textContent = "Inicio del informe";
+    btnPrev.disabled = true;
+  }
+
+  const indicador = document.createElement("span");
+  indicador.className = "informe-nav-bloques__estado";
+  indicador.textContent = `Sección ${idx + 1} de ${BLOQUES_INFORME_IDS.length}`;
+
+  const btnSig = document.createElement("button");
+  btnSig.type = "button";
+  btnSig.className = "boton boton--compacto boton--principal";
+  if (idx < BLOQUES_INFORME_IDS.length - 1) {
+    const idSig = BLOQUES_INFORME_IDS[idx + 1];
+    btnSig.textContent = `Siguiente: ${etiquetaDe(idSig)} →`;
+    btnSig.addEventListener("click", () => {
+      activarBloqueInforme(idSig);
+      elemento("informe-subtabs")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  } else {
+    btnSig.textContent = "Fin del informe";
+    btnSig.disabled = true;
+  }
+
+  nav.append(btnPrev, indicador, btnSig);
 }
 
 export function alternarSubindiceInforme(_forzarAbrir) {

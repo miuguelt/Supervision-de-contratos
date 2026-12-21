@@ -530,3 +530,93 @@
   min-inline-size: 0;
 }
 
+/* ------------------------------------------------------------------ Checklist SENA Paso 1 */
+
+.checklist-sena {
+  container-type: inline-size;
+  margin-block: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie-alterna);
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.checklist-sena__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.checklist-sena__cabeza h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--acento-fuerte);
+}
+
+.checklist-sena__texto {
+  min-inline-size: 0;
+}
+
+.checklist-sena__texto .prosa {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.checklist-sena__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+
+.checklist-sena__item {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: calc(var(--radio) - 2px);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  min-inline-size: 0;
+}
+
+.checklist-sena__item strong {
+  font-size: 0.88rem;
+  color: var(--tinta);
+}
+
+.checklist-sena__item small {
+  font-size: 0.78rem;
+  color: var(--tinta-suave);
+}
+
+.checklist-sena__estado {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.checklist-sena__item--ok {
+  background: var(--informativa-fondo);
+  border-color: color-mix(in srgb, var(--informativa) 35%, var(--borde));
+}
+
+.checklist-sena__item--ok .checklist-sena__estado {
+  color: var(--informativa);
+}
+
+.checklist-sena__item--falta .checklist-sena__estado {
+  color: var(--media);
+}
+
+.hallazgo__acciones {
+  margin-block-start: 0.65rem;
+  padding-block-start: 0.55rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--borde) 65%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+

@@ -25,6 +25,80 @@ function documentosFiltrados() {
   });
 }
 
+const NOMBRES_TIPO_DOCUMENTO = {
+  comite_estructurador: "Comité estructurador",
+  solicitud_contratacion: "Solicitud de contratación",
+  estudios_previos: "Estudios previos",
+  solicitud_estudio_mercado: "Solicitud estudio de mercado",
+  constancia_publicacion: "Constancia de publicación",
+  cotizacion: "Cotización",
+  estudio_mercado: "Estudio de mercado",
+  analisis_sector: "Análisis del sector",
+  matriz_riesgos: "Matriz de riesgos",
+  invitacion_publica: "Invitación pública",
+  certificado_paa: "Certificado PAA",
+  certificado_inexistencia: "Certificado de inexistencia",
+  cdp: "Disponibilidad presupuestal (CDP)",
+  informe_evaluacion: "Informe de evaluación",
+  comite_evaluador: "Comité evaluador",
+  exportacion_secop: "Exportación SECOP II",
+  contrato: "Contrato firmado",
+  carta_aceptacion: "Carta de aceptación",
+  registro_presupuestal: "Registro presupuestal (RP)",
+  certificado_repositorio: "Certificado repositorio",
+  poliza: "Póliza de garantía",
+  aprobacion_garantia: "Aprobación de garantía",
+  designacion_supervisor: "Designación de supervisor",
+  acta_inicio: "Acta de inicio",
+  factura: "Factura electrónica / soporte",
+  planilla_seguridad_social: "Planilla seguridad social (PILA)",
+  acta_recibo: "Acta de recibo",
+  informe_contratista: "Informe del contratista",
+  antecedentes: "Antecedentes (Procuraduría/Contraloría/etc.)",
+  certificacion_bancaria: "Certificación bancaria",
+  soporte_sst_ambiental: "Soporte SST / ambiental",
+  modificacion_contrato: "Otrosí / modificación contractual",
+  acta_liquidacion: "Acta de liquidación",
+  desconocido: "Sin clasificar (revisar)",
+};
+
+const CHECKLIST_SENA = [
+  { clave: "estudios", titulo: "Estudios previos / Invitación", nota: "Sustento inicial del proceso", tipos: ["estudios_previos", "invitacion_publica"] },
+  { clave: "cdp", titulo: "CDP", nota: "Disponibilidad presupuestal", tipos: ["cdp"] },
+  { clave: "contrato", titulo: "Contrato / SECOP II", nota: "Aceptación, contrato o exportación", tipos: ["contrato", "carta_aceptacion", "exportacion_secop"] },
+  { clave: "rp", titulo: "Registro presupuestal (RP)", nota: "Requerido para ejecución y pagos", tipos: ["registro_presupuestal"] },
+  { clave: "poliza", titulo: "Póliza de cumplimiento", nota: "Cuando el contrato exige garantías", tipos: ["poliza"] },
+  { clave: "aprobacion", titulo: "Aprobación de póliza", nota: "Requisito previo al inicio", tipos: ["aprobacion_garantia"] },
+  { clave: "ejecucion", titulo: "Ejecución y cobro", nota: "Factura, PILA, acta o informe", tipos: ["factura", "planilla_seguridad_social", "informe_contratista", "acta_recibo"] },
+];
+
+function pintarChecklistDocumentosSena(documentos) {
+  const grid = elemento("checklist-documentos-grid");
+  const resumen = elemento("checklist-sena-resumen");
+  if (!grid) return;
+  const tiposPresentes = new Set((documentos || []).map((d) => String(d.tipo || "")));
+  grid.replaceChildren();
+  let listos = 0;
+  for (const item of CHECKLIST_SENA) {
+    const presente = item.tipos.some((t) => tiposPresentes.has(t));
+    if (presente) listos += 1;
+    const card = document.createElement("div");
+    card.className = `checklist-sena__item ${presente ? "checklist-sena__item--ok" : "checklist-sena__item--falta"}`;
+    const titulo = document.createElement("strong");
+    titulo.textContent = item.titulo;
+    const estadoEl = document.createElement("span");
+    estadoEl.className = "checklist-sena__estado";
+    estadoEl.textContent = presente ? "Cargado" : "Pendiente";
+    const nota = document.createElement("small");
+    nota.textContent = item.nota;
+    card.append(titulo, estadoEl, nota);
+    grid.append(card);
+  }
+  if (resumen) {
+    resumen.textContent = `${listos} de ${CHECKLIST_SENA.length} listos`;
+  }
+}
+
 function crearSelectorTipoDocumento(documento, tipos) {
   const selector = document.createElement("select");
   selector.setAttribute("aria-label", `Tipo de ${documento.nombre}`);
@@ -35,7 +109,7 @@ function crearSelectorTipoDocumento(documento, tipos) {
   for (const tipo of tipos) {
     const opcion = document.createElement("option");
     opcion.value = tipo;
-    opcion.textContent = tipo.replace(/_/g, " ");
+    opcion.textContent = NOMBRES_TIPO_DOCUMENTO[tipo] || tipo.replace(/_/g, " ");
     if (tipo === documento.tipo) opcion.selected = true;
     selector.append(opcion);
   }
@@ -224,6 +298,7 @@ export function pintarDocumentos(documentos) {
   }
 
   contenedor.hidden = documentos.length === 0;
+  pintarChecklistDocumentosSena(documentos);
   elemento("boton-analizar").disabled = documentos.length === 0;
   const botonCentro = elemento("boton-centro-verificacion");
   if (botonCentro) {

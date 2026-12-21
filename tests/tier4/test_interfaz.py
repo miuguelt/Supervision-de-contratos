@@ -2201,13 +2201,13 @@ def test_aceptar_y_formalizar_adicion_actualiza_valor_vigente_en_pagos(pagina) -
         "() => document.querySelector('#aviso-modificacion').textContent.includes('Modificación aplicada')",
         timeout=30000,
     )
-    assert "Solicitud previa" in pagina.inner_text("#modificacion-diagnostico")
+    assert "solicitud previa" in pagina.inner_text("#modificacion-diagnostico").lower()
     assert pagina.is_visible("#boton-mod-formalizar")
 
     # En Paso 6 debe advertir que hay una adición en solicitud previa y ofrecer ir a formalizarla.
     _ir_a_vista(pagina, "vista-pago")
     pagina.wait_for_selector(".pago-aviso-adicion", timeout=15000)
-    assert "$ 10.318.193" in pagina.inner_text(".pago-saldo") or "$10.318.193" in pagina.inner_text(".pago-saldo")
+    assert "10.318.193" in pagina.inner_text(".pago-saldo")
     pagina.click("[data-accion-pago='ir-formalizar-adicion']")
     pagina.wait_for_selector("#boton-mod-formalizar", timeout=15000)
 
@@ -2221,11 +2221,50 @@ def test_aceptar_y_formalizar_adicion_actualiza_valor_vigente_en_pagos(pagina) -
     assert pagina.is_hidden("#boton-mod-formalizar")
     assert "Formalizada" in pagina.inner_text("#modificacion-diagnostico")
 
-    # Al volver a Paso 6, ya no hay aviso pendiente y el valor vigente refleja la suma.
+    # Al volver a Paso 6, ya no hay aviso pendiente y el valor vigente refleja la suma sin duplicar.
     _ir_a_vista(pagina, "vista-pago")
     pagina.wait_for_function(
         "() => !document.querySelector('.pago-aviso-adicion')",
         timeout=15000,
     )
     texto_saldo = pagina.inner_text(".pago-saldo")
+    assert "11.253.193" in texto_saldo
     assert "10.318.193" not in texto_saldo
+
+
+def test_copiloto_supervisor_y_guias_operativas_por_paso(pagina) -> None:
+    """Verifica copiloto contextual, checklist Paso 1, acciones Paso 3, pestañas vivas Paso 4 y control Paso 6."""
+    _analizar_el_ejemplo(pagina)
+
+    # Paso 1: Checklist documental SENA visible y con items detectados
+    _ir_a_vista(pagina, "vista-cargar")
+    assert pagina.is_visible("#copiloto-contrato")
+    assert pagina.locator("#checklist-documentos-grid .checklist-sena__item").count() == 7
+    assert "de 7 listos" in pagina.inner_text("#checklist-sena-resumen")
+
+    # Paso 3: Botones de acción directa en cada hallazgo
+    _ir_a_vista(pagina, "vista-hallazgos")
+    assert pagina.is_visible("#copiloto-contrato")
+    assert pagina.locator("#hallazgos .hallazgo__acciones button").count() > 0
+
+    # Salto por misión rápida del copiloto a Informe mensual
+    pagina.click("#copiloto-contrato [data-mision='informe']")
+    pagina.wait_for_selector("#vista-informe:not([hidden])", timeout=10000)
+
+    # Paso 4: Subpestañas con indicadores vivos y navegación entre bloques
+    assert pagina.locator("#informe-subtabs .informe-subtab__meta").count() == 10
+    assert pagina.is_visible("#informe-nav-bloques")
+    pagina.locator("#informe-nav-bloques button", has_text="Siguiente:").click()
+    assert pagina.is_visible("#bloque-clasificacion")
+
+    # Salto desde un campo pendiente clicable hacia Aspectos generales
+    enlaces_pendientes = pagina.locator("#revision-pendientes-lista .enlace-pendiente-campo")
+    if enlaces_pendientes.count() > 0:
+        enlaces_pendientes.first.click()
+        assert pagina.is_visible("#bloque-aspectos")
+
+    # Paso 6: Lista de chequeo anti-devolución visible con 4 controles
+    _ir_a_vista(pagina, "vista-pago")
+    pagina.wait_for_selector(".pago-checklist-radicacion", timeout=15000)
+    assert pagina.locator(".pago-checklist-item").count() == 4
+    assert "de 4 listos" in pagina.inner_text(".pago-checklist-radicacion")

@@ -174,6 +174,34 @@
     <div class="disposicion-spa">
       <main id="contenido" class="contenido-spa">
 
+    <!-- COPILOTO CONTEXTUAL (visible en vistas 1 a 6 cuando hay contrato o archivos) -->
+    <aside class="copiloto-contrato region-prosa" id="copiloto-contrato" aria-label="Guía rápida del contrato activo" hidden>
+      <div class="copiloto-contrato__principal">
+        <div class="copiloto-contrato__orientacion">
+          <div class="copiloto-contrato__etiqueta-fila">
+            <span class="copiloto-contrato__estado" id="copiloto-estado-etiqueta">Guía del supervisor</span>
+          </div>
+          <div class="copiloto-contrato__texto">
+            <p class="prosa" id="copiloto-mensaje">Carga los documentos del expediente para recibir recomendaciones de qué hacer a continuación.</p>
+          </div>
+        </div>
+        <div class="copiloto-contrato__accion">
+          <button type="button" class="boton boton--principal boton--compacto" id="copiloto-btn-siguiente">
+            Ir al siguiente paso
+          </button>
+        </div>
+      </div>
+      <div class="copiloto-contrato__barra">
+        <div class="copiloto-contrato__metricas" id="copiloto-metricas" aria-live="polite"></div>
+        <div class="copiloto-misiones" role="group" aria-label="Misiones frecuentes del supervisor">
+          <button type="button" class="boton boton--compacto copiloto-mision" data-mision="informe">Informe mensual</button>
+          <button type="button" class="boton boton--compacto copiloto-mision" data-mision="entrega">Recibir bienes</button>
+          <button type="button" class="boton boton--compacto copiloto-mision" data-mision="adicion">Tramitar adición</button>
+          <button type="button" class="boton boton--compacto copiloto-mision" data-mision="pago">Tramitar pago</button>
+        </div>
+      </div>
+    </aside>
+
     <!-- ==================== VISTA 0: DASHBOARD ==================== -->
     <section class="vista vista--activa" id="vista-dashboard" aria-labelledby="titulo-dashboard">
       <div class="vista__cabecera">
@@ -346,17 +374,28 @@
                   <span class="resumen-paso__texto"><strong>Entrega</strong><small id="resumen-entrega-detalle">0 de 0 elementos</small></span>
                   <span class="resumen-paso__estado" id="resumen-entrega-estado">Pendiente</span>
                 </a>
+                <a class="resumen-paso" id="resumen-paso-pago" href="#/pago" data-vista-destino="vista-pago" aria-disabled="true">
+                  <span class="resumen-paso__numero">6</span>
+                  <span class="resumen-paso__texto"><strong>Pago</strong><small id="resumen-pago-detalle">Formatos y SIIF</small></span>
+                  <span class="resumen-paso__estado" id="resumen-pago-estado">Pendiente</span>
+                </a>
               </div>
 
               <div class="panel-resumen__accesos" role="group" aria-label="Accesos directos del contrato">
+                <button type="button" class="boton boton--compacto" id="dash-btn-mision-informe" data-vista-destino="vista-informe">
+                  Diligenciar informe GCCON-F-031
+                </button>
+                <button type="button" class="boton boton--compacto" id="dash-btn-entrega" data-vista-destino="vista-entrega">
+                  Recibir bienes (Entrega)
+                </button>
                 <button type="button" class="boton boton--compacto" id="dash-btn-modificacion" data-acceso-bloque="bloque-modificacion">
-                  Adiciones y modificaciones (Sec. 7)
+                  Tramitar adición (Sec. 7)
+                </button>
+                <button type="button" class="boton boton--compacto" id="dash-btn-mision-pago" data-vista-destino="vista-pago">
+                  Tramitar pago y SIIF
                 </button>
                 <button type="button" class="boton boton--compacto" id="dash-btn-visor">
                   Centro documental y sanciones
-                </button>
-                <button type="button" class="boton boton--compacto" id="dash-btn-entrega" data-vista-destino="vista-entrega">
-                  Recepción física (Entrega)
                 </button>
               </div>
             </section>
@@ -385,7 +424,7 @@
     <section class="vista" id="vista-cargar" hidden aria-labelledby="titulo-cargar">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 1 de 5</p>
+          <p class="vista__ceja">Paso 1 de 6</p>
           <h1 id="titulo-cargar-vista">Cargar documentos del expediente</h1>
         </div>
         <div class="acciones">
@@ -438,6 +477,19 @@
           </div>
           <p class="aviso" id="aviso-carga" role="status" aria-live="polite"></p>
         </form>
+
+        <section class="checklist-sena region-prosa" id="checklist-documentos-sena" aria-labelledby="titulo-checklist-sena">
+          <div class="checklist-sena__cabeza">
+            <h3 id="titulo-checklist-sena">Lista rápida de documentos esenciales SENA</h3>
+            <span class="tarjeta__insignia" id="checklist-sena-resumen">0 de 7 listos</span>
+          </div>
+          <div class="checklist-sena__texto">
+            <p class="prosa">
+              Verifica si ya incluiste los soportes principales del contrato antes de analizar. Si alguno todavía no existe (por ejemplo, en etapa precontractual), puedes continuar igual y el sistema te lo advertirá sin inventar datos.
+            </p>
+          </div>
+          <div class="checklist-sena__grid" id="checklist-documentos-grid" aria-live="polite"></div>
+        </section>
 
         <div id="documentos" class="tabla-contenedor" hidden>
           <p class="aviso" id="aviso-documentos" role="status" aria-live="polite"></p>
@@ -498,7 +550,7 @@
     <section class="vista" id="vista-analizar" hidden aria-labelledby="titulo-analizar-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 2 de 5</p>
+          <p class="vista__ceja">Paso 2 de 6</p>
           <h1 id="titulo-analizar-vista">Análisis del expediente y fuentes</h1>
         </div>
         <div class="acciones">
@@ -623,7 +675,7 @@
     <section class="vista" id="vista-hallazgos" hidden aria-labelledby="titulo-hallazgos-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 3 de 5</p>
+          <p class="vista__ceja">Paso 3 de 6</p>
           <h1 id="titulo-hallazgos-vista">Hallazgos del análisis</h1>
         </div>
         <div class="acciones">
@@ -724,12 +776,13 @@
     <section class="vista" id="vista-informe" hidden aria-labelledby="titulo-informe-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 4 de 5</p>
+          <p class="vista__ceja">Paso 4 de 6</p>
           <h1 id="titulo-informe-vista">Informe de supervisión GCCON-F-031</h1>
         </div>
         <div class="acciones">
           <button type="button" class="boton" id="informe-btn-items-xlsx">Descargar ítems (.xlsx)</button>
           <button type="button" class="boton" data-vista-destino="vista-hallazgos">← 3. Hallazgos</button>
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-entrega">Siguiente: 5. Entrega →</button>
           <button type="button" class="boton" data-vista-destino="vista-dashboard">Dashboard</button>
         </div>
       </div>
@@ -767,10 +820,10 @@
         revisión en pantalla y en el documento Word:
       </p>
       <div class="tarjeta__cuerpo" id="cuerpo-informe">
-        <ul class="leyenda-colores" aria-label="Código de colores del borrador">
-          <li><span class="leyenda-colores__muestra">Sin resaltado</span> Dato verificado del expediente o confirmado por el supervisor.</li>
-          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--amarillo">Amarillo</span> Texto base sugerido acorde a cada obligación (sin inventar fechas ni soportes), periodo, constancia o valor calculado de amparo, pendiente de tu confirmación.</li>
-          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--turquesa">Turquesa</span> Aviso SIGA heredado del formato ejemplo o no estipulado en este contrato, para revisar, ajustar o eliminar.</li>
+        <ul class="leyenda-colores leyenda-colores--compacta" aria-label="Código de colores del borrador">
+          <li><span class="leyenda-colores__muestra">Sin resaltado</span> Verificado o confirmado</li>
+          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--amarillo">Amarillo</span> Sugerido, requiere tu confirmación</li>
+          <li><span class="leyenda-colores__muestra leyenda-colores__muestra--turquesa">Turquesa</span> Aviso SIGA para revisar</li>
         </ul>
 
         <div class="barra-fija-informe" id="barra-fija-informe" role="region" aria-label="Acciones rápidas del informe">
@@ -847,12 +900,12 @@
           </div>
         </details>
 
-        <div class="barra-informe" role="group" aria-label="Control de bloques del informe">
+        <div class="barra-informe" role="group" aria-label="Control de bloques del informe" hidden>
           <button type="button" class="boton boton--compacto" id="boton-expandir-informe">Expandir bloques del informe</button>
           <button type="button" class="boton boton--compacto" id="boton-contraer-informe">Contraer bloques del informe</button>
         </div>
 
-        <nav class="indice-bloques" id="indice-bloques-informe" aria-label="Saltar a un bloque del informe">
+        <nav class="indice-bloques" id="indice-bloques-informe" aria-label="Saltar a un bloque del informe" hidden>
           <span class="indice-bloques__titulo">Ir al bloque:</span>
           <div class="indice-bloques__lista" id="indice-bloques-lista"></div>
         </nav>
@@ -1523,12 +1576,17 @@
               </div>
             </details>
 
+            <nav class="informe-nav-bloques" id="informe-nav-bloques" aria-label="Navegación entre secciones del informe"></nav>
+
             <div class="acciones">
               <button type="button" class="boton" id="boton-anexo">
                 Descargar el anexo de análisis
               </button>
-              <button type="button" class="boton" data-vista-destino="vista-pago">
-                Continuar al trámite de pago (GC_)
+              <button type="button" class="boton" data-vista-destino="vista-entrega">
+                Continuar a 5. Entrega →
+              </button>
+              <button type="button" class="boton boton--principal" data-vista-destino="vista-pago">
+                Ir a 6. Trámite de pago →
               </button>
               <p class="aviso" id="aviso-informe" role="status" aria-live="polite"></p>
             </div>
@@ -1543,7 +1601,7 @@
     <section class="vista" id="vista-entrega" hidden aria-labelledby="titulo-entrega">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 5 de 5 · Recepción física y evidencias</p>
+          <p class="vista__ceja">Paso 5 de 6 · Recepción física y evidencias</p>
           <h1 id="titulo-entrega">Verificación de entrega</h1>
           <p class="prosa">
             Marca cada elemento recibido, anota cantidades u observaciones y adjunta fotos o soportes

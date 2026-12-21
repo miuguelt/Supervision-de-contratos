@@ -156,6 +156,24 @@ def _serializar_gestion(
         for r in guardado.verificacion_entrega.recibidas
         if r.anulada_en is None
     ]
+    detalle_mod = getattr(guardado.informe, "detalle_modificacion", None)
+    hallazgos_altos = sum(
+        1
+        for h in (guardado.hallazgos or ())
+        if getattr(getattr(h, "severidad", None), "value", getattr(h, "severidad", "")) == "alta"
+    )
+    estado_radicacion = {
+        "garantias_registradas": len(getattr(guardado.informe, "garantias", ()) or ()),
+        "pendientes_informe": len(guardado.informe.pendientes()) if guardado.informe else 0,
+        "hallazgos_altos": hallazgos_altos,
+        "elementos_entrega_total": len(getattr(guardado.verificacion_entrega, "elementos", ()) or ()),
+        "recibidas_activas": len(recibidas_ent),
+        "modificacion_formalizada": bool(
+            detalle_mod is not None
+            and detalle_mod.activa
+            and detalle_mod.estado_tramite is EstadoTramiteModificacion.FORMALIZADA
+        ),
+    }
     respuesta = {
         "analisis_id": guardado.identificador,
         "naturaleza_sugerida": naturaleza_sugerida.value,
@@ -164,6 +182,7 @@ def _serializar_gestion(
         "tramites": [_resumen_tramite(t, hoy) for t in gestion.tramites],
         "saldo_acumulado": a_dict(saldo),
         "modificacion_pendiente": mod_pendiente,
+        "estado_radicacion": estado_radicacion,
         "validaciones_prefactura": [a_dict(v) for v in gestion.validaciones_prefactura],
         "facturas_expediente": facturas_exp,
         "recibidas_entrega": recibidas_ent,

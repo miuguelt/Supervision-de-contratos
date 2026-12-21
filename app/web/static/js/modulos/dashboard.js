@@ -98,9 +98,12 @@ export function construirBloquesInformeResumen() {
   const obligaciones = (estado.informe.obligaciones || []).filter((o) => o.incluida !== false).length;
   const pagos = (estado.informe.avance_financiero || []).length;
   const aportes = (estado.informe.seguridad_social || []).length;
-  const modActiva = Boolean(
-    estado.informe.modificacion_contractual && estado.informe.modificacion_contractual.activa
-  );
+  const detMod = estado.informe.detalle_modificacion;
+  const modActiva = Boolean(detMod && detMod.activa);
+  const modFormalizada = modActiva && detMod.estado_tramite === "formalizada";
+  const cierrePendiente =
+    (estado.informe.resaltado_constancia === "por_confirmar") ||
+    (estado.informe.resaltado_observaciones === "por_confirmar");
   return [
     {
       id: "bloque-aspectos",
@@ -154,15 +157,15 @@ export function construirBloquesInformeResumen() {
     {
       id: "bloque-modificacion",
       titulo: "Modificación (Sec. 7)",
-      meta: modActiva ? "Activa" : "Opcional",
-      pendiente: false,
+      meta: modActiva ? (modFormalizada ? "Formalizada" : "Solicitud previa") : "Opcional",
+      pendiente: modActiva && !modFormalizada,
       palabras: "seccion 7 adicion prorroga otrosi suspension modificacion",
     },
     {
       id: "bloque-cierre",
       titulo: "Cierre y firmas",
-      meta: "Firmas",
-      pendiente: false,
+      meta: cierrePendiente ? "Revisar" : "Al día",
+      pendiente: cierrePendiente,
       palabras: "multas sanciones antecedentes justificacion certificacion observaciones supervisor apoyo elaboro",
     },
     {
@@ -208,6 +211,39 @@ export function actualizarIndicesInforme() {
       btn.addEventListener("click", () => irABloqueInforme(bloque.id));
       li.append(btn);
       sublistaMenu.append(li);
+    }
+  }
+
+  const bloquesPorId = new Map(bloques.map((b) => [b.id, b]));
+  for (const tab of document.querySelectorAll("#informe-subtabs .informe-subtab")) {
+    const info = bloquesPorId.get(tab.dataset.bloqueTab);
+    let badge = tab.querySelector(".informe-subtab__meta");
+    if (!info) {
+      if (badge) badge.remove();
+      continue;
+    }
+    if (!badge) {
+      badge = document.createElement("span");
+      tab.append(badge);
+    }
+    const esOk = !info.pendiente;
+    badge.className = `informe-subtab__meta ${esOk ? "informe-subtab__meta--ok" : "informe-subtab__meta--pendiente"}`;
+    if (info.id === "bloque-modificacion" && info.meta === "Opcional") {
+      badge.textContent = "Opc.";
+    } else {
+      badge.textContent = info.meta;
+    }
+  }
+
+  const sidebarMod = elemento("sidebar-estado-modificacion");
+  if (sidebarMod) {
+    const detMod = estado.informe && estado.informe.detalle_modificacion;
+    const activa = Boolean(detMod && detMod.activa);
+    sidebarMod.hidden = !activa;
+    if (activa) {
+      const formalizada = detMod.estado_tramite === "formalizada";
+      sidebarMod.textContent = formalizada ? "Formalizada" : "Previa";
+      sidebarMod.classList.toggle("menu-insignia--media", !formalizada);
     }
   }
 
@@ -324,9 +360,20 @@ export function actualizarPanelResumen() {
     totalEntrega > 0 && recibidosEntrega === totalEntrega
   );
 
+  actualizarPaso(
+    "resumen-paso-pago",
+    hayContratoEntrega,
+    !hayContratoEntrega ? "Pendiente" : "Disponible",
+    false,
+    false
+  );
+
   const accion = elemento("resumen-accion-siguiente");
   const siguiente = elemento("resumen-siguiente-texto");
-  if (!accion || !siguiente) return;
+  if (!accion || !siguiente) {
+    actualizarCopilotoContrato();
+    return;
+  }
   let destino = "seccion-cargar";
   let etiqueta = "Cargar documentos";
   let mensaje = "Carga los documentos del contrato para empezar.";
@@ -357,6 +404,157 @@ export function actualizarPanelResumen() {
   accion.dataset.vistaDestino = vistaDestino;
   accion.textContent = etiqueta;
   siguiente.textContent = mensaje;
+  actualizarCopilotoContrato();
+}
+
+export function actualizarCopilotoContrato() {
+  const caja = elemento("copiloto-contrato");
+  if (!caja) return;
+  const vistaActiva = document.querySelector("main .vista.vista--activa")?.id || "vista-dashboard";
+  const hayContrato = Boolean(
+    estado.analisis || estado.borradorId || (estado.documentos && estado.documentos.length)
+  );
+  if (!hayContrato || vistaActiva === "vista-dashboard") {
+    caja.hidden = true;
+    return;
+  }
+  caja.hidden = false;
+
+  const totalDocs = (estado.documentos || []).length;
+  const hayAnalisis = Boolean(estado.analisis);
+  const hallazgos = estado.hallazgos || [];
+  const altos = hallazgos.filter((h) => h.severidad === "alta").length;
+  const totalPendientes = Number(elemento("conteo-pendientes")?.textContent || "0") || 0;
+  const detMod = estado.informe && estado.informe.detalle_modificacion;
+  const modActiva = Boolean(detMod && detMod.activa);
+  const modPrevia = modActiva && detMod.estado_tramite !== "formalizada";
+
+  const etiquetaEl = elemento("copiloto-estado-etiqueta");
+  const msgEl = elemento("copiloto-mensaje");
+  const btn = elemento("copiloto-btn-siguiente");
+  const metricas = elemento("copiloto-metricas");
+
+  let etiqueta = "Siguiente paso sugerido";
+  let mensaje = "Continúa revisando los datos del expediente.";
+  let textoBoton = "Ir al informe";
+  let variante = "normal";
+  let accionBoton = () => irABloqueInforme("bloque-aspectos");
+
+  if (!totalDocs) {
+    etiqueta = "Paso 1 · Inicio";
+    mensaje = "Carga los archivos del expediente SECOP II para iniciar el análisis automático.";
+    textoBoton = "Ir a 1. Cargar";
+    accionBoton = () => {
+      const target = document.querySelector('[data-vista-destino="vista-cargar"]');
+      if (target) target.click();
+    };
+  } else if (!hayAnalisis) {
+    etiqueta = "Paso 2 · Por analizar";
+    mensaje = `Ya hay ${totalDocs} ${totalDocs === 1 ? "documento cargado" : "documentos cargados"}. Ejecuta el análisis para detectar alertas y precargar el informe.`;
+    textoBoton = "Analizar ahora";
+    accionBoton = () => {
+      const target = document.querySelector('[data-vista-destino="vista-analizar"]');
+      if (target) target.click();
+    };
+  } else if (modPrevia) {
+    etiqueta = "Adición sin formalizar";
+    variante = "alerta";
+    mensaje = "Tienes una modificación en solicitud previa. Cuando el otrosí esté suscrito, acéptala para que sume al valor vigente en Entrega y Trámite de pago.";
+    textoBoton = "Revisar adición (Sec. 7)";
+    accionBoton = () => irABloqueInforme("bloque-modificacion");
+  } else if (altos > 0) {
+    etiqueta = `Atención · ${altos} ${altos === 1 ? "alerta alta" : "alertas altas"}`;
+    variante = "alerta";
+    mensaje = `Hay ${altos} hallazgos de severidad alta. Revísalos antes de firmar el informe o radicar un pago.`;
+    textoBoton = "Ver hallazgos urgentes";
+    accionBoton = () => {
+      const filtroSev = elemento("filtro-severidad");
+      if (filtroSev) {
+        filtroSev.value = "alta";
+        filtroSev.dispatchEvent(new Event("change"));
+      }
+      const target = document.querySelector('[data-vista-destino="vista-hallazgos"]');
+      if (target) target.click();
+    };
+  } else if (totalPendientes > 0) {
+    etiqueta = `Informe · ${totalPendientes} ${totalPendientes === 1 ? "campo pendiente" : "campos pendientes"}`;
+    mensaje = `Quedan ${totalPendientes} campos resaltados en amarillo por confirmar en el informe GCCON-F-031 antes de descargar el Word.`;
+    textoBoton = "Completar campos";
+    accionBoton = () => irABloqueInforme("bloque-aspectos");
+  } else {
+    etiqueta = "Expediente al día";
+    variante = "ok";
+    mensaje = "El informe no tiene pendientes ni alertas altas. Puedes generar el Word, registrar entregas físicas o iniciar el trámite de pago.";
+    textoBoton = "Ir a 6. Trámite de pago";
+    accionBoton = () => {
+      const target = document.querySelector('[data-vista-destino="vista-pago"]');
+      if (target) target.click();
+    };
+  }
+
+  caja.dataset.estadoCopiloto = variante;
+  if (etiquetaEl) etiquetaEl.textContent = etiqueta;
+  if (msgEl) msgEl.textContent = mensaje;
+  if (btn) {
+    btn.textContent = textoBoton;
+    btn.onclick = accionBoton;
+  }
+
+  if (metricas) {
+    metricas.replaceChildren();
+    const agregarChip = (rotulo, valor, clase = "") => {
+      const chip = document.createElement("span");
+      chip.className = "copiloto-chip" + (clase ? ` copiloto-chip--${clase}` : "");
+      const r = document.createElement("span");
+      r.className = "copiloto-chip__rotulo";
+      r.textContent = `${rotulo}: `;
+      const v = document.createElement("strong");
+      v.textContent = valor;
+      chip.append(r, v);
+      metricas.append(chip);
+    };
+    const valorVigente =
+      (estado.informe && estado.informe.valor_actual && estado.informe.valor_actual.valor) ||
+      (estado.expedienteDatos && estado.expedienteDatos.valor_adjudicado) ||
+      "";
+    if (valorVigente) {
+      agregarChip("Valor vigente", formatearPesos(valorVigente));
+    }
+    if (modActiva) {
+      agregarChip(
+        "Modificación",
+        modPrevia ? "Solicitud previa" : "Formalizada",
+        modPrevia ? "media" : "ok"
+      );
+    }
+    const resEnt = (estado.entrega && estado.entrega.resumen) || null;
+    if (resEnt && Number(resEnt.total || 0) > 0) {
+      agregarChip("Entrega", `${resEnt.recibidos || 0}/${resEnt.total}`);
+    }
+    if (hayAnalisis) {
+      agregarChip(
+        "Pendientes",
+        totalPendientes === 0 ? "0" : String(totalPendientes),
+        totalPendientes > 0 ? "media" : "ok"
+      );
+    }
+  }
+
+  const misionActiva =
+    vistaActiva === "vista-entrega"
+      ? "entrega"
+      : vistaActiva === "vista-pago"
+        ? "pago"
+        : vistaActiva === "vista-informe" && estado.bloqueInformeActivo === "bloque-modificacion"
+          ? "adicion"
+          : vistaActiva === "vista-informe"
+            ? "informe"
+            : "";
+  for (const mBtn of caja.querySelectorAll("[data-mision]")) {
+    const activa = mBtn.dataset.mision === misionActiva;
+    mBtn.classList.toggle("copiloto-mision--activa", activa);
+    mBtn.setAttribute("aria-pressed", String(activa));
+  }
 }
 
 export function actualizarRevisionPrevia() {
@@ -397,9 +595,32 @@ export function actualizarRevisionPrevia() {
     lista.append(item);
   };
 
+  const clavePorRotulo = (textoRotulo) => {
+    const limpio = String(textoRotulo || "").trim().toLowerCase();
+    const match = ROTULOS_GENERALES.find(([, r]) => r.toLowerCase() === limpio);
+    return match ? match[0] : "";
+  };
+
   if (pendientes.length) {
     for (const pendiente of pendientes.slice(0, 6)) {
-      agregarItem(listaPendientes, pendiente, "seccion-informe");
+      const clave = clavePorRotulo(pendiente);
+      if (clave) {
+        const item = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "enlace-pendiente-campo";
+        btn.textContent = `${pendiente} →`;
+        btn.addEventListener("click", () => {
+          irABloqueInforme(
+            "bloque-aspectos",
+            `[data-clave="${clave}"] input, [data-clave="${clave}"] textarea`
+          );
+        });
+        item.append(btn);
+        listaPendientes.append(item);
+      } else {
+        agregarItem(listaPendientes, pendiente, "seccion-informe");
+      }
     }
     if (pendientes.length > 6) {
       agregarItem(listaPendientes, `Y ${pendientes.length - 6} campos más.`, "seccion-informe");

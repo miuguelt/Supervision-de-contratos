@@ -513,3 +513,70 @@
   color: #1b5e20;
   font-weight: 600;
 }
+
+.pago-saldo-mensaje-wrap {
+  min-inline-size: 0;
+}
+
+.pago-checklist-radicacion {
+  margin-block-end: 1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.pago-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.6rem;
+}
+
+.pago-checklist-item {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+  min-inline-size: 0;
+}
+
+.pago-checklist-item--ok {
+  background: var(--informativa-fondo);
+  border-color: color-mix(in srgb, var(--informativa) 35%, var(--borde));
+}
+
+.pago-checklist-item--pendiente {
+  background: var(--media-fondo);
+  border-color: color-mix(in srgb, var(--media) 35%, var(--borde));
+}
+
+.pago-checklist-item__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.pago-checklist-item__estado {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.pago-checklist-item--ok .pago-checklist-item__estado {
+  color: var(--informativa);
+}
+
+.pago-checklist-item--pendiente .pago-checklist-item__estado {
+  color: var(--media);
+}
+
+.pago-checklist-item__texto {
+  min-inline-size: 0;
+}
+
+.pago-checklist-item__texto .prosa {
+  margin: 0;
+  font-size: 0.86rem;
+}

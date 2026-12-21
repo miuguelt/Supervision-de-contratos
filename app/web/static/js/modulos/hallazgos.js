@@ -3,6 +3,48 @@
 import { contarSeveridad } from "./analizar.js";
 import { elemento, estado } from "./estado.js";
 import { crearEnlaceOrigen, normalizarTextoSimple } from "./informe.js";
+import { irABloqueInforme, mostrarVista } from "./navegacion.js";
+
+function resolverAccionHallazgo(hallazgo) {
+  const regla = String(hallazgo.regla || "").toUpperCase();
+  const texto = normalizarTextoSimple(
+    `${hallazgo.titulo || ""} ${hallazgo.descripcion || ""} ${hallazgo.recomendacion || ""}`
+  );
+  if (regla === "LG-06" || regla === "LG-07" || /poliza|garantia|amparo|aseguradora/.test(texto)) {
+    return {
+      etiqueta: "Revisar en Garantías →",
+      ejecutar: () => irABloqueInforme("bloque-garantias"),
+    };
+  }
+  if (regla === "IN-06" || /obligacion|ejecucion contractual/.test(texto)) {
+    return {
+      etiqueta: "Revisar en Obligaciones →",
+      ejecutar: () => irABloqueInforme("bloque-ejecucion"),
+    };
+  }
+  if (regla === "LG-13" || regla === "IN-09" || /por diligenciar|borrador/.test(texto)) {
+    return {
+      etiqueta: "Completar en Informe →",
+      ejecutar: () => irABloqueInforme("bloque-aspectos"),
+    };
+  }
+  if (hallazgo.perspectiva === "financiera" || hallazgo.perspectiva === "precios" || regla.startsWith("FN-") || regla.startsWith("PR-")) {
+    return {
+      etiqueta: "Ver avance financiero →",
+      ejecutar: () => irABloqueInforme("bloque-avance"),
+    };
+  }
+  if (/falta|faltante|sin cargar|no se encontro/.test(texto)) {
+    return {
+      etiqueta: "Agregar soporte en 1. Cargar →",
+      ejecutar: () => mostrarVista("vista-cargar"),
+    };
+  }
+  return {
+    etiqueta: "Ir al informe GCCON-F-031 →",
+    ejecutar: () => irABloqueInforme("bloque-aspectos"),
+  };
+}
 
 export function pintarHallazgos() {
   const lista = elemento("hallazgos");
@@ -136,6 +178,19 @@ export function crearHallazgo(hallazgo) {
     fundamento.className = "hallazgo__fundamento";
     fundamento.textContent = `Fundamento: ${hallazgo.fundamento}`;
     item.append(fundamento);
+  }
+
+  if (estado.informe) {
+    const accion = resolverAccionHallazgo(hallazgo);
+    const pie = document.createElement("div");
+    pie.className = "hallazgo__acciones";
+    const btnAccion = document.createElement("button");
+    btnAccion.type = "button";
+    btnAccion.className = "boton boton--compacto";
+    btnAccion.textContent = accion.etiqueta;
+    btnAccion.addEventListener("click", accion.ejecutar);
+    pie.append(btnAccion);
+    item.append(pie);
   }
 
   return item;

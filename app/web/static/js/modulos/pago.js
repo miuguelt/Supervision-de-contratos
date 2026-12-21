@@ -1,7 +1,7 @@
 /* Módulo pago.js — Paso 6 (Trámite de pago guiado, formatos originales y ensamblador PDF). */
 
 import { elemento, estado, mostrarAviso } from "./estado.js";
-import { irABloqueInforme } from "./modulos/navegacion.js";
+import { irABloqueInforme, mostrarVista } from "./navegacion.js";
 import {
   escaparHtml,
   renderizarFormularioGil010,
@@ -243,11 +243,13 @@ function renderizarSaldoAcumulado(saldo, modPendiente = null) {
   const clase = saldo.excede_valor_vigente ? "pago-saldo--alerta" : "";
   const avisoAdicion = modPendiente
     ? `<div class="pago-aviso-adicion">
-        <p class="prosa">
-          Tienes una <strong>${escaparHtml(modPendiente.nombre || "adición")}</strong> por
-          <strong>${formatearMoneda(modPendiente.valor)}</strong> en estado
-          <em>Solicitud previa</em>. Mientras no la aceptes y formalices, este saldo solo muestra el valor sin sumar la adición.
-        </p>
+        <div class="pago-aviso-adicion__texto">
+          <p class="prosa">
+            Tienes una <strong>${escaparHtml(modPendiente.nombre || "adición")}</strong> por
+            <strong>${formatearMoneda(modPendiente.valor)}</strong> en estado
+            <em>Solicitud previa</em>. Mientras no la aceptes y formalices, este saldo solo muestra el valor sin sumar la adición.
+          </p>
+        </div>
         <button type="button" class="boton boton--compacto boton--aceptar" data-accion-pago="ir-formalizar-adicion">
           Ir a aceptar y formalizar adición
         </button>
@@ -273,8 +275,86 @@ function renderizarSaldoAcumulado(saldo, modPendiente = null) {
           <strong>${saldo.porcentaje_ejecutado !== null && saldo.porcentaje_ejecutado !== undefined ? `${escaparHtml(saldo.porcentaje_ejecutado)} %` : "—"}</strong>
         </div>
       </div>
-      <p class="prosa pago-saldo-mensaje">${escaparHtml(saldo.mensaje || "")}</p>
+      <div class="pago-saldo-mensaje-wrap">
+        <p class="prosa pago-saldo-mensaje">${escaparHtml(saldo.mensaje || "")}</p>
+      </div>
       ${avisoAdicion}
+    </section>`;
+}
+
+function renderizarChecklistAntiDevolucion(datos) {
+  const rad = (datos && datos.estado_radicacion) || null;
+  if (!rad) return "";
+  const esServicios = (datos.naturaleza_predeterminada || datos.naturaleza_sugerida) === "servicios";
+  const modPend = datos.modificacion_pendiente;
+
+  const items = [
+    {
+      titulo: "Valor vigente y adiciones",
+      ok: !modPend,
+      detalle: modPend
+        ? `Adición de ${formatearMoneda(modPend.valor)} aún en solicitud previa.`
+        : rad.modificacion_formalizada
+          ? "Adición formalizada e incluida en el valor vigente."
+          : "Sin adiciones pendientes de formalizar.",
+      accion: modPend ? "ir-formalizar-adicion" : "",
+      boton: "Formalizar adición",
+    },
+    {
+      titulo: "Recepción en Paso 5",
+      ok: esServicios || rad.recibidas_activas > 0,
+      detalle: esServicios
+        ? "Contrato de servicios: no requiere recibida de almacén."
+        : rad.recibidas_activas > 0
+          ? `${rad.recibidas_activas} ${rad.recibidas_activas === 1 ? "recibida registrada" : "recibidas registradas"}.`
+          : "Sin recibidas registradas para soportar GIL-F-010.",
+      accion: !esServicios && rad.recibidas_activas === 0 ? "ir-entrega" : "",
+      boton: "Ir a 5. Entrega",
+    },
+    {
+      titulo: "Pólizas y garantías",
+      ok: rad.garantias_registradas > 0,
+      detalle: rad.garantias_registradas > 0
+        ? `${rad.garantias_registradas} ${rad.garantias_registradas === 1 ? "póliza registrada" : "pólizas registradas"} en el informe.`
+        : "Sin pólizas registradas; verifica si el contrato exige garantías.",
+      accion: rad.garantias_registradas === 0 ? "ir-garantias" : "",
+      boton: "Revisar garantías",
+    },
+    {
+      titulo: "Informe GCCON-F-031",
+      ok: rad.pendientes_informe === 0 && rad.hallazgos_altos === 0,
+      detalle: rad.pendientes_informe === 0 && rad.hallazgos_altos === 0
+        ? "Sin campos pendientes ni hallazgos de severidad alta."
+        : `${rad.pendientes_informe} pendientes · ${rad.hallazgos_altos} alertas altas.`,
+      accion: rad.pendientes_informe > 0 || rad.hallazgos_altos > 0 ? "ir-informe" : "",
+      boton: "Revisar informe",
+    },
+  ];
+  const okTotal = items.filter((i) => i.ok).length;
+  const tarjetas = items
+    .map(
+      (i) => `
+      <div class="pago-checklist-item ${i.ok ? "pago-checklist-item--ok" : "pago-checklist-item--pendiente"}">
+        <div class="pago-checklist-item__cabeza">
+          <strong>${escaparHtml(i.titulo)}</strong>
+          <span class="pago-checklist-item__estado">${i.ok ? "Listo" : "Revisar"}</span>
+        </div>
+        <div class="pago-checklist-item__texto">
+          <p class="prosa">${escaparHtml(i.detalle)}</p>
+        </div>
+        ${i.accion ? `<button type="button" class="boton boton--compacto" data-accion-pago="${i.accion}">${escaparHtml(i.boton)}</button>` : ""}
+      </div>`
+    )
+    .join("");
+  return `
+    <section class="tarjeta pago-checklist-radicacion region-prosa" aria-label="Control previo anti-devolución antes de radicar el pago">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h3>Control previo para evitar devoluciones</h3>
+          <span class="tarjeta__insignia">${okTotal} de ${items.length} listos</span>
+        </div>
+      </div>
+      <div class="pago-checklist-grid">${tarjetas}</div>
     </section>`;
 }
 
@@ -584,6 +664,7 @@ export function pintarPagos() {
   const asistente = renderizarAsistenteSiif(datosPagos.catalogos || {}, siifRegistrado);
   const perfilHtml = renderizarPerfilSupervisor(datosPagos.perfil_supervisor);
   const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado, datosPagos.modificacion_pendiente);
+  const checklistHtml = renderizarChecklistAntiDevolucion(datosPagos);
 
   const claveActual = claveContratoActual();
   const prefacturaHtml = renderizarSeccionPrefactura(datosPagos, claveActual);
@@ -597,6 +678,7 @@ export function pintarPagos() {
       ${asistente}
       ${perfilHtml}
       ${saldoHtml}
+      ${checklistHtml}
       ${prefacturaHtml}
       <div class="pago-vacio">
         <p class="prosa">Este contrato todavía no tiene trámites de pago creados. Se sugiere naturaleza <strong>${escaparHtml(datosPagos.naturaleza_sugerida)}</strong>.</p>
@@ -635,6 +717,7 @@ export function pintarPagos() {
     ${asistente}
     ${perfilHtml}
     ${saldoHtml}
+    ${checklistHtml}
     ${prefacturaHtml}
     <section class="tarjeta pago-cabecera">
       <div class="pago-selector-fila">
@@ -818,6 +901,9 @@ export function conectarEventosPagos() {
     const accion = btn.dataset.accionPago;
     if (accion === "nuevo") crearNuevoPago();
     else if (accion === "ir-formalizar-adicion") irABloqueInforme("bloque-modificacion", "#boton-mod-formalizar");
+    else if (accion === "ir-entrega") mostrarVista("vista-entrega");
+    else if (accion === "ir-garantias") irABloqueInforme("bloque-garantias");
+    else if (accion === "ir-informe") irABloqueInforme("bloque-aspectos");
     else if (accion === "guardar") guardarPagoActual();
     else if (accion === "eliminar") eliminarPagoActual();
     else if (accion === "guardar-perfil") guardarPerfilSupervisor();

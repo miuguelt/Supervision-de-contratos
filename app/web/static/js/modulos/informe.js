@@ -2816,21 +2816,25 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
 
   const bannerEtapa = document.createElement("div");
   bannerEtapa.className = `mod-etapa-banner ${esFormalizada ? "mod-etapa-banner--formalizada" : "mod-etapa-banner--previa"}`;
+  const textoCaja = document.createElement("div");
+  textoCaja.className = "mod-etapa-banner__texto";
   const textoEtapa = document.createElement("p");
   textoEtapa.className = "prosa";
   if (esFormalizada) {
     textoEtapa.textContent =
       "Estado: Formalizada (otrosí suscrito). El valor vigente del contrato ya incluye esta modificación en Entrega (Paso 5) y Trámite de pago (Paso 6).";
-    bannerEtapa.append(textoEtapa);
+    textoCaja.append(textoEtapa);
+    bannerEtapa.append(textoCaja);
   } else {
     textoEtapa.textContent =
       "Estado: En solicitud previa. Todavía no suma al valor vigente ni al Paso 6; cuando se suscriba el otrosí, acéptala para incorporarla al contrato.";
+    textoCaja.append(textoEtapa);
     const btnRapido = document.createElement("button");
     btnRapido.type = "button";
     btnRapido.className = "boton boton--aceptar boton--compacto";
     btnRapido.textContent = "Aceptar y formalizar ahora";
     btnRapido.addEventListener("click", () => formalizarModificacionEnContrato());
-    bannerEtapa.append(textoEtapa, btnRapido);
+    bannerEtapa.append(textoCaja, btnRapido);
   }
   caja.append(bannerEtapa);
 
