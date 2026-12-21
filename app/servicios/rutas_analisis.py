@@ -1,0 +1,313 @@
+"""Rutas FastAPI de listado, consulta, documentos adicionales y guardado de análisis."""
+
+from __future__ import annotations
+
+import os
+from collections import Counter
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from typing import Any, Callable
+
+from fastapi import APIRouter, HTTPException, Request, UploadFile
+
+from app.adaptadores.serializacion import a_dict, desde_dict
+from app.dominio.bitacora_modificaciones import registrar
+from app.dominio.entrega_elementos import conteo_elementos_con_adicion, resumen_entrega
+from app.dominio.evidencias_obligaciones import enriquecer_obligaciones
+from app.dominio.modificaciones import analizar_viabilidad_modificacion, aplicar_modificacion_a_informe
+from app.dominio.modelos import AccionBitacora, EstadoResaltado, InformeSupervision, nombre_modalidad
+from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
+from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
+from app.servicios.ingesta import clasificar_documentos
+from app.servicios.inventario_documentos import eliminar_inventario, resumen_con_inventario
+
+
+def crear_router_analisis(
+    *,
+    obtener_repositorio: Callable[[], tuple[Any, str]],
+    obtener_memoria: Callable[[], Any],
+    obtener_expedientes: Callable[[], Any],
+    obtener_usuario_actual: Callable[[], Any],
+    obtener_servicio: Callable[[], Any],
+    obtener_configuracion: Callable[[], Any],
+    buscar_analisis: Callable[[str], Any],
+    documentos_guardados: Callable[[Any, str], tuple[list[dict[str, Any]], list[dict[str, Any]], bool]],
+    resumen_desde_lo_guardado: Callable[..., list[dict[str, Any]]],
+    filtrar_visuales: Callable[[list[dict[str, Any]]], list[dict[str, Any]]],
+    resumen_clasificados: Callable[[Any], list[dict[str, Any]]],
+    documentos_visuales: Callable[[Any], list[dict[str, Any]]],
+    carpetas_conocidas_repositorio: Callable[[Any, Any], set[str]],
+    fuentes_de_documentos: Callable[..., Any],
+    guardar_inventario: Callable[[str, Any], None],
+    conservar_seccion_siete: Callable[[Any, Any], Any],
+    consultas_a_texto: Callable[[Any], str],
+    expediente_enriquecido_desde_informe: Callable[[Any, Any], Any],
+    advertencias_de_la_modificacion: Callable[..., Any],
+    contexto_guardado: Callable[..., Any],
+    ahora_utc: Callable[[], Any],
+    persistir: Callable[[Any], str],
+    sincronizar_respaldos: Callable[..., Any],
+    toca_instantanea_automatica: Callable[[], bool],
+    calcular_cobertura: Callable[[Any, Any, Any], Any],
+    fuentes_guardadas: Callable[[Any], Any],
+    consultas_guardadas: Callable[[Any], Any],
+    respuesta_bitacora: Callable[[Any], dict[str, Any]],
+    clasificar_docs: Callable[..., Any] = clasificar_documentos,
+) -> APIRouter:
+    """Construye el router de histórico y edición de análisis."""
+    router = APIRouter()
+
+    def _conteo_adiciones_de(identificador: str) -> int:
+        repositorio, _ = obtener_repositorio()
+        try:
+            guardado = repositorio.obtener(identificador)
+        except Exception:
+            guardado = None
+        if guardado is None:
+            return 0
+        try:
+            return conteo_elementos_con_adicion(guardado.expediente, guardado.informe, guardado.bitacora)
+        except Exception:
+            return 0
+
+    @router.get("/api/analisis")
+    def listar_analisis(limite: int = 500) -> dict[str, Any]:
+        repositorio, aviso = obtener_repositorio()
+        expedientes = obtener_expedientes()
+        limite_seguro = max(1, min(int(limite), 2000))
+        usuario = obtener_usuario_actual()
+        filtro_usuario = usuario.identificador if usuario is not None and usuario.rol != "coordinacion" else None
+        try:
+            filas = repositorio.listar(limite=limite_seguro, usuario_id=filtro_usuario)
+            total = (
+                len(filas) if filtro_usuario is not None
+                else (repositorio.contar() if hasattr(repositorio, "contar") else len(filas))
+            )
+        except RepositorioNoDisponible as error:
+            return {
+                "analisis": [], "total": 0, "tamano_total_bytes": 0,
+                "carpetas_huerfanas": [], "aviso_persistencia": str(error),
+            }
+        repetidos = Counter(fila.numero_proceso or "" for fila in filas)
+        procesos_ambiguos = {p for p, veces in repetidos.items() if p and veces > 1}
+        analisis_dict: list[dict[str, Any]] = []
+        tamano_contratos = 0
+        for fila in filas:
+            item = a_dict(fila)
+            carpeta = fila.carpeta or ""
+            if (fila.numero_proceso or "") in procesos_ambiguos:
+                item["elementos_con_adicion"] = _conteo_adiciones_de(fila.identificador)
+            disponible = bool(carpeta and expedientes.existe(carpeta))
+            tamano = expedientes.tamano_carpeta(carpeta) if disponible else 0
+            tamano_contratos += tamano
+            item["carpeta_disponible"] = disponible
+            item["tamano_bytes"] = tamano
+            item["documentos_modificacion"] = (
+                [{"nombre": os.path.basename(r)} for r in expedientes.fuentes_modificacion(carpeta)]
+                if disponible else []
+            )
+            analisis_dict.append(item)
+        huerfanas: list[dict[str, Any]] = []
+        if filtro_usuario is None:
+            conocidas = carpetas_conocidas_repositorio(repositorio, filas)
+            huerfanas = list(expedientes.carpetas_huerfanas(conocidas))
+        return {
+            "analisis": analisis_dict, "total": total,
+            "tamano_total_bytes": tamano_contratos + sum(int(h["bytes"]) for h in huerfanas),
+            "carpetas_huerfanas": huerfanas, "aviso_persistencia": aviso,
+        }
+
+    @router.get("/api/analisis/{clave}")
+    def obtener_analisis(clave: str) -> dict[str, Any]:
+        guardado = buscar_analisis(clave)
+        carpeta = guardado.metadatos.get("carpeta", "")
+        documentos, visuales, pendiente = documentos_guardados(guardado, carpeta)
+        return {
+            "analisis": guardado.identificador, "carpeta": carpeta,
+            "documentos": documentos, "documentos_visuales": visuales,
+            "inventario_pendiente": pendiente, "expediente": a_dict(guardado.expediente),
+            "modalidad_legible": nombre_modalidad(guardado.expediente.modalidad),
+            "informe": a_dict(guardado.informe), "hallazgos": a_dict(guardado.hallazgos),
+            "sintesis": guardado.sintesis, "conteo_severidad": resumen(guardado.hallazgos),
+            "conteo_perspectiva": resumen_por_perspectiva(guardado.hallazgos),
+            "pendientes": list(guardado.informe.pendientes()),
+            "cobertura": calcular_cobertura(guardado.expediente, guardado.informe, guardado.hallazgos),
+            "fuentes_sin_respuesta": list(fuentes_guardadas(guardado)),
+            "consultas": a_dict(consultas_guardadas(guardado)),
+            "verificacion_entrega": a_dict(guardado.verificacion_entrega),
+            "resumen_entrega": resumen_entrega(guardado.verificacion_entrega),
+            **respuesta_bitacora(guardado),
+        }
+
+    @router.get("/api/analisis/{clave}/documentos")
+    def documentos_del_analisis(clave: str) -> dict[str, Any]:
+        guardado = buscar_analisis(clave)
+        expedientes = obtener_expedientes()
+        carpeta = guardado.metadatos.get("carpeta", "")
+        if not carpeta or not expedientes.existe(carpeta):
+            respaldo = resumen_desde_lo_guardado(guardado)
+            return {"documentos": respaldo, "documentos_visuales": filtrar_visuales(respaldo), "inventario_pendiente": False}
+        rutas = expedientes.archivos(carpeta)
+        if not rutas:
+            eliminar_inventario(expedientes.ruta(carpeta))
+            respaldo = resumen_desde_lo_guardado(guardado)
+            return {"documentos": respaldo, "documentos_visuales": filtrar_visuales(respaldo), "inventario_pendiente": False}
+        documentos = resumen_con_inventario(
+            expedientes.ruta(carpeta), rutas, lambda: resumen_clasificados(clasificar_docs(rutas))
+        )
+        return {"documentos": documentos, "documentos_visuales": filtrar_visuales(documentos), "inventario_pendiente": False}
+
+    @router.post("/api/analisis/{clave}/documentos")
+    async def agregar_documentos_contrato(
+        clave: str, archivos: list[UploadFile], reanalizar: bool = True
+    ) -> dict[str, Any]:
+        guardado = buscar_analisis(clave)
+        expedientes = obtener_expedientes()
+        carpeta = guardado.metadatos.get("carpeta", "")
+        if not carpeta or not expedientes.existe(carpeta):
+            carpeta = expedientes.crear()
+            guardado.metadatos["carpeta"] = carpeta
+        pares = []
+        for archivo in archivos:
+            contenido = await archivo.read()
+            if contenido:
+                pares.append((archivo.filename or "documento", contenido))
+        try:
+            agregados = expedientes.agregar_archivos(carpeta, pares)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if not agregados:
+            raise HTTPException(status_code=400, detail="No se recibieron documentos admitidos o están vacíos.")
+        rutas = expedientes.archivos(carpeta)
+        clasificados = clasificar_docs(rutas)
+        ahora = ahora_utc()
+        fuentes_documentos = fuentes_de_documentos(pares, ahora)
+        if not reanalizar:
+            guardado.bitacora = registrar(
+                guardado.bitacora, AccionBitacora.DOCUMENTO_AGREGADO, ahora,
+                resumen=f"Se agregaron {len(agregados)} " + ("documento" if len(agregados) == 1 else "documentos") + " al expediente, sin reanalizar.",
+                advertencias=guardado.bitacora.advertencias, fuentes=fuentes_documentos,
+            )
+            aviso = persistir(guardado)
+            guardar_inventario(carpeta, clasificados)
+            return {
+                "analisis": guardado.identificador, "carpeta": carpeta, "agregados": len(agregados),
+                "documentos": resumen_clasificados(clasificados), "aviso_persistencia": aviso,
+                **respuesta_bitacora(guardado),
+            }
+        resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
+        numero_proceso = resultado.expediente.numero_proceso or guardado.numero_proceso
+        repositorio, aviso = obtener_repositorio()
+        if numero_proceso:
+            carpeta_nueva = expedientes.organizar_carpeta(carpeta, numero_proceso)
+            if carpeta_nueva != carpeta and hasattr(repositorio, "actualizar_carpeta"):
+                try:
+                    repositorio.actualizar_carpeta(carpeta, carpeta_nueva)
+                except RepositorioNoDisponible:
+                    pass
+            carpeta = carpeta_nueva
+        actualizado = AnalisisGuardado(
+            identificador=guardado.identificador, numero_proceso=numero_proceso,
+            objeto=resultado.expediente.objeto or guardado.objeto,
+            creado=guardado.creado, actualizado=datetime.now(timezone.utc),
+            expediente=resultado.expediente,
+            informe=conservar_seccion_siete(guardado.informe, resultado.informe),
+            hallazgos=resultado.hallazgos, sintesis=resultado.sintesis,
+            metadatos={
+                **guardado.metadatos, "carpeta": carpeta, "estado": "analizado",
+                "fuentes_sin_respuesta": "|".join(resultado.fuentes_sin_respuesta),
+                "consultas": consultas_a_texto(resultado.consultas),
+            },
+            bitacora=guardado.bitacora,
+        )
+        detalle = actualizado.informe.detalle_modificacion
+        advertencias = guardado.bitacora.advertencias
+        cambios: tuple[Any, ...] = ()
+        if detalle.activa:
+            enriquecido = expediente_enriquecido_desde_informe(actualizado.expediente, actualizado.informe)
+            diagnostico = analizar_viabilidad_modificacion(
+                enriquecido, actualizado.informe, detalle,
+                obtener_configuracion().umbrales().tope_adiciones_porcentaje,
+            )
+            advertencias = advertencias_de_la_modificacion(
+                guardado, enriquecido, actualizado.informe, detalle, diagnostico, ahora
+            )
+            informe_con_seccion, cambios, _ = aplicar_modificacion_a_informe(
+                enriquecido, actualizado.informe, detalle, date.today(), advertencias=advertencias
+            )
+            actualizado.informe = informe_con_seccion
+            actualizado.hallazgos = evaluar(contexto_guardado(actualizado, enriquecido, informe_con_seccion))
+        actualizado.bitacora = registrar(
+            guardado.bitacora, AccionBitacora.DOCUMENTO_AGREGADO, ahora,
+            resumen=f"Se agregaron {len(agregados)} " + ("documento" if len(agregados) == 1 else "documentos") + " al expediente y se reanalizó el contrato.",
+            tipo=detalle.tipo, estado_tramite=detalle.estado_tramite, items=detalle.items,
+            advertencias=advertencias, fuentes=fuentes_documentos,
+            facturas=actualizado.expediente.facturas, cambios=cambios,
+        )
+        try:
+            clave_final = repositorio.guardar(actualizado)
+            sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
+        except RepositorioNoDisponible as error:
+            clave_final = obtener_memoria().guardar(actualizado)
+            aviso = str(error)
+        guardar_inventario(carpeta, clasificados)
+        return {
+            "analisis": clave_final, "carpeta": carpeta, "agregados": len(agregados),
+            "documentos": resumen_clasificados(clasificados),
+            "documentos_visuales": documentos_visuales(clasificados),
+            "aviso_persistencia": aviso, "asistente_disponible": resultado.asistente_disponible,
+            "fuentes_sin_respuesta": list(resultado.fuentes_sin_respuesta),
+            "consultas": a_dict(resultado.consultas),
+            "referencias": {str(n): a_dict(v) for n, v in resultado.referencias.items()},
+            "expediente": a_dict(actualizado.expediente),
+            "modalidad_legible": nombre_modalidad(actualizado.expediente.modalidad),
+            "informe": a_dict(actualizado.informe), "hallazgos": a_dict(actualizado.hallazgos),
+            "sintesis": actualizado.sintesis,
+            "conteo_severidad": resumen(actualizado.hallazgos),
+            "conteo_perspectiva": resumen_por_perspectiva(actualizado.hallazgos),
+            "pendientes": list(actualizado.informe.pendientes()),
+            "cobertura": calcular_cobertura(actualizado.expediente, actualizado.informe, actualizado.hallazgos),
+            "cambios": a_dict(cambios), **respuesta_bitacora(actualizado),
+        }
+
+    @router.put("/api/analisis/{clave}/informe")
+    async def guardar_informe(clave: str, peticion: Request) -> dict[str, Any]:
+        guardado = buscar_analisis(clave)
+        datos = await peticion.json()
+        informe = desde_dict(InformeSupervision, datos.get("informe") or {})
+        if informe is None:
+            raise HTTPException(status_code=400, detail="El informe recibido no es interpretable.")
+        expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, informe)
+        previas = {(o.numero, o.texto): o for o in guardado.informe.obligaciones}
+        obligaciones_normalizadas = []
+        for ob in informe.obligaciones:
+            previa = previas.get((ob.numero, ob.texto))
+            if (
+                previa is not None and ob.resaltado is not EstadoResaltado.NINGUNO
+                and (ob.actividad != previa.actividad or ob.evidencia != previa.evidencia)
+            ):
+                obligaciones_normalizadas.append(replace(ob, resaltado=EstadoResaltado.NINGUNO))
+            else:
+                obligaciones_normalizadas.append(ob)
+        informe.obligaciones = enriquecer_obligaciones(expediente_enriquecido, tuple(obligaciones_normalizadas))
+        hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe))
+        guardado.informe = informe
+        guardado.hallazgos = hallazgos
+        guardado.metadatos["estado"] = "informe_guardado"
+        repositorio, aviso = obtener_repositorio()
+        try:
+            repositorio.guardar(guardado)
+            sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+        except RepositorioNoDisponible as error:
+            obtener_memoria().guardar(guardado)
+            aviso = str(error)
+        return {
+            "analisis": guardado.identificador, "aviso_persistencia": aviso,
+            "informe": a_dict(informe), "hallazgos": a_dict(hallazgos),
+            "conteo_severidad": resumen(hallazgos),
+            "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "pendientes": list(informe.pendientes()),
+            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos),
+        }
+
+    return router

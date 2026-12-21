@@ -1,0 +1,287 @@
+"""Rutas FastAPI de carga, consulta SECOP, archivos, vista previa y análisis de expedientes."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import date, datetime, timezone
+from typing import Any, Callable
+
+from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+
+from app.adaptadores.extractores import renderizar_pagina_imagen
+from app.adaptadores.serializacion import a_dict
+from app.dominio.modelos import BitacoraModificaciones, nombre_modalidad
+from app.puertos.precios import FuenteNoDisponible
+from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
+from app.servicios.ingesta import clasificar_documentos, nombre_seguro, rutas_admitidas
+from app.servicios.inventario_documentos import resumen_con_inventario
+from app.servicios.vista_previa import generar_vista_previa
+
+
+def crear_router_expedientes(
+    *,
+    obtener_expedientes: Callable[[], Any],
+    obtener_repositorio: Callable[[], tuple[Any, str]],
+    obtener_memoria: Callable[[], Any],
+    obtener_servicio: Callable[[], Any],
+    verificar_expediente: Callable[[str], None],
+    procesar_carga_expediente: Callable[..., dict[str, Any]],
+    procesar_documentos_adicionales: Callable[..., dict[str, Any]],
+    fuente_secop_abierto: Callable[[], Any],
+    resumen_clasificados: Callable[[Any], list[dict[str, Any]]],
+    documentos_visuales: Callable[[Any], list[dict[str, Any]]],
+    guardar_inventario: Callable[[str, Any], None],
+    registrar_borrador_expediente: Callable[..., str],
+    resolver_archivo_expediente: Callable[[str, str], str],
+    media_type_archivo: Callable[[str], str],
+    cabeceras_archivo_original: dict[str, str],
+    tipo_para_vista_previa: Callable[..., tuple[str, str | None]],
+    permisos_lectura_pesada: Any,
+    conservar_seccion_siete: Callable[[Any, Any], Any],
+    consultas_a_texto: Callable[[Any], str],
+    sincronizar_respaldos: Callable[..., Any],
+    toca_instantanea_automatica: Callable[[], bool],
+    usuario_actual_id: Callable[[], str],
+    aviso_proceso_duplicado: Callable[[str, str], Any],
+    calcular_cobertura: Callable[[Any, Any, Any], Any],
+    respuesta_bitacora: Callable[[Any], dict[str, Any]],
+) -> APIRouter:
+    """Construye el router de expedientes y ejecución del análisis."""
+    router = APIRouter()
+
+    def _firma_nombres_y_tamanos(rutas: tuple[str, ...]) -> tuple[tuple[str, int], ...]:
+        firma: list[tuple[str, int]] = []
+        for ruta in rutas:
+            try:
+                tamano = os.path.getsize(ruta)
+            except OSError:
+                tamano = -1
+            firma.append((nombre_seguro(os.path.basename(ruta)), tamano))
+        return tuple(sorted(firma))
+
+    def _buscar_borrador_ejemplo_intacto(
+        rutas_origen: tuple[str, ...],
+    ) -> tuple[str, str, list[dict[str, Any]]] | None:
+        expedientes = obtener_expedientes()
+        repositorio, _ = obtener_repositorio()
+        try:
+            filas = repositorio.listar(limite=100)
+        except RepositorioNoDisponible:
+            return None
+        firma_origen = _firma_nombres_y_tamanos(rutas_origen)
+        for fila in filas:
+            if fila.estado != "cargado" or not fila.carpeta or not expedientes.existe(fila.carpeta):
+                continue
+            guardado = repositorio.obtener(fila.identificador)
+            if guardado is None or guardado.metadatos.get("origen") != "ejemplo":
+                continue
+            rutas_actuales = expedientes.archivos(fila.carpeta)
+            if _firma_nombres_y_tamanos(rutas_actuales) != firma_origen:
+                continue
+            documentos = resumen_con_inventario(
+                expedientes.ruta(fila.carpeta),
+                rutas_actuales,
+                lambda r=rutas_actuales: resumen_clasificados(clasificar_documentos(r)),
+            )
+            return fila.carpeta, guardado.identificador, documentos
+        return None
+
+    @router.post("/api/expedientes")
+    async def cargar_expediente(archivos: list[UploadFile]) -> dict[str, Any]:
+        pares: list[tuple[str, bytes]] = []
+        for archivo in archivos:
+            contenido = await archivo.read()
+            if contenido:
+                pares.append((archivo.filename or "documento", contenido))
+        if not pares:
+            raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+        return await asyncio.to_thread(procesar_carga_expediente, pares)
+
+    @router.post("/api/expedientes/{identificador}/documentos")
+    async def agregar_documentos_expediente(identificador: str, archivos: list[UploadFile]) -> dict[str, Any]:
+        verificar_expediente(identificador)
+        if not obtener_expedientes().existe(identificador):
+            raise HTTPException(status_code=404, detail="No existe ese expediente.")
+        pares: list[tuple[str, bytes]] = []
+        for archivo in archivos:
+            contenido = await archivo.read()
+            if contenido:
+                pares.append((archivo.filename or "documento", contenido))
+        if not pares:
+            raise HTTPException(status_code=400, detail="No se recibieron documentos admitidos o están vacíos.")
+        return await asyncio.to_thread(procesar_documentos_adicionales, identificador, pares)
+
+    @router.post("/api/secop/consultar")
+    def consultar_secop(cuerpo: dict[str, Any] | None = None) -> dict[str, Any]:
+        datos_peticion = cuerpo or {}
+        id_contrato = str(datos_peticion.get("id_contrato") or "").strip()
+        numero_proceso = str(datos_peticion.get("numero_proceso") or "").strip()
+        if not id_contrato and not numero_proceso:
+            raise HTTPException(status_code=400, detail="Indica el identificador del contrato o el número del proceso.")
+        fuente = fuente_secop_abierto()
+        if fuente is None:
+            raise HTTPException(status_code=503, detail="La consulta al SECOP II está deshabilitada en la configuración.")
+        try:
+            argumentos: dict[str, str] = {"id_contrato": id_contrato, "numero_proceso": numero_proceso}
+            nit_peticion = str(datos_peticion.get("nit_contratista") or "").strip()
+            if nit_peticion:
+                argumentos["nit_contratista"] = nit_peticion
+            resultado = fuente.consultar(**argumentos)
+        except FuenteNoDisponible as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        return {"secop": a_dict(resultado)}
+
+    @router.post("/api/expedientes/ejemplo")
+    def cargar_ejemplo() -> dict[str, Any]:
+        origen = os.path.abspath("doc")
+        if not os.path.isdir(origen):
+            raise HTTPException(status_code=404, detail="No se encontró la carpeta de ejemplo «doc».")
+        rutas_origen = rutas_admitidas(origen)
+        if not rutas_origen:
+            raise HTTPException(status_code=404, detail="La carpeta de ejemplo está vacía.")
+        reutilizado = _buscar_borrador_ejemplo_intacto(rutas_origen)
+        if reutilizado is not None:
+            carpeta_existente, borrador_id, documentos = reutilizado
+            return {"expediente": carpeta_existente, "analisis": borrador_id, "documentos": documentos, "reutilizado": True}
+        expedientes = obtener_expedientes()
+        identificador = expedientes.crear()
+        guardados = expedientes.copiar_carpeta(identificador, origen)
+        if not guardados:
+            expedientes.eliminar(identificador)
+            raise HTTPException(status_code=404, detail="La carpeta de ejemplo está vacía.")
+        clasificados = clasificar_documentos(guardados)
+        guardar_inventario(identificador, clasificados)
+        borrador_id = registrar_borrador_expediente(
+            identificador, clasificados=clasificados, metadatos_extra={"origen": "ejemplo"}
+        )
+        return {"expediente": identificador, "analisis": borrador_id, "documentos": resumen_clasificados(clasificados), "reutilizado": False}
+
+    @router.get("/api/expedientes/{identificador}/archivos/{nombre}")
+    async def descargar_archivo_expediente(identificador: str, nombre: str, descargar: bool = False) -> FileResponse:
+        ruta = resolver_archivo_expediente(identificador, nombre)
+        return FileResponse(
+            ruta, media_type=media_type_archivo(ruta), filename=os.path.basename(ruta),
+            content_disposition_type="attachment" if descargar else "inline", headers=cabeceras_archivo_original,
+        )
+
+    @router.get("/api/expedientes/{identificador}/archivos/{nombre}/pagina/{pagina}.png")
+    def renderizar_archivo_expediente(identificador: str, nombre: str, pagina: int) -> Response:
+        ruta = resolver_archivo_expediente(identificador, nombre)
+        try:
+            contenido = renderizar_pagina_imagen(ruta, pagina=pagina)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(content=contenido, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+    @router.get("/api/expedientes/{identificador}/archivos/{nombre}/vista-previa")
+    def vista_previa_archivo_expediente(identificador: str, nombre: str, tipo: str = "") -> dict[str, Any]:
+        ruta = resolver_archivo_expediente(identificador, nombre)
+        tipo_resuelto, codigo_formato = tipo_para_vista_previa(ruta, tipo)
+        try:
+            with permisos_lectura_pesada:
+                return generar_vista_previa(ruta, tipo_documento=tipo_resuelto, codigo_formato=codigo_formato)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @router.delete("/api/expedientes/{identificador}/archivos/{nombre}")
+    def eliminar_archivo_expediente(identificador: str, nombre: str) -> dict[str, Any]:
+        expedientes = obtener_expedientes()
+        if not expedientes.existe(identificador):
+            raise HTTPException(status_code=404, detail="No existe ese expediente.")
+        if not expedientes.eliminar_archivo(identificador, nombre):
+            raise HTTPException(status_code=404, detail="No se encontró ese archivo en el expediente.")
+        carpeta_real = expedientes.resolver_identificador(identificador)
+        rutas = expedientes.archivos(carpeta_real)
+        clasificados = clasificar_documentos(rutas) if rutas else ()
+        guardar_inventario(carpeta_real, clasificados)
+        registrar_borrador_expediente(carpeta_real, clasificados=clasificados)
+        return {"expediente": carpeta_real, "eliminado": True, "documentos": resumen_clasificados(clasificados)}
+
+    @router.post("/api/expedientes/{identificador}/analizar")
+    def analizar(identificador: str, cuerpo: dict[str, Any] | None = None) -> dict[str, Any]:
+        verificar_expediente(identificador)
+        expedientes = obtener_expedientes()
+        carpeta_actual = expedientes.resolver_identificador(identificador)
+        rutas = expedientes.archivos(carpeta_actual)
+        if not rutas:
+            raise HTTPException(status_code=404, detail="El expediente no tiene documentos.")
+        datos_cuerpo = cuerpo or {}
+        tipos = datos_cuerpo.get("tipos") or {}
+        analisis_id = str(datos_cuerpo.get("analisis_id") or "").strip()
+        clasificados = clasificar_documentos(rutas, tipos)
+        resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
+        repositorio, aviso = obtener_repositorio()
+        memoria = obtener_memoria()
+        previo: AnalisisGuardado | None = None
+        if not analisis_id and hasattr(repositorio, "obtener_por_carpeta"):
+            try:
+                previo = repositorio.obtener_por_carpeta(carpeta_actual)
+                if previo is not None:
+                    analisis_id = previo.identificador
+            except RepositorioNoDisponible:
+                pass
+        elif analisis_id:
+            try:
+                previo = repositorio.obtener(analisis_id)
+            except RepositorioNoDisponible:
+                previo = None
+        if previo is None and analisis_id:
+            previo = memoria.obtener(analisis_id)
+        carpeta_final = carpeta_actual
+        if resultado.expediente.numero_proceso:
+            carpeta_final = expedientes.organizar_carpeta(carpeta_actual, resultado.expediente.numero_proceso)
+            if carpeta_final != carpeta_actual and hasattr(repositorio, "actualizar_carpeta"):
+                try:
+                    repositorio.actualizar_carpeta(carpeta_actual, carpeta_final)
+                except RepositorioNoDisponible:
+                    pass
+        informe_final = resultado.informe
+        bitacora_previa = BitacoraModificaciones()
+        if previo is not None:
+            informe_final = conservar_seccion_siete(previo.informe, resultado.informe)
+            bitacora_previa = previo.bitacora
+        guardado = AnalisisGuardado(
+            identificador=analisis_id, numero_proceso=resultado.expediente.numero_proceso,
+            objeto=resultado.expediente.objeto, creado=datetime.now(timezone.utc),
+            actualizado=datetime.now(timezone.utc), expediente=resultado.expediente,
+            informe=informe_final, hallazgos=resultado.hallazgos, sintesis=resultado.sintesis,
+            metadatos={
+                "carpeta": carpeta_final, "estado": "analizado",
+                "fuentes_sin_respuesta": "|".join(resultado.fuentes_sin_respuesta),
+                "consultas": consultas_a_texto(resultado.consultas),
+            },
+            bitacora=bitacora_previa,
+            usuario_id=previo.usuario_id if previo is not None and previo.usuario_id else usuario_actual_id(),
+        )
+        try:
+            clave = repositorio.guardar(guardado)
+            sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
+        except RepositorioNoDisponible as error:
+            clave = memoria.guardar(guardado)
+            aviso = str(error)
+        return {
+            "analisis": clave, "carpeta": carpeta_final,
+            "documentos": resumen_clasificados(clasificados),
+            "documentos_visuales": documentos_visuales(clasificados),
+            "aviso_persistencia": aviso,
+            "aviso_proceso_duplicado": aviso_proceso_duplicado(clave, resultado.expediente.numero_proceso),
+            "asistente_disponible": resultado.asistente_disponible,
+            "fuentes_sin_respuesta": list(resultado.fuentes_sin_respuesta),
+            "consultas": a_dict(resultado.consultas),
+            "referencias": {str(n): a_dict(v) for n, v in resultado.referencias.items()},
+            "expediente": a_dict(resultado.expediente),
+            "modalidad_legible": nombre_modalidad(resultado.expediente.modalidad),
+            "informe": a_dict(guardado.informe), "hallazgos": a_dict(resultado.hallazgos),
+            "sintesis": resultado.sintesis,
+            "conteo_severidad": resultado.conteo_por_severidad(),
+            "conteo_perspectiva": resultado.conteo_por_perspectiva(),
+            "pendientes": list(guardado.informe.pendientes()),
+            "cobertura": calcular_cobertura(resultado.expediente, guardado.informe, resultado.hallazgos),
+            **respuesta_bitacora(guardado),
+        }
+
+    return router
