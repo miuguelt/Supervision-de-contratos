@@ -2551,6 +2551,7 @@ def _nombre_supervisor_defecto(guardado: AnalisisGuardado) -> str:
 
 
 from app.servicios.rutas_pagos import crear_router_pagos
+from app.servicios.rutas_prefactura import crear_router_prefactura
 
 
 def _obtener_perfil_supervisor_actual():
@@ -2802,6 +2803,13 @@ aplicacion.include_router(
         nombre_seguro=nombre_seguro,
         obtener_perfil=_obtener_perfil_supervisor_actual,
         guardar_perfil=_guardar_perfil_supervisor_actual,
+    )
+)
+aplicacion.include_router(
+    crear_router_prefactura(
+        buscar=_buscar,
+        persistir=_persistir,
+        nombre_seguro=nombre_seguro,
     )
 )
 

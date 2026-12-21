@@ -140,6 +140,7 @@ def _serializar_gestion(
         "siif_registrado_supervisor": gestion.siif_registrado_supervisor,
         "tramites": [_resumen_tramite(t, hoy) for t in gestion.tramites],
         "saldo_acumulado": a_dict(saldo),
+        "validaciones_prefactura": [a_dict(v) for v in gestion.validaciones_prefactura],
         "facturas_expediente": facturas_exp,
         "recibidas_entrega": recibidas_ent,
         "perfil_supervisor": a_dict(perfil_supervisor or PerfilSupervisor()),

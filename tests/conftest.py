@@ -132,6 +132,35 @@ def pytest_configure(config) -> None:
             print(linea, file=sys.stderr)
 
 
+_FIXTURES_LENTAS = frozenset(
+    {
+        "analisis_del_ejemplo",
+        "documentos_muestra",
+        "expediente_muestra",
+    }
+)
+_PRUEBAS_OCR_LENTAS = frozenset(
+    {
+        "test_leer_poliza_real_cum_velez_con_ocr",
+        "test_expediente_real_extrae_poliza_fusionada_con_validacion_aritmetica",
+        "test_leer_poliza_respalda_vigencia_general_y_expediente_real_con_pasada2",
+        "test_clasificar_documentos_reintenta_alta_precision_en_pdf_escaneado_desconocido",
+        "test_api_carga_zip_agrega_documentos_y_consulta_secop",
+    }
+)
+
+
+def pytest_collection_modifyitems(items) -> None:
+    """Marca como ``slow`` las pruebas que ejecutan OCR o leen el expediente completo."""
+    marca_slow = pytest.mark.slow
+    for item in items:
+        if (
+            item.name in _PRUEBAS_OCR_LENTAS
+            or _FIXTURES_LENTAS.intersection(getattr(item, "fixturenames", ()))
+        ):
+            item.add_marker(marca_slow)
+
+
 def pytest_unconfigure(config) -> None:
     """Borra la carpeta temporal de la sesión, si quedó algo escrito en ella."""
     import shutil

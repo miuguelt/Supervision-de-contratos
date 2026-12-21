@@ -1,0 +1,252 @@
+"""Rutas FastAPI para el reporte Excel de ítems del contrato y validación de prefacturas."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import uuid
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+
+from app.adaptadores.serializacion import a_dict, desde_dict
+from app.dominio.reporte_items import consolidar_items_contrato
+from app.dominio.validacion_prefactura import (
+    DatosPrefactura,
+    validar_prefactura,
+)
+from app.servicios.extraccion_prefactura import extraer_prefactura_pdf
+from app.servicios.generador_excel_items import (
+    generar_excel_items_contrato,
+    generar_excel_validacion_prefactura,
+)
+
+_CANDADO_PREFACTURAS = threading.RLock()
+_MEDIA_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _limpiar_campos_diligenciados(datos: DatosPrefactura) -> DatosPrefactura:
+    """Quita de ``campos_sin_verificar`` los campos que el supervisor ya diligenció."""
+    pendientes: list[str] = []
+    for campo in datos.campos_sin_verificar:
+        if campo == "numero_prefactura" and datos.numero_prefactura.strip():
+            continue
+        if campo == "nit_emisor" and datos.nit_emisor.strip():
+            continue
+        if campo == "nit_adquirente" and datos.nit_adquirente.strip():
+            continue
+        if campo == "referencia_contrato" and datos.referencia_contrato.strip():
+            continue
+        if campo == "total" and datos.total is not None:
+            continue
+        if campo == "items" and datos.items:
+            continue
+        pendientes.append(campo)
+    return replace(datos, campos_sin_verificar=tuple(pendientes))
+
+
+def crear_router_prefactura(
+    *,
+    buscar: Callable[[str], Any],
+    persistir: Callable[[Any], str],
+    nombre_seguro: Callable[[str], str],
+) -> APIRouter:
+    """Crea el router del reporte Excel de ítems y validación de prefacturas PDF."""
+    router = APIRouter()
+
+    @router.get("/api/analisis/{clave}/items.xlsx")
+    def descargar_items_excel(clave: str) -> Response:
+        guardado = buscar(clave)
+        resumen = consolidar_items_contrato(
+            guardado.expediente, guardado.informe, guardado.bitacora
+        )
+        contenido = generar_excel_items_contrato(resumen)
+        etiqueta = nombre_seguro(
+            resumen.numero_contrato or guardado.numero_proceso or clave
+        )
+        nombre_archivo = f"Items_contrato_{etiqueta}.xlsx"
+        return Response(
+            content=contenido,
+            media_type=_MEDIA_XLSX,
+            headers={
+                "Content-Disposition": f'attachment; filename="{nombre_archivo}"',
+                "X-Total-Items": str(len(resumen.filas)),
+                "X-Items-Sin-Precio": str(resumen.items_sin_precio),
+            },
+        )
+
+    @router.post("/api/analisis/{clave}/prefacturas/validar")
+    async def validar_prefactura_subida(
+        clave: str,
+        archivo: UploadFile = File(...),
+        pago_id: str = Form(""),
+        recibida_id: str = Form(""),
+    ) -> dict[str, Any]:
+        nombre_original = (archivo.filename or "prefactura.pdf").strip()
+        if not nombre_original.lower().endswith(".pdf"):
+            raise HTTPException(
+                status_code=400,
+                detail="Debes adjuntar un archivo en formato PDF (.pdf).",
+            )
+        contenido = await archivo.read()
+        if not contenido:
+            raise HTTPException(
+                status_code=400,
+                detail="El archivo PDF de la prefactura está vacío.",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta_pdf = os.path.join(tmp, nombre_seguro(nombre_original) or "prefactura.pdf")
+            if not ruta_pdf.lower().endswith(".pdf"):
+                ruta_pdf = f"{ruta_pdf}.pdf"
+            with open(ruta_pdf, "wb") as salida:
+                salida.write(contenido)
+            try:
+                datos = extraer_prefactura_pdf(ruta_pdf, nombre_archivo=nombre_original)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"No se pudo leer el PDF de la prefactura: {error}",
+                ) from error
+
+        with _CANDADO_PREFACTURAS:
+            guardado = buscar(clave)
+            validacion_id = f"pf-{uuid.uuid4().hex[:8]}"
+            resultado = validar_prefactura(
+                identificador=validacion_id,
+                datos=datos,
+                expediente=guardado.expediente,
+                informe=guardado.informe,
+                bitacora=guardado.bitacora,
+                gestion_pagos=guardado.gestion_pagos,
+                verificacion_entrega=guardado.verificacion_entrega,
+                ahora=datetime.now(timezone.utc),
+                pago_id=pago_id.strip(),
+                recibida_id=recibida_id.strip(),
+            )
+            nuevas = (resultado, *guardado.gestion_pagos.validaciones_prefactura)
+            guardado.gestion_pagos = replace(
+                guardado.gestion_pagos, validaciones_prefactura=nuevas
+            )
+            aviso = persistir(guardado)
+        return {
+            "validacion": a_dict(resultado),
+            "validaciones_prefactura": [a_dict(v) for v in nuevas],
+            "aviso": aviso,
+        }
+
+    @router.put("/api/analisis/{clave}/prefacturas/{validacion_id}")
+    def actualizar_y_revalidar_prefactura(
+        clave: str,
+        validacion_id: str,
+        cuerpo: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload = cuerpo or {}
+        with _CANDADO_PREFACTURAS:
+            guardado = buscar(clave)
+            previas = guardado.gestion_pagos.validaciones_prefactura
+            indice = next(
+                (i for i, v in enumerate(previas) if v.identificador == validacion_id),
+                -1,
+            )
+            if indice < 0:
+                raise HTTPException(
+                    status_code=404,
+                    detail="No se encontró la validación de prefactura indicada.",
+                )
+            previa = previas[indice]
+            if isinstance(payload.get("datos"), dict):
+                datos_nuevos = desde_dict(DatosPrefactura, payload["datos"])
+                if datos_nuevos is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Los datos corregidos de la prefactura no son válidos.",
+                    )
+                datos_nuevos = replace(
+                    _limpiar_campos_diligenciados(datos_nuevos),
+                    archivo=datos_nuevos.archivo or previa.datos.archivo,
+                    origen_lectura="revision_manual",
+                )
+            else:
+                datos_nuevos = previa.datos
+
+            pago_id = str(payload.get("pago_id", previa.pago_id) or "").strip()
+            recibida_id = str(payload.get("recibida_id", previa.recibida_id) or "").strip()
+            resultado = validar_prefactura(
+                identificador=previa.identificador,
+                datos=datos_nuevos,
+                expediente=guardado.expediente,
+                informe=guardado.informe,
+                bitacora=guardado.bitacora,
+                gestion_pagos=guardado.gestion_pagos,
+                verificacion_entrega=guardado.verificacion_entrega,
+                ahora=datetime.now(timezone.utc),
+                pago_id=pago_id,
+                recibida_id=recibida_id,
+            )
+            lista = list(previas)
+            lista[indice] = resultado
+            nuevas = tuple(lista)
+            guardado.gestion_pagos = replace(
+                guardado.gestion_pagos, validaciones_prefactura=nuevas
+            )
+            aviso = persistir(guardado)
+        return {
+            "validacion": a_dict(resultado),
+            "validaciones_prefactura": [a_dict(v) for v in nuevas],
+            "aviso": aviso,
+        }
+
+    @router.delete("/api/analisis/{clave}/prefacturas/{validacion_id}")
+    def eliminar_validacion_prefactura(clave: str, validacion_id: str) -> dict[str, Any]:
+        with _CANDADO_PREFACTURAS:
+            guardado = buscar(clave)
+            previas = guardado.gestion_pagos.validaciones_prefactura
+            nuevas = tuple(v for v in previas if v.identificador != validacion_id)
+            if len(nuevas) == len(previas):
+                raise HTTPException(
+                    status_code=404,
+                    detail="No se encontró la validación de prefactura indicada.",
+                )
+            guardado.gestion_pagos = replace(
+                guardado.gestion_pagos, validaciones_prefactura=nuevas
+            )
+            aviso = persistir(guardado)
+        return {
+            "eliminada": validacion_id,
+            "validaciones_prefactura": [a_dict(v) for v in nuevas],
+            "aviso": aviso,
+        }
+
+    @router.get("/api/analisis/{clave}/prefacturas/{validacion_id}/comparativo.xlsx")
+    def descargar_comparativo_prefactura(clave: str, validacion_id: str) -> Response:
+        guardado = buscar(clave)
+        resultado = next(
+            (
+                v
+                for v in guardado.gestion_pagos.validaciones_prefactura
+                if v.identificador == validacion_id
+            ),
+            None,
+        )
+        if resultado is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No se encontró la validación de prefactura indicada.",
+            )
+        contenido = generar_excel_validacion_prefactura(resultado, guardado.expediente)
+        etiqueta = nombre_seguro(
+            resultado.datos.numero_prefactura or validacion_id
+        )
+        nombre_archivo = f"Comparativo_prefactura_{etiqueta}.xlsx"
+        return Response(
+            content=contenido,
+            media_type=_MEDIA_XLSX,
+            headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+        )
+
+    return router

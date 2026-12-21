@@ -371,3 +371,145 @@
   gap: 0.6rem;
   margin-top: 0.6rem;
 }
+
+.pago-acciones-superiores {
+  margin-bottom: 0.75rem;
+}
+
+/* Sección Validar prefactura (PDF) */
+.prefactura-tarjeta {
+  margin-bottom: 1rem;
+  container-type: inline-size;
+}
+
+.prefactura-carga {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 0.85rem;
+}
+
+.prefactura-historial {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+}
+
+.prefactura-resumen__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  margin-bottom: 0.65rem;
+}
+
+.prefactura-veredicto {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.prefactura-veredicto--conforme {
+  background: #e8f5e9;
+  color: #1b5e20;
+}
+
+.prefactura-veredicto--con_observaciones {
+  background: #fff4e5;
+  color: #8a5300;
+}
+
+.prefactura-veredicto--no_conforme {
+  background: #fdecec;
+  color: #9b2c2c;
+}
+
+.prefactura-meta {
+  font-size: 0.9rem;
+  color: var(--tinta-suave);
+}
+
+.prefactura-hallazgos {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.prefactura-hallazgo {
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radio-chico, 6px);
+  border-left: 4px solid var(--borde);
+  background: var(--superficie-alterna);
+}
+
+.prefactura-hallazgo--alta {
+  border-left-color: #9b2c2c;
+  background: #fdecec;
+}
+
+.prefactura-hallazgo--media {
+  border-left-color: #b7791f;
+  background: #fff8eb;
+}
+
+.prefactura-hallazgo p {
+  margin: 0.2rem 0 0;
+}
+
+.prefactura-chip {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.prefactura-estado {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.prefactura-estado--conforme {
+  background: #e8f5e9;
+  color: #1b5e20;
+}
+
+.prefactura-estado--sin_verificar {
+  background: #fff4e5;
+  color: #8a5300;
+}
+
+.prefactura-estado--precio_distinto,
+.prefactura-estado--cantidad_excedida,
+.prefactura-estado--excede_recibido,
+.prefactura-estado--error_aritmetico,
+.prefactura-estado--no_encontrado {
+  background: #fdecec;
+  color: #9b2c2c;
+}
+
+.prefactura-edicion {
+  margin: 0.85rem 0;
+  padding: 0.85rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico, 6px);
+  background: var(--superficie-alterna);
+}
+
+.prefactura-ok {
+  color: #1b5e20;
+  font-weight: 600;
+}

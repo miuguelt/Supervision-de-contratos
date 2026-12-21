@@ -7,6 +7,7 @@ import {
   renderizarFormularioGrf087,
   renderizarFormularioGrf089,
 } from "./pago_formatos.js";
+import { manejarAccionPrefactura, renderizarSeccionPrefactura } from "./prefactura.js";
 
 const CLAVE_SIIF_LOCAL = "supervision_siif_registrado";
 let datosPagos = null;
@@ -15,6 +16,7 @@ let hitoActivo = "facturacion_proveedor";
 let eventosConectados = false;
 
 function claveContratoActual() {
+  if (typeof estado.analisis === "string" && estado.analisis) return estado.analisis;
   return (estado.analisis && estado.analisis.identificador) || estado.borradorId || "";
 }
 
@@ -569,11 +571,19 @@ export function pintarPagos() {
   const perfilHtml = renderizarPerfilSupervisor(datosPagos.perfil_supervisor);
   const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado);
 
+  const claveActual = claveContratoActual();
+  const prefacturaHtml = renderizarSeccionPrefactura(datosPagos, claveActual);
+  const barraExcel = `<div class="acciones pago-acciones-superiores">
+    <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(claveActual)}/items.xlsx">Descargar ítems (.xlsx)</a>
+  </div>`;
+
   if (!datosPagos.tramites.length) {
     contenedor.innerHTML = `
+      ${barraExcel}
       ${asistente}
       ${perfilHtml}
       ${saldoHtml}
+      ${prefacturaHtml}
       <div class="pago-vacio">
         <p class="prosa">Este contrato todavía no tiene trámites de pago creados. Se sugiere naturaleza <strong>${escaparHtml(datosPagos.naturaleza_sugerida)}</strong>.</p>
         <button type="button" class="boton boton--principal" data-accion-pago="nuevo">+ Iniciar primer trámite de pago</button>
@@ -607,9 +617,11 @@ export function pintarPagos() {
   const meses = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 
   contenedor.innerHTML = `
+    ${barraExcel}
     ${asistente}
     ${perfilHtml}
     ${saldoHtml}
+    ${prefacturaHtml}
     <section class="tarjeta pago-cabecera">
       <div class="pago-selector-fila">
         <div class="pago-pestanas">${pestanas}</div>
@@ -696,6 +708,17 @@ export function conectarEventosPagos() {
   eventosConectados = true;
 
   contenedor.addEventListener("change", (ev) => {
+    if (ev.target && (ev.target.dataset.pfCampo || ev.target.dataset.pfItemIdx !== undefined)) {
+      manejarAccionPrefactura(ev, {
+        obtenerClave: claveContratoActual,
+        datosPagos,
+        actualizarLista: (lista) => {
+          if (datosPagos) datosPagos.validaciones_prefactura = lista;
+        },
+        repintar: pintarPagos,
+      });
+      return;
+    }
     const resumen = obtenerResumenActivo();
     if (!resumen) return;
     const t = resumen.tramite;
@@ -733,6 +756,17 @@ export function conectarEventosPagos() {
   contenedor.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button");
     if (!btn) return;
+    if (btn.dataset.pfAccion || btn.dataset.pfSeleccionar || btn.dataset.pfEliminarItem !== undefined) {
+      manejarAccionPrefactura(ev, {
+        obtenerClave: claveContratoActual,
+        datosPagos,
+        actualizarLista: (lista) => {
+          if (datosPagos) datosPagos.validaciones_prefactura = lista;
+        },
+        repintar: pintarPagos,
+      });
+      return;
+    }
     if (btn.dataset.pagoId) {
       pagoActivoId = btn.dataset.pagoId;
       pintarPagos();

@@ -498,6 +498,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
   const vacio = elemento("entrega-vacio");
   const contenido = elemento("entrega-contenido");
   const btnSync = elemento("entrega-btn-sincronizar");
+  const btnItemsXlsx = elemento("entrega-btn-items-xlsx");
   const btnReporte = elemento("entrega-btn-reporte");
   const btnZip = elemento("entrega-btn-zip");
   const btnActa = elemento("entrega-btn-acta");
@@ -506,6 +507,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
     if (vacio) vacio.hidden = false;
     if (contenido) contenido.hidden = true;
     if (btnSync) btnSync.disabled = true;
+    if (btnItemsXlsx) btnItemsXlsx.disabled = true;
     if (btnReporte) btnReporte.disabled = true;
     if (btnZip) btnZip.disabled = true;
     if (btnActa) btnActa.disabled = true;
@@ -517,6 +519,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
   if (vacio) vacio.hidden = true;
   if (contenido) contenido.hidden = false;
   if (btnSync) btnSync.disabled = false;
+  if (btnItemsXlsx) btnItemsXlsx.disabled = false;
   if (btnReporte) btnReporte.disabled = false;
   if (btnZip) btnZip.disabled = false;
   if (btnActa) btnActa.disabled = false;
@@ -1048,6 +1051,16 @@ export function conectarEventosEntrega() {
       const clave = claveContratoEntrega();
       if (clave) {
         window.location.href = `/api/analisis/${encodeURIComponent(clave)}/entrega/acta.docx`;
+      }
+    });
+  }
+
+  const btnItemsXlsx = elemento("entrega-btn-items-xlsx");
+  if (btnItemsXlsx) {
+    btnItemsXlsx.addEventListener("click", () => {
+      const clave = claveContratoEntrega();
+      if (clave) {
+        window.location.href = `/api/analisis/${encodeURIComponent(clave)}/items.xlsx`;
       }
     });
   }

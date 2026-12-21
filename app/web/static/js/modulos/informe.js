@@ -1912,6 +1912,26 @@ export async function descargarAnexo() {
   }
 }
 
+export async function descargarItemsExcel() {
+  if (!estado.analisis) {
+    mostrarAviso("aviso-informe", "Abre un contrato analizado antes de descargar los ítems.", true);
+    return;
+  }
+  const boton = elemento("informe-btn-items-xlsx");
+  if (boton) boton.disabled = true;
+  mostrarAviso("aviso-informe", "Generando el reporte en Excel de ítems del contrato…");
+  try {
+    const respuesta = await fetch(`/api/analisis/${encodeURIComponent(estado.analisis)}/items.xlsx`);
+    if (!respuesta.ok) throw new Error(`No se pudo generar el reporte de ítems (${respuesta.status}).`);
+    descargar(await respuesta.blob(), `${nombreArchivoDescarga("Items del contrato").replace(/\.docx$/i, "")}.xlsx`);
+    mostrarAviso("aviso-informe", "Reporte Excel de ítems descargado.");
+  } catch (error) {
+    mostrarAviso("aviso-informe", error.message, true);
+  } finally {
+    if (boton) boton.disabled = false;
+  }
+}
+
 export function asegurarDetalleModificacion() {
   if (!estado.informe) return null;
   if (!estado.informe.detalle_modificacion) {

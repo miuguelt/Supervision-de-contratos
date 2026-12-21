@@ -26,6 +26,7 @@ from app.dominio.tramite_pago_catalogos import (
     DATOS_CGAO_PREDETERMINADOS,
     MESES_ABREVIADOS,
 )
+from app.dominio.validacion_prefactura import ResultadoValidacionPrefactura
 
 # --------------------------------------------------------------------------------------
 # Enumeraciones
@@ -269,6 +270,7 @@ class GestionPagosContrato:
     naturaleza_predeterminada: NaturalezaContratoPago = NaturalezaContratoPago.BIENES
     tramites: tuple[TramitePago, ...] = ()
     siif_registrado_supervisor: bool = False
+    validaciones_prefactura: tuple[ResultadoValidacionPrefactura, ...] = ()
 
 
 @dataclass(frozen=True)

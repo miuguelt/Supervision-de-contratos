@@ -16,6 +16,7 @@ markers = [
     "tier3: adaptadores de infraestructura con dobles tipados",
     "tier4: interfaz web con arnes observable",
     "red: requiere acceso a internet, excluida de la integracion continua",
+    "slow: pruebas lentas de OCR o expediente completo (omitidas en commit rapido, ejecutadas en pre-push y CI)",
 ]
 
 [tool.coverage.run]
