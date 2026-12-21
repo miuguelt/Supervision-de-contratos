@@ -29,6 +29,7 @@ from app.dominio.modelos import (
     InformeSupervision,
     VerificacionEntrega,
 )
+from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 from app.puertos.repositorio import (
     AnalisisGuardado,
@@ -75,6 +76,12 @@ CREATE TABLE IF NOT EXISTS registro_auditoria (
 CREATE INDEX IF NOT EXISTS auditoria_creado_idx
     ON registro_auditoria (creado DESC);
 
+CREATE TABLE IF NOT EXISTS perfiles_supervisor (
+    usuario_id   text PRIMARY KEY,
+    datos_json   jsonb NOT NULL,
+    actualizado  timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS analisis (
     id               uuid PRIMARY KEY,
     usuario_id       text NOT NULL DEFAULT '',
@@ -90,7 +97,8 @@ CREATE TABLE IF NOT EXISTS analisis (
     metadatos        jsonb NOT NULL DEFAULT '{}'::jsonb,
     bitacora         jsonb NOT NULL DEFAULT '{}'::jsonb,
     verificacion_entrega jsonb NOT NULL DEFAULT '{}'::jsonb,
-    token_entrega    text NOT NULL DEFAULT ''
+    token_entrega    text NOT NULL DEFAULT '',
+    gestion_pagos    jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 
 -- La bitácora de la Sección 7 llegó después: las bases ya creadas necesitan la columna.
@@ -105,6 +113,9 @@ ALTER TABLE analisis
 
 ALTER TABLE analisis
     ADD COLUMN IF NOT EXISTS token_entrega text NOT NULL DEFAULT '';
+
+ALTER TABLE analisis
+    ADD COLUMN IF NOT EXISTS gestion_pagos jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE INDEX IF NOT EXISTS analisis_token_entrega_idx
     ON analisis (token_entrega);
@@ -268,6 +279,7 @@ class RepositorioPostgres:
             else ""
         )
         verificacion_json = json.dumps(a_dict(analisis.verificacion_entrega))
+        pagos_json = json.dumps(a_dict(analisis.gestion_pagos))
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
                 existente = self._buscar_fila(
@@ -291,7 +303,8 @@ class RepositorioPostgres:
                                metadatos = %s,
                                bitacora = %s,
                                verificacion_entrega = %s,
-                               token_entrega = %s
+                               token_entrega = %s,
+                               gestion_pagos = %s
                          WHERE id = %s
                         """,
                         (
@@ -308,6 +321,7 @@ class RepositorioPostgres:
                             json.dumps(a_dict(analisis.bitacora)),
                             verificacion_json,
                             token_entrega,
+                            pagos_json,
                             identificador,
                         ),
                     )
@@ -317,8 +331,8 @@ class RepositorioPostgres:
                         INSERT INTO analisis (id, usuario_id, numero_proceso, objeto, creado,
                                               actualizado, valor_adjudicado, expediente, informe,
                                               hallazgos, sintesis, metadatos, bitacora,
-                                              verificacion_entrega, token_entrega)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                              verificacion_entrega, token_entrega, gestion_pagos)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             identificador,
@@ -336,6 +350,7 @@ class RepositorioPostgres:
                             json.dumps(a_dict(analisis.bitacora)),
                             verificacion_json,
                             token_entrega,
+                            pagos_json,
                         ),
                     )
                 self._reemplazar_items(cursor, identificador, analisis)
@@ -570,6 +585,9 @@ class RepositorioPostgres:
             usuario_id=str(fila.get("usuario_id") or ""),
             verificacion_entrega=desde_dict(
                 VerificacionEntrega, fila.get("verificacion_entrega") or {}
+            ),
+            gestion_pagos=desde_dict(
+                GestionPagosContrato, fila.get("gestion_pagos") or {}
             ),
         )
 
@@ -874,3 +892,41 @@ class RepositorioPostgres:
             version_politica=str(fila.get("version_politica") or ""),
             origen="local" if origen_raw == "local" else "google",
         )
+
+    def obtener_perfil_supervisor(self, usuario_id: str) -> PerfilSupervisor | None:
+        from app.dominio.tramite_pago import PerfilSupervisor
+
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        with self._conectar() as conexion:
+            with conexion.cursor() as cursor:
+                cursor.execute(
+                    "SELECT datos_json FROM perfiles_supervisor WHERE usuario_id = %s",
+                    (clave,),
+                )
+                fila = cursor.fetchone()
+        if fila is None:
+            return None
+        bruto = fila["datos_json"]
+        if isinstance(bruto, str):
+            bruto = json.loads(bruto)
+        return desde_dict(PerfilSupervisor, bruto)
+
+    def guardar_perfil_supervisor(
+        self, usuario_id: str, perfil: PerfilSupervisor
+    ) -> PerfilSupervisor:
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        datos = json.dumps(a_dict(perfil), ensure_ascii=False)
+        with self._conectar() as conexion:
+            with conexion.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO perfiles_supervisor (usuario_id, datos_json, actualizado)
+                    VALUES (%s, %s::jsonb, now())
+                    ON CONFLICT (usuario_id) DO UPDATE SET
+                        datos_json = EXCLUDED.datos_json,
+                        actualizado = now()
+                    """,
+                    (clave, datos),
+                )
+            conexion.commit()
+        return perfil

@@ -57,6 +57,11 @@
           <span class="nav-vista__texto">5. Entrega</span>
           <span class="menu-insignia" id="menu-conteo-entrega" hidden>0/0</span>
         </a>
+        <a class="nav-vista" href="#/pago" data-vista-destino="vista-pago" id="menu-enlace-pago" aria-disabled="true">
+          <span class="nav-vista__paso" aria-hidden="true">6</span>
+          <span class="nav-vista__texto">6. Trámite de pago</span>
+          <span class="menu-insignia" id="menu-conteo-pago" hidden>0/6</span>
+        </a>
       </nav>
     </div>
 
@@ -1518,6 +1523,9 @@
               <button type="button" class="boton" id="boton-anexo">
                 Descargar el anexo de análisis
               </button>
+              <button type="button" class="boton" data-vista-destino="vista-pago">
+                Continuar al trámite de pago (GC_)
+              </button>
               <p class="aviso" id="aviso-informe" role="status" aria-live="polite"></p>
             </div>
             <ul class="pendientes" id="pendientes" hidden></ul>
@@ -1719,7 +1727,27 @@
           </div>
           <div id="entrega-galeria-consolidada" class="entrega-galeria-consolidada"></div>
         </section>
+        <div class="acciones" style="margin-top:0.75rem;">
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-pago">
+            Generar GIL-F-010 con lo recibido
+          </button>
+        </div>
       </div>
+    </section>
+
+    <section class="vista" id="vista-pago" hidden aria-labelledby="titulo-pago">
+      <header class="vista-encabezado region-prosa">
+        <p class="vista-encabezado__ceja">Paso 6 de 6 · Trámite de pago</p>
+        <h1 id="titulo-pago">Trámite de pago y formatos SENA</h1>
+        <p class="prosa">
+          Ruta guiada de los seis hitos del instructivo de pagos 2026: facturación electrónica,
+          validación en SIIF Nación, ingreso a almacén, paquetes SECOP II, comunicación interna
+          y solicitud formal al Subdirector. Los tres formatos oficiales se descargan sobre las
+          plantillas originales del SENA.
+        </p>
+      </header>
+      <p class="aviso" id="aviso-pago" role="status" aria-live="polite"></p>
+      <div id="pago-contenido" class="region-prosa"></div>
     </section>
 
   </main>
@@ -1896,6 +1924,26 @@
     </div>
     <div class="modal-app__cuerpo">
       <div id="panel-guia-fuentes" role="tabpanel" aria-labelledby="tab-guia-btn">
+    <section class="tarjeta tarjeta--en-modal region-prosa" aria-labelledby="titulo-instructivos-2026">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h2 id="titulo-instructivos-2026">Instructivos oficiales 2026</h2>
+          <span class="tarjeta__insignia">PDF original</span>
+        </div>
+      </div>
+      <p class="prosa">
+        Consulta directamente los dos instructivos institucionales en los que se basa el Paso 6
+        (Trámite de pago).
+      </p>
+      <div class="pago-instructivos-lista">
+        <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">
+          Registro como Supervisor SIIF Nación (PDF)
+        </a>
+        <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">
+          Trámite de Pagos Bienes y Servicios 2026 (PDF)
+        </a>
+      </div>
+    </section>
     <section class="tarjeta tarjeta--en-modal" aria-labelledby="titulo-fuentes" id="seccion-fuentes">
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">

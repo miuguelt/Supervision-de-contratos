@@ -23,6 +23,7 @@ from app.dominio.modelos import (
     InformeSupervision,
     VerificacionEntrega,
 )
+from app.dominio.tramite_pago import GestionPagosContrato
 from app.dominio.normalizacion import sin_tildes
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 from app.puertos.repositorio import (
@@ -61,6 +62,12 @@ CREATE TABLE IF NOT EXISTS registro_auditoria (
 CREATE INDEX IF NOT EXISTS auditoria_creado_idx
     ON registro_auditoria (creado DESC);
 
+CREATE TABLE IF NOT EXISTS perfiles_supervisor (
+    usuario_id   TEXT PRIMARY KEY,
+    datos_json   TEXT NOT NULL,
+    actualizado  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS analisis (
     id               TEXT PRIMARY KEY,
     usuario_id       TEXT NOT NULL DEFAULT '',
@@ -78,7 +85,8 @@ CREATE TABLE IF NOT EXISTS analisis (
     metadatos        TEXT NOT NULL DEFAULT '{}',
     bitacora         TEXT NOT NULL DEFAULT '{}',
     verificacion_entrega TEXT NOT NULL DEFAULT '{}',
-    token_entrega    TEXT NOT NULL DEFAULT ''
+    token_entrega    TEXT NOT NULL DEFAULT '',
+    gestion_pagos    TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX IF NOT EXISTS analisis_numero_proceso_idx
@@ -163,6 +171,10 @@ class RepositorioSqlite:
             conexion.execute(
                 "ALTER TABLE analisis ADD COLUMN token_entrega TEXT NOT NULL DEFAULT ''"
             )
+        if "gestion_pagos" not in existentes:
+            conexion.execute(
+                "ALTER TABLE analisis ADD COLUMN gestion_pagos TEXT NOT NULL DEFAULT '{}'"
+            )
         existentes_usuarios = {
             str(fila["name"])
             for fila in conexion.execute("PRAGMA table_info(usuarios)").fetchall()
@@ -213,6 +225,9 @@ class RepositorioSqlite:
         verificacion_json = json.dumps(
             a_dict(analisis.verificacion_entrega), ensure_ascii=False
         )
+        pagos_json = json.dumps(
+            a_dict(analisis.gestion_pagos), ensure_ascii=False
+        )
 
         with closing(self._conectar()) as conexion:
             with conexion:
@@ -244,7 +259,8 @@ class RepositorioSqlite:
                                metadatos = ?,
                                bitacora = ?,
                                verificacion_entrega = ?,
-                               token_entrega = ?
+                               token_entrega = ?,
+                               gestion_pagos = ?
                          WHERE id = ?
                         """,
                         (
@@ -263,6 +279,7 @@ class RepositorioSqlite:
                             json.dumps(a_dict(analisis.bitacora), ensure_ascii=False),
                             verificacion_json,
                             token_entrega,
+                            pagos_json,
                             identificador,
                         ),
                     )
@@ -279,9 +296,10 @@ class RepositorioSqlite:
                         INSERT INTO analisis (
                             id, usuario_id, numero_proceso, objeto, estado, carpeta, creado,
                             actualizado, valor_adjudicado, expediente, informe, hallazgos,
-                            sintesis, metadatos, bitacora, verificacion_entrega, token_entrega
+                            sintesis, metadatos, bitacora, verificacion_entrega, token_entrega,
+                            gestion_pagos
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             identificador,
@@ -301,6 +319,7 @@ class RepositorioSqlite:
                             json.dumps(a_dict(analisis.bitacora), ensure_ascii=False),
                             verificacion_json,
                             token_entrega,
+                            pagos_json,
                         ),
                     )
                 self._reemplazar_items(conexion, identificador, analisis, ahora)
@@ -607,6 +626,12 @@ class RepositorioSqlite:
                 if "verificacion_entrega" in fila.keys()
                 else {},
             ),
+            gestion_pagos=desde_dict(
+                GestionPagosContrato,
+                json.loads(fila["gestion_pagos"] or "{}")
+                if "gestion_pagos" in fila.keys()
+                else {},
+            ),
         )
 
     def registrar_o_actualizar_usuario(
@@ -904,3 +929,36 @@ class RepositorioSqlite:
             version_politica=str(fila["version_politica"] or ""),
             origen="local" if origen_raw == "local" else "google",
         )
+
+    def obtener_perfil_supervisor(self, usuario_id: str) -> PerfilSupervisor | None:
+        from app.dominio.tramite_pago import PerfilSupervisor
+
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        with closing(self._conectar()) as conexion:
+            fila = conexion.execute(
+                "SELECT datos_json FROM perfiles_supervisor WHERE usuario_id = ?",
+                (clave,),
+            ).fetchone()
+        if fila is None:
+            return None
+        return desde_dict(PerfilSupervisor, json.loads(str(fila["datos_json"])))
+
+    def guardar_perfil_supervisor(
+        self, usuario_id: str, perfil: PerfilSupervisor
+    ) -> PerfilSupervisor:
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        ahora = datetime.now(timezone.utc).isoformat()
+        datos = json.dumps(a_dict(perfil), ensure_ascii=False)
+        with closing(self._conectar()) as conexion:
+            with conexion:
+                conexion.execute(
+                    """
+                    INSERT INTO perfiles_supervisor (usuario_id, datos_json, actualizado)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(usuario_id) DO UPDATE SET
+                        datos_json = excluded.datos_json,
+                        actualizado = excluded.actualizado
+                    """,
+                    (clave, datos, ahora),
+                )
+        return perfil

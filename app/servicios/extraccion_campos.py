@@ -1510,6 +1510,7 @@ def construir_expediente(
         leer_acta_recibo,
         leer_antecedentes,
         leer_aprobacion_garantia,
+        leer_certificacion_bancaria,
         leer_designacion_supervisor,
         leer_factura,
         leer_informe_contratista,
@@ -1625,8 +1626,12 @@ def construir_expediente(
             soporte = leer_informe_contratista(clasificado)
             if soporte is not None:
                 soportes.append(soporte)
+        elif clasificado.tipo is TipoDocumento.CERTIFICACION_BANCARIA:
+            soporte = leer_certificacion_bancaria(clasificado)
+            if soporte is not None:
+                soportes.append(soporte)
         elif clasificado.tipo in (
-            TipoDocumento.CERTIFICACION_BANCARIA,
+            TipoDocumento.RUT,
             TipoDocumento.SOPORTE_SST_AMBIENTAL,
         ):
             soporte = leer_soporte_ejecucion(clasificado)

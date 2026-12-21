@@ -6,6 +6,7 @@ import { cargarEstadoAuth, conectarEventosAuth } from "./modulos/auth.js";
 import { agregarDocumentos, analizarEjemploPrecontractual, cargarArchivos, cargarEjemplo, descargarEjemploCompleto, descargarEjemploPrecontractual, pintarDocumentos } from "./modulos/cargar.js";
 import { actualizarDashboardDetalle, agregarDocumentosAContrato, cargarHistorico, contratosFiltradosYOrdenados, eliminarContratosEnLote, limpiarCarpetasHuerfanas, pintarContratos } from "./modulos/dashboard.js";
 import { conectarEventosEntrega } from "./modulos/entrega.js";
+import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
 import { pintarHallazgos } from "./modulos/hallazgos.js";
 import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, exportarExcelModificacion, extraerArchivosExcelModificacion, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
@@ -931,10 +932,11 @@ async function iniciar() {
   aplicacionIniciada = true;
   conectarEventos();
   conectarEventosAuth();
+  conectarEventosPagos();
   sincronizarAccesibilidadMenu();
   activarBloqueInforme("bloque-aspectos");
   const rutaInicial = (window.location.hash || "").replace(/^#\/?/, "");
-  const vistasValidas = ["dashboard", "cargar", "analizar", "hallazgos", "informe", "entrega"];
+  const vistasValidas = ["dashboard", "cargar", "analizar", "hallazgos", "informe", "entrega", "pago"];
   const vistaInicial = vistasValidas.includes(rutaInicial)
     ? `vista-${rutaInicial}`
     : "vista-dashboard";

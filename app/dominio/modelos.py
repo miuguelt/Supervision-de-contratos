@@ -126,6 +126,7 @@ class TipoDocumento(str, Enum):
     ACTA_INICIO = "acta_inicio"
     ANTECEDENTES = "antecedentes"
     CERTIFICACION_BANCARIA = "certificacion_bancaria"
+    RUT = "rut"
     SOPORTE_SST_AMBIENTAL = "soporte_sst_ambiental"
     MODIFICACION_CONTRATO = "modificacion_contrato"
     DESIGNACION_SUPERVISOR = "designacion_supervisor"
@@ -726,6 +727,8 @@ class FacturaExpediente:
     nit_emisor: str = ""
     nit_adquirente: str = ""
     cufe: str = ""
+    subtotal: Decimal | None = None
+    iva: Decimal | None = None
     origen: Origen | None = None
 
 
@@ -770,6 +773,9 @@ class SoporteEjecucion:
     resumen: str = ""
     observaciones: str = ""
     items_siga: tuple[str, ...] = ()
+    banco: str = ""
+    tipo_cuenta: str = ""
+    numero_cuenta: str = ""
     origen: Origen | None = None
 
 
@@ -1158,6 +1164,7 @@ class ElementoEntrega:
     cantidad_base: Decimal = Decimal(0)
     cantidad_adicionada: Decimal = Decimal(0)
     aportes: tuple[AporteAdicion, ...] = ()
+    clasificacion_bien: str = "consumo"
 
 
 @dataclass(frozen=True)

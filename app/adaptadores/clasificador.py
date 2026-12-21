@@ -94,6 +94,10 @@ PATRONES_NOMBRE: tuple[tuple[str, TipoDocumento], ...] = (
         TipoDocumento.CERTIFICACION_BANCARIA,
     ),
     (
+        r"\bRUT\b|REGISTRO\s+UNICO\s+TRIBUTARIO",
+        TipoDocumento.RUT,
+    ),
+    (
         r"\bSST\b|SEGURIDAD\s+Y\s+SALUD|SEGURIDAD\s+VIAL|\bPESV\b|SOPORTE\s+AMBIENTAL|"
         r"NORMATIVIDAD\s+AMBIENTAL|POSCONSUMO|RESOLUCION\s*LICENCIA|LICENCIA.*SST",
         TipoDocumento.SOPORTE_SST_AMBIENTAL,
@@ -326,6 +330,15 @@ MARCAS_CONTENIDO: tuple[MarcaContenido, ...] = (
             "BANCO AGRARIO",
             "TITULAR DE LA CUENTA",
             "NUMERO DE CUENTA",
+        ),
+    ),
+    MarcaContenido(
+        TipoDocumento.RUT,
+        (
+            "REGISTRO UNICO TRIBUTARIO",
+            "FORMULARIO 001",
+            "NUMERO DE IDENTIFICACION TRIBUTARIA",
+            "DIRECCION DE IMPUESTOS Y ADUANAS NACIONALES",
         ),
     ),
     MarcaContenido(

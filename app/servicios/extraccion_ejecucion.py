@@ -727,6 +727,12 @@ def _extraer_xml_dian(contenido_xml: str) -> dict[str, str]:
         nombre = _localname(elem.tag)
         if nombre == "LegalMonetaryTotal":
             datos["valor"] = _texto_primer_tag(elem, "PayableAmount", "TaxInclusiveAmount")
+            datos["subtotal"] = _texto_primer_tag(elem, "LineExtensionAmount", "TaxExclusiveAmount")
+        elif nombre == "TaxTotal":
+            if "iva" not in datos:
+                impuesto = _texto_primer_tag(elem, "TaxAmount")
+                if impuesto:
+                    datos["iva"] = impuesto
         elif nombre == "AccountingSupplierParty":
             datos["nit_emisor"] = _texto_primer_tag(elem, "CompanyID")
         elif nombre == "AccountingCustomerParty":
@@ -777,6 +783,26 @@ def leer_factura(clasificado: DocumentoClasificado) -> FacturaExpediente | None:
         )
         valor = a_decimal(m_val.group(1)) if m_val else None
 
+    subtotal = a_decimal(
+        meta.get("subtotal") or meta.get("valor_antes_iva") or xml_datos.get("subtotal")
+    )
+    if subtotal is None:
+        m_sub = re.search(
+            r"(?:Subtotal|Valor\s+antes\s+de\s+IVA|Base\s+gravable)[:\s$]*([\d.,]{3,20})",
+            combinado,
+            re.IGNORECASE,
+        )
+        subtotal = a_decimal(m_sub.group(1)) if m_sub else None
+
+    iva = a_decimal(meta.get("iva") or meta.get("valor_iva") or xml_datos.get("iva"))
+    if iva is None:
+        m_iva = re.search(
+            r"(?:Valor\s+)?IVA(?:\s*\(\d{1,2}(?:[.,]\d+)?\s*%\))?[:\s$]*([\d.,]{1,20})",
+            combinado,
+            re.IGNORECASE,
+        )
+        iva = a_decimal(m_iva.group(1)) if m_iva else None
+
     nit_emisor = str(meta.get("nit_emisor") or xml_datos.get("nit_emisor") or "").strip()
     if not nit_emisor:
         m_emi = re.search(
@@ -812,6 +838,8 @@ def leer_factura(clasificado: DocumentoClasificado) -> FacturaExpediente | None:
         nit_emisor=nit_emisor,
         nit_adquirente=nit_adquirente,
         cufe=cufe,
+        subtotal=subtotal,
+        iva=iva,
         origen=Origen(documento.nombre, 1),
     )
 
@@ -1096,8 +1124,64 @@ def leer_informe_contratista(clasificado: DocumentoClasificado) -> SoporteEjecuc
 
 
 def leer_soporte_ejecucion(clasificado: DocumentoClasificado) -> SoporteEjecucion | None:
-    """Extrae certificaciones bancarias y soportes SST o ambientales."""
+    """Extrae certificaciones bancarias, RUT y soportes SST o ambientales."""
     return _leer_soporte_comun(clasificado, clasificado.tipo)
+
+
+_BANCOS_COLOMBIA: tuple[tuple[str, str], ...] = (
+    ("BANCOLOMBIA", "Bancolombia"),
+    ("BANCO DE BOGOTA", "Banco de Bogotá"),
+    ("DAVIVIENDA", "Davivienda"),
+    ("BBVA", "BBVA Colombia"),
+    ("BANCO DE OCCIDENTE", "Banco de Occidente"),
+    ("BANCO POPULAR", "Banco Popular"),
+    ("BANCO AGRARIO", "Banco Agrario"),
+    ("AV VILLAS", "Banco AV Villas"),
+    ("SCOTIABANK COLPATRIA", "Scotiabank Colpatria"),
+    ("COLPATRIA", "Scotiabank Colpatria"),
+    ("ITAU", "Itaú"),
+    ("CAJA SOCIAL", "Banco Caja Social"),
+    ("BANCOOMEVA", "Bancoomeva"),
+    ("FINANDINA", "Banco Finandina"),
+    ("PICHINCHA", "Banco Pichincha"),
+    ("NEQUI", "Nequi"),
+    ("DAVIPLATA", "Daviplata"),
+)
+
+
+def leer_certificacion_bancaria(
+    clasificado: DocumentoClasificado,
+) -> SoporteEjecucion | None:
+    """Extrae banco, tipo, número de cuenta y fecha de una certificación bancaria."""
+    base = _leer_soporte_comun(clasificado, TipoDocumento.CERTIFICACION_BANCARIA)
+    if base is None:
+        return None
+    documento = clasificado.documento
+    texto = f"{documento.texto()}\n{_texto_de_tablas(documento)}"
+    clave = clave_rotulo(texto)
+    banco = ""
+    for patron, nombre in _BANCOS_COLOMBIA:
+        if patron in clave:
+            banco = nombre
+            break
+    tipo_cuenta = ""
+    if re.search(r"AHORROS?", clave):
+        tipo_cuenta = "ahorros"
+    elif "CORRIENTE" in clave:
+        tipo_cuenta = "corriente"
+    m_cuenta = re.search(
+        r"(?:N[úu]mero\s+de\s+cuenta|Cuenta\s+(?:de\s+ahorros|corriente|bancaria)?\s*(?:No\.?|Nro\.?|N[úu]mero|#)?)"
+        r"[:\s#]*([0-9][0-9-]{5,19})",
+        texto,
+        re.IGNORECASE,
+    )
+    numero_cuenta = re.sub(r"\s+", "", m_cuenta.group(1)).strip("-") if m_cuenta else ""
+    return replace(
+        base,
+        banco=banco,
+        tipo_cuenta=tipo_cuenta,
+        numero_cuenta=numero_cuenta,
+    )
 
 
 def leer_modificacion_contrato(

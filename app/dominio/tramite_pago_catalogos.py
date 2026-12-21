@@ -1,0 +1,260 @@
+"""Catálogos oficiales y guías inmersas para el trámite de pagos CGAO 2026.
+
+Los valores provienen directamente de las hojas de datos de ``GIL-F-010`` (v08),
+``GRF-F-087`` (v03), ``GRF-F-089`` (v04) y los dos instructivos institucionales de 2026.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# --------------------------------------------------------------------------------------
+# Valores institucionales predeterminados del CGAO 2026 (siempre editables)
+# --------------------------------------------------------------------------------------
+
+DATOS_CGAO_PREDETERMINADOS: dict[str, str] = {
+    "codigo_regional": "68",
+    "nombre_regional": "SANTANDER",
+    "codigo_centro": "954610",
+    "nombre_centro": "Centro De Gestion Agroempresarial Del Oriente-Santander",
+    "clave_pci_grf087": "SANTANDER Centro De Gestion Agroempresarial Del Oriente-Santander",
+    "pci": "36-02-00-068-954610",
+    "nit_sena": "899999034-1",
+    "direccion_sena": "Calle 57 N° 8 - 69, Bogotá D.C.",
+    "correo_siif": "siifnacion.facturaelectronica@minhacienda.gov.co",
+    "url_siif": "https://validador.siifnacion.gov.co/auth/login",
+    "ordenador_gasto": "Javier González Franco",
+    "cargo_ordenador": "Subdirector de Centro (E)",
+    "para_obligacion": "Grupo de Recursos Financieros",
+    "correo_almacen": "lreyeso@sena.edu.co",
+    "responsable_almacen": "Luis Javier Reyes",
+}
+
+# Catálogo exacto de la hoja DATOS!B39:B49 del formato GIL-F-010 v08.
+TIPOS_ADQUISICION_GIL010: tuple[str, ...] = (
+    "ARRENDAMIETO",
+    "COMODATO",
+    "CONTRATO",
+    "CONVENIO",
+    "DONACIÓN",
+    "ORDEN DE COMPRA",
+    "OTRO",
+    "PEDIDO",
+    "PRODUCCION DE CENTROS",
+    "REPOSICIÓN",
+    "TRANSFERENCIA",
+)
+
+# Catálogo exacto de la hoja DATOS!B52:B53 del formato GIL-F-010 v08.
+TIPOS_ENTREGA_GIL010: tuple[str, ...] = (
+    "SUMINISTRO",
+    "UNICA ENTREGA",
+)
+
+# Catálogo exacto de la hoja LISTADO PCI's!J2:K5 del formato GRF-F-087 v03.
+TIPOS_MOVIMIENTO_GRF087: dict[int, str] = {
+    102: "Nota de entrada elementos de consumo",
+    202: "Nota de entrada elementos devolutivos",
+    204: "Nota de entrada bienes en administración",
+    208: "Nota de entrada elementos reintegrados",
+}
+
+MESES_ABREVIADOS: tuple[str, ...] = (
+    "ENE",
+    "FEB",
+    "MAR",
+    "ABR",
+    "MAY",
+    "JUN",
+    "JUL",
+    "AGO",
+    "SEP",
+    "OCT",
+    "NOV",
+    "DIC",
+)
+
+# --------------------------------------------------------------------------------------
+# Guías estructuradas de los instructivos 2026
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PasoGuiaSiif:
+    """Paso del instructivo de registro como supervisor en SIIF Nación."""
+
+    numero: int
+    titulo: str
+    resumen: str
+    detalles: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GuiaHitoPago:
+    """Ayuda contextual inmersa para cada uno de los seis hitos del trámite de pago."""
+
+    codigo: str
+    numero: int
+    titulo: str
+    objetivo: str
+    acciones: tuple[str, ...]
+    errores_frecuentes: tuple[str, ...]
+    que_hacer_si_rechaza: str
+    referencia_formato: str = ""
+
+
+GUIA_REGISTRO_SIIF: tuple[PasoGuiaSiif, ...] = (
+    PasoGuiaSiif(
+        numero=1,
+        titulo="Registrarse en el Validador SIIF Nación",
+        resumen="Cree su cuenta con correo institucional antes de aprobar la primera factura.",
+        detalles=(
+            "Ingrese a https://validador.siifnacion.gov.co/auth/login y pulse Registrarse.",
+            "Diligencie tipo y número de documento, nombres, apellidos y correo institucional.",
+            "Instale Microsoft Authenticator en su celular para el segundo factor.",
+        ),
+    ),
+    PasoGuiaSiif(
+        numero=2,
+        titulo="Cambiar contraseña y vincular Authenticator",
+        resumen="Use la contraseña inicial enviada al correo y escanee el código QR.",
+        detalles=(
+            "Entre por «Usuario externo» con su correo y la clave temporal recibida.",
+            "Defina una nueva contraseña que cumpla todos los requisitos de seguridad.",
+            "Abra Microsoft Authenticator, escanee el código QR y pulse Continuar.",
+        ),
+    ),
+    PasoGuiaSiif(
+        numero=3,
+        titulo="Ingresar y elegir la posición del CGAO",
+        resumen="En cada ingreso necesitará su código dinámico de Microsoft Authenticator.",
+        detalles=(
+            "Ingrese nuevamente por «Usuarios externos» con su correo y clave nueva.",
+            "Digite el código temporal generado por Microsoft Authenticator.",
+            "Seleccione la posición 36-02-00-068-954610 y pulse Aceptar.",
+        ),
+    ),
+)
+
+GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
+    GuiaHitoPago(
+        codigo="facturacion_proveedor",
+        numero=1,
+        titulo="Facturación electrónica del proveedor",
+        objetivo="Evitar devoluciones pidiendo prefactura y asegurando los datos exactos del SENA.",
+        acciones=(
+            "Solicite la prefactura para revisión antes de la emisión oficial.",
+            "Confirme NIT 899999034-1, dirección Calle 57 N° 8 - 69, Bogotá D.C.",
+            "Exija en Notas u observaciones la cadena #$PCI;Contrato;correo_supervisor#$.",
+            "Verifique el correo adquiriente siifnacion.facturaelectronica@minhacienda.gov.co.",
+        ),
+        errores_frecuentes=(
+            "Omitir la cadena entre #$ y #$ en el campo de observaciones de la factura.",
+            "Enviar un correo con texto en el cuerpo cuando se radica manualmente el ZIP.",
+        ),
+        que_hacer_si_rechaza=(
+            "Si la factura electrónica quedó mal emitida, solicite nota crédito o nota débito "
+            "al proveedor antes de aprobarla en SIIF Nación."
+        ),
+    ),
+    GuiaHitoPago(
+        codigo="validacion_siif",
+        numero=2,
+        titulo="Validación y aprobación en SIIF Nación",
+        objetivo="Aprobar o rechazar la factura antes de que venza el plazo de tres días.",
+        acciones=(
+            "Abra el validador SIIF con Microsoft Authenticator en la posición 36-02-00-068-954610.",
+            "Siga la ruta REC-RECEPCIÓN – GESTIONAR DOCUMENTOS ELECTRÓNICOS.",
+            "Amplíe la fecha de inicio de la consulta y verifique que la factura cumpla.",
+            "Registre siempre en «Observación» el motivo de aprobación o rechazo.",
+        ),
+        errores_frecuentes=(
+            "Dejar pasar tres días: la factura queda aceptada tácitamente sin revisión.",
+            "No ampliar la fecha de inicio y creer que la factura no llegó al sistema.",
+        ),
+        que_hacer_si_rechaza=(
+            "Rechace en SIIF indicando el motivo exacto y pida corrección mediante nota crédito "
+            "o nota débito; si no aparece en SIIF, el proveedor debe enviar el ZIP manual."
+        ),
+    ),
+    GuiaHitoPago(
+        codigo="ingreso_almacen",
+        numero=3,
+        titulo="Ingreso de bienes al almacén (GIL-F-010)",
+        objetivo="Formalizar el recibo a satisfacción para que Almacén emita las notas de entrada.",
+        acciones=(
+            "Diligencie y firme el formato original GIL-F-010 con los bienes recibidos.",
+            "Incluya en Observaciones los programas y números de fichas asignados.",
+            "Envíe factura, GIL-F-010 firmado, contrato SECOP II y oferta económica a Almacén.",
+        ),
+        errores_frecuentes=(
+            "Olvidar los números de fichas de formación en el campo Observaciones.",
+            "No coincidir la sumatoria de actas consecutivas con el valor del contrato.",
+        ),
+        que_hacer_si_rechaza=(
+            "Corrija las cantidades o fichas en el acta GIL-F-010 y reenvíela firmada al correo "
+            "institucional de Almacén."
+        ),
+        referencia_formato="GIL-F-010",
+    ),
+    GuiaHitoPago(
+        codigo="paquetes_secop",
+        numero=4,
+        titulo="Paquetes SECOP II y GRF-F-087",
+        objetivo="Verificar que FV_, GF_ y GC_ cumplan orden, vigencias y nombres exactos.",
+        acciones=(
+            "Diligencie el formato Excel GRF-F-087 con las notas de entrada de almacén.",
+            "Verifique el orden exacto de los documentos dentro de GF_ y GC_.",
+            "Confirme vigencias: RUT ≤ 180 días, parafiscales ≤ 30 días, bancaria ≤ 30 días.",
+            "Apruebe los tres archivos cargados por el proveedor en SECOP II.",
+        ),
+        errores_frecuentes=(
+            "Cargar los PDF sueltos o con un nombre distinto al patrón oficial.",
+            "Adjuntar RUT mayor a 180 días o certificación parafiscal mayor a 30 días.",
+        ),
+        que_hacer_si_rechaza=(
+            "Rechace en SECOP II detallando el documento faltante o vencido para que el "
+            "proveedor vuelva a cargar el paquete corregido."
+        ),
+        referencia_formato="GRF-F-087",
+    ),
+    GuiaHitoPago(
+        codigo="comunicacion_obligacion",
+        numero=5,
+        titulo="Comunicación interna (GRF-F-089)",
+        objetivo="Preparar la autorización de registro presupuestal, obligación y pago.",
+        acciones=(
+            "Verifique valor antes de IVA, IVA, notas crédito, notas débito y total a pagar.",
+            "Copie dependencia, posición del gasto, fuente, recurso y situación del RP.",
+            "Registre el uso presupuestal y los datos bancarios vigentes del contratista.",
+        ),
+        errores_frecuentes=(
+            "Omitir alguna dependencia afectada cuando el RP tiene varias líneas.",
+            "No descontar una nota crédito del valor total del pago.",
+        ),
+        que_hacer_si_rechaza=(
+            "Ajuste la tabla del RP o el uso presupuestal contra el Registro Presupuestal de "
+            "Compromiso y vuelva a generar el formato GRF-F-089."
+        ),
+        referencia_formato="GRF-F-089",
+    ),
+    GuiaHitoPago(
+        codigo="solicitud_subdireccion",
+        numero=6,
+        titulo="Solicitud de inicio de trámite al Subdirector",
+        objetivo="Radicar el correo formal con el asunto estándar y los cuatro soportes.",
+        acciones=(
+            "Use el asunto exacto CÓDIGO CENTRO_PAGO_BIENES Y SERVICIOS_DDMMMAAAA.",
+            "Incluya los nueve datos del pago e indique si es pago parcial o total.",
+            "Adjunte los archivos FV_, GF_, GC_ y el documento GRF-F-089.",
+        ),
+        errores_frecuentes=(
+            "Enviar el correo sin indicar si se trata de pago parcial o pago total.",
+            "Olvidar adjuntar GRF-F-089 o enviar un paquete con nombre incorrecto.",
+        ),
+        que_hacer_si_rechaza=(
+            "Subsanar la observación de Recursos Financieros o Subdirección y responder en el "
+            "mismo hilo adjuntando únicamente la versión corregida."
+        ),
+    ),
+)

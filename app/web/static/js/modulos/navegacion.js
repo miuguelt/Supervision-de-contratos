@@ -4,6 +4,7 @@ import { pintarFuentes } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
 import { actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
+import { cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
 import { pintarHallazgos } from "./hallazgos.js";
 import { cancelarAutoguardado, marcarCambiosSinGuardar, normalizarTextoSimple } from "./informe.js";
@@ -29,6 +30,8 @@ export const MAPA_SECCION_A_VISTA = {
   "vista-informe": "vista-informe",
   "seccion-entrega": "vista-entrega",
   "vista-entrega": "vista-entrega",
+  "seccion-pago": "vista-pago",
+  "vista-pago": "vista-pago",
 };
 
 function esVistaEscritorioMenu() {
@@ -238,6 +241,9 @@ export function mostrarVista(idVista, { actualizarHash = true } = {}) {
   window.scrollTo({ top: 0, behavior: "auto" });
   if (idVista === "vista-entrega" && (estado.analisis || estado.borradorId)) {
     cargarEntrega({ silencioso: true });
+  }
+  if (idVista === "vista-pago" && (estado.analisis || estado.borradorId)) {
+    cargarPagos({ silencioso: true });
   }
 }
 

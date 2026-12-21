@@ -1,0 +1,802 @@
+/* Módulo pago.js — Paso 6 (Trámite de pago guiado, formatos originales y ensamblador PDF). */
+
+import { elemento, estado, mostrarAviso } from "./estado.js";
+import {
+  escaparHtml,
+  renderizarFormularioGil010,
+  renderizarFormularioGrf087,
+  renderizarFormularioGrf089,
+} from "./pago_formatos.js";
+
+const CLAVE_SIIF_LOCAL = "supervision_siif_registrado";
+let datosPagos = null;
+let pagoActivoId = "";
+let hitoActivo = "facturacion_proveedor";
+let eventosConectados = false;
+
+function claveContratoActual() {
+  return (estado.analisis && estado.analisis.identificador) || estado.borradorId || "";
+}
+
+function obtenerResumenActivo() {
+  if (!datosPagos || !datosPagos.tramites || !datosPagos.tramites.length) return null;
+  return (
+    datosPagos.tramites.find((t) => t.tramite.identificador === pagoActivoId) ||
+    datosPagos.tramites[0]
+  );
+}
+
+function copiarTexto(texto, mensajeOk) {
+  if (!navigator.clipboard) {
+    mostrarAviso("aviso-pago", "Selecciona y copia el texto manualmente.");
+    return;
+  }
+  navigator.clipboard.writeText(texto).then(
+    () => mostrarAviso("aviso-pago", mensajeOk || "Texto copiado al portapapeles."),
+    () => mostrarAviso("aviso-pago", "No se pudo copiar automáticamente.")
+  );
+}
+
+function actualizarInsigniaMenu() {
+  const enlace = elemento("menu-enlace-pago");
+  const insignia = elemento("menu-conteo-pago");
+  const hayContrato = Boolean(claveContratoActual());
+  if (enlace) enlace.setAttribute("aria-disabled", String(!hayContrato));
+  if (!insignia) return;
+  const resumen = obtenerResumenActivo();
+  if (!resumen) {
+    insignia.hidden = true;
+    return;
+  }
+  const hitos = resumen.tramite.hitos || [];
+  const listos = hitos.filter((h) => h.estado === "completado" || h.estado === "no_aplica").length;
+  insignia.hidden = false;
+  insignia.textContent = `${listos}/6`;
+}
+
+export async function cargarPagos({ silencioso = false } = {}) {
+  const clave = claveContratoActual();
+  if (!clave) {
+    datosPagos = null;
+    pintarPagos();
+    actualizarInsigniaMenu();
+    return;
+  }
+  try {
+    const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    datosPagos = await resp.json();
+    if (!pagoActivoId || !datosPagos.tramites.some((t) => t.tramite.identificador === pagoActivoId)) {
+      pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
+    }
+    pintarPagos();
+    actualizarInsigniaMenu();
+  } catch (err) {
+    if (!silencioso) mostrarAviso("aviso-pago", `No se pudo cargar el trámite de pago: ${err.message}`);
+  }
+}
+
+async function refrescarInformeEnMemoria(clave) {
+  try {
+    const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}`);
+    if (!resp.ok) return;
+    const actualizado = await resp.json();
+    if (estado.analisis && estado.analisis.identificador === clave && actualizado && actualizado.informe) {
+      estado.analisis.informe = actualizado.informe;
+    }
+  } catch (_err) {}
+}
+
+function formatearMoneda(valor) {
+  const num = Number(valor);
+  if (!Number.isFinite(num)) return "—";
+  return num.toLocaleString("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 0,
+  });
+}
+
+async function crearNuevoPago() {
+  const clave = claveContratoActual();
+  if (!clave) return;
+  const naturaleza = datosPagos ? datosPagos.naturaleza_sugerida : "bienes";
+  const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ naturaleza }),
+  });
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudo crear el trámite de pago.");
+    return;
+  }
+  datosPagos = await resp.json();
+  pagoActivoId = datosPagos.tramite_creado_id || pagoActivoId;
+  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  pintarPagos();
+  actualizarInsigniaMenu();
+  mostrarAviso("aviso-pago", "Trámite de pago precargado con los datos del contrato.");
+}
+
+async function guardarPagoActual(opciones = {}) {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return;
+  const tramite = resumen.tramite;
+  const resp = await fetch(
+    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(tramite.identificador)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tramite),
+    }
+  );
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.");
+    return;
+  }
+  datosPagos = await resp.json();
+  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  pintarPagos();
+  actualizarInsigniaMenu();
+  if (!opciones.silencioso) {
+    mostrarAviso("aviso-pago", "Cambios guardados y avance financiero sincronizado con el informe.");
+  }
+}
+
+async function eliminarPagoActual() {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return;
+  const resp = await fetch(
+    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(resumen.tramite.identificador)}`,
+    { method: "DELETE" }
+  );
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudo eliminar el trámite de pago.");
+    return;
+  }
+  datosPagos = await resp.json();
+  pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
+  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  pintarPagos();
+  actualizarInsigniaMenu();
+  mostrarAviso("aviso-pago", "Trámite de pago eliminado.");
+}
+
+async function guardarPerfilSupervisor() {
+  const leer = (campo) => {
+    const input = document.querySelector(`[data-perfil-campo="${campo}"]`);
+    return input ? input.value.trim() : "";
+  };
+  const payload = {
+    nombre: leer("nombre"),
+    identificacion: leer("identificacion"),
+    cargo: leer("cargo"),
+    correo: leer("correo"),
+    contacto: leer("contacto"),
+  };
+  const resp = await fetch("/api/perfil-supervisor", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudo guardar el perfil del supervisor.");
+    return;
+  }
+  const guardado = await resp.json();
+  if (datosPagos) datosPagos.perfil_supervisor = guardado;
+  pintarPagos();
+  mostrarAviso("aviso-pago", "Perfil del supervisor guardado para precargar futuros trámites.");
+}
+
+async function aplicarFuentesPago() {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return;
+  const selFact = document.querySelector("[data-fuente-factura]");
+  const checksRec = Array.from(document.querySelectorAll("[data-fuente-recibida]:checked"));
+  const factura_numero = selFact ? selFact.value : "";
+  const recibidas_ids = checksRec.map((c) => c.dataset.fuenteRecibida);
+  const resp = await fetch(
+    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(resumen.tramite.identificador)}/aplicar-fuentes`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ factura_numero, recibidas_ids }),
+    }
+  );
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudieron aplicar las fuentes seleccionadas.");
+    return;
+  }
+  datosPagos = await resp.json();
+  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  pintarPagos();
+  actualizarInsigniaMenu();
+  mostrarAviso("aviso-pago", "Datos aplicados desde el expediente y las recibidas de entrega.");
+}
+
+async function marcarSiifRegistrado(valor) {
+  try {
+    localStorage.setItem(CLAVE_SIIF_LOCAL, valor ? "1" : "0");
+  } catch (_err) {}
+  const clave = claveContratoActual();
+  if (!clave) return;
+  const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos/configuracion`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ siif_registrado_supervisor: valor }),
+  });
+  if (resp.ok) {
+    datosPagos = await resp.json();
+    pintarPagos();
+  }
+}
+
+function renderizarSaldoAcumulado(saldo) {
+  if (!saldo) return "";
+  const clase = saldo.excede_valor_vigente ? "pago-saldo--alerta" : "";
+  return `
+    <section class="tarjeta pago-saldo ${clase}" aria-label="Saldo acumulado del contrato">
+      <div class="pago-saldo-grid">
+        <div class="pago-saldo-item">
+          <span class="pago-saldo-rotulo">Valor vigente</span>
+          <strong>${saldo.valor_vigente ? formatearMoneda(saldo.valor_vigente) : "Sin definir"}</strong>
+        </div>
+        <div class="pago-saldo-item">
+          <span class="pago-saldo-rotulo">Total en trámites</span>
+          <strong>${formatearMoneda(saldo.total_pagos || 0)}</strong>
+        </div>
+        <div class="pago-saldo-item">
+          <span class="pago-saldo-rotulo">Saldo restante</span>
+          <strong>${saldo.saldo_restante !== null && saldo.saldo_restante !== undefined ? formatearMoneda(saldo.saldo_restante) : "—"}</strong>
+        </div>
+        <div class="pago-saldo-item">
+          <span class="pago-saldo-rotulo">Avance</span>
+          <strong>${saldo.porcentaje_ejecutado !== null && saldo.porcentaje_ejecutado !== undefined ? `${escaparHtml(saldo.porcentaje_ejecutado)} %` : "—"}</strong>
+        </div>
+      </div>
+      <p class="prosa pago-saldo-mensaje">${escaparHtml(saldo.mensaje || "")}</p>
+    </section>`;
+}
+
+function renderizarPerfilSupervisor(perfil) {
+  const p = perfil || {};
+  return `
+    <details class="pago-guia-contextual pago-perfil-supervisor">
+      <summary>Mi perfil de supervisor (precarga automática en pagos nuevos)</summary>
+      <div class="pago-form-grid" style="margin-top:0.65rem;">
+        <label class="campo"><span>Nombre completo</span><input type="text" data-perfil-campo="nombre" value="${escaparHtml(p.nombre || "")}"></label>
+        <label class="campo"><span>Cédula o identificación</span><input type="text" data-perfil-campo="identificacion" value="${escaparHtml(p.identificacion || "")}"></label>
+        <label class="campo"><span>Cargo</span><input type="text" data-perfil-campo="cargo" value="${escaparHtml(p.cargo || "")}"></label>
+        <label class="campo"><span>Correo institucional</span><input type="email" data-perfil-campo="correo" value="${escaparHtml(p.correo || "")}"></label>
+        <label class="campo"><span>Teléfono o extensión</span><input type="text" data-perfil-campo="contacto" value="${escaparHtml(p.contacto || "")}"></label>
+      </div>
+      <div class="acciones" style="margin-top:0.65rem;">
+        <button type="button" class="boton boton--compacto" data-accion-pago="guardar-perfil">Guardar perfil</button>
+      </div>
+    </details>`;
+}
+
+function renderizarFuentesTramite(tramite, facturas, recibidas) {
+  if ((!facturas || !facturas.length) && (!recibidas || !recibidas.length)) return "";
+  const selFacturas = facturas && facturas.length
+    ? `
+      <label class="campo">
+        <span>Factura del expediente</span>
+        <select data-fuente-factura>
+          ${facturas.map((f) => {
+            const texto = `${f.numero || "Sin número"}${f.fecha ? ` · ${f.fecha}` : ""}${f.valor ? ` · ${formatearMoneda(f.valor)}` : ""}`;
+            return `<option value="${escaparHtml(f.numero)}" ${tramite.factura_seleccionada === f.numero ? "selected" : ""}>${escaparHtml(texto)}</option>`;
+          }).join("")}
+        </select>
+      </label>`
+    : "";
+  const marcados = new Set(tramite.recibidas_ids || []);
+  const checksRec = recibidas && recibidas.length
+    ? `
+      <div class="pago-fuentes-recibidas">
+        <span class="pago-saldo-rotulo">Recibidas de Paso 5 (vacío = entrega global)</span>
+        <div class="pago-opciones-linea">
+          ${recibidas.map((r) => `
+            <label class="pago-check">
+              <input type="checkbox" data-fuente-recibida="${escaparHtml(r.identificador)}" ${marcados.has(r.identificador) ? "checked" : ""}>
+              <span>Recibida #${r.numero}${r.numero_remision ? ` (rem. ${escaparHtml(r.numero_remision)})` : ""}</span>
+            </label>`).join("")}
+        </div>
+      </div>`
+    : "";
+  return `
+    <div class="pago-fuentes-bloque">
+      <div class="pago-meta-grid">${selFacturas}</div>
+      ${checksRec}
+      <div class="acciones" style="margin-top:0.55rem;">
+        <button type="button" class="boton boton--compacto" data-accion-pago="aplicar-fuentes">Aplicar selección al trámite</button>
+      </div>
+    </div>`;
+}
+
+function renderizarAsistenteSiif(catalogos, registrado) {
+  const pasos = (catalogos.guia_registro_siif || [])
+    .map(
+      (p) => `
+      <article class="pago-siif-paso region-prosa">
+        <h3>Paso ${p.numero}: ${escaparHtml(p.titulo)}</h3>
+        <p class="prosa">${escaparHtml(p.resumen)}</p>
+        <ul>${(p.detalles || []).map((d) => `<li>${escaparHtml(d)}</li>`).join("")}</ul>
+      </article>`
+    )
+    .join("");
+  return `
+    <details class="pago-guia-contextual pago-siif-asistente" ${registrado ? "" : "open"}>
+      <summary>
+        Asistente de primera vez: Registro como supervisor en SIIF Nación
+        ${registrado ? ' — <span class="pago-estado-badge pago-estado-badge--ok">Ya registrado</span>' : ""}
+      </summary>
+      <div class="pago-siif-pasos">${pasos}</div>
+      <div class="acciones" style="margin-top:0.75rem;">
+        <button type="button" class="boton boton--compacto" data-accion-pago="toggle-siif">
+          ${registrado ? "Mostrar recordatorio de registro" : "Ya estoy registrado en SIIF"}
+        </button>
+        <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">
+          Abrir PDF instructivo SIIF
+        </a>
+        <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">
+          Abrir PDF instructivo pagos 2026
+        </a>
+      </div>
+    </details>`;
+}
+
+function renderizarGuiaHito(guia) {
+  if (!guia) return "";
+  return `
+    <details class="pago-guia-contextual region-prosa">
+      <summary>Qué hacer en este paso y errores frecuentes</summary>
+      <p class="prosa" style="margin-top:0.5rem;">${escaparHtml(guia.objetivo)}</p>
+      <div class="pago-guia-grid">
+        <div>
+          <h4>Acciones clave</h4>
+          <ul>${(guia.acciones || []).map((a) => `<li>${escaparHtml(a)}</li>`).join("")}</ul>
+        </div>
+        <div>
+          <h4>Errores frecuentes</h4>
+          <ul>${(guia.errores_frecuentes || []).map((e) => `<li>${escaparHtml(e)}</li>`).join("")}</ul>
+          <p class="prosa"><strong>En caso de rechazo:</strong> ${escaparHtml(guia.que_hacer_si_rechaza)}</p>
+        </div>
+      </div>
+    </details>`;
+}
+
+function renderizarBloqueCorreo(titulo, correo, idCopia) {
+  return `
+    <article class="pago-correo-tarjeta tarjeta region-prosa" style="margin-top:0.75rem;">
+      <div class="tarjeta__cabeza">
+        <h3>${escaparHtml(titulo)}</h3>
+        <button type="button" class="boton boton--compacto" data-copiar-correo="${idCopia}">Copiar correo completo</button>
+      </div>
+      ${correo.para ? `<p class="prosa"><strong>Para:</strong> ${escaparHtml(correo.para)}</p>` : ""}
+      <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+        <strong>Asunto:</strong>
+        <code>${escaparHtml(correo.asunto)}</code>
+        <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correo.asunto)}">Copiar asunto</button>
+      </div>
+      <textarea class="pago-correo-texto" readonly id="correo-cuerpo-${idCopia}">${escaparHtml(correo.cuerpo)}</textarea>
+    </article>`;
+}
+
+function renderizarPaquetesSecop(resumen) {
+  const { tramite, nombres_paquetes: nombres, requisitos_paquetes: reqs } = resumen;
+  const tipos = [
+    { codigo: "fv", titulo: "Factura (FV)", nombre: nombres.fv },
+    { codigo: "gf", titulo: "Gestión financiera (GF)", nombre: nombres.gf },
+    { codigo: "gc", titulo: "Gestión contractual (GC)", nombre: nombres.gc },
+  ];
+  const vig = tramite.vigencias || {};
+  return `
+    <div class="pago-form-grid" style="margin-bottom:0.75rem;">
+      <label class="campo">
+        <span>Fecha expedición RUT (máx. 180 días)</span>
+        <input type="date" data-vigencia="fecha_rut" value="${escaparHtml(vig.fecha_rut || "")}">
+      </label>
+      <label class="campo">
+        <span>Fecha cert. parafiscales (máx. 30 días)</span>
+        <input type="date" data-vigencia="fecha_parafiscales" value="${escaparHtml(vig.fecha_parafiscales || "")}">
+      </label>
+      <label class="campo">
+        <span>Fecha cert. bancaria (máx. 30 días)</span>
+        <input type="date" data-vigencia="fecha_certificacion_bancaria" value="${escaparHtml(vig.fecha_certificacion_bancaria || "")}">
+      </label>
+    </div>
+    <div class="pago-paquetes-grid">
+      ${tipos
+        .map((t) => {
+          const items = (reqs || [])
+            .filter((r) => r.paquete.toLowerCase() === t.codigo)
+            .map((r) => {
+              const badge =
+                r.estado_vigencia && r.estado_vigencia !== "ok" && r.detalle_vigencia
+                  ? `<span class="pago-estado-badge pago-estado-badge--${escaparHtml(r.estado_vigencia)}">${escaparHtml(r.detalle_vigencia)}</span>`
+                  : r.detalle_vigencia
+                    ? `<span class="pago-estado-badge">${escaparHtml(r.detalle_vigencia)}</span>`
+                    : "";
+              return `
+                <li class="pago-req-item ${r.aplica ? "" : "pago-req-item--no-aplica"}">
+                  <label class="pago-check">
+                    <input type="checkbox" data-req-clave="${escaparHtml(r.clave)}" ${r.marcado ? "checked" : ""} ${r.aplica ? "" : "disabled"}>
+                    <span>${r.orden}. ${escaparHtml(r.descripcion)}</span>
+                  </label>
+                  ${badge}
+                </li>`;
+            })
+            .join("");
+          return `
+            <article class="pago-paquete-tarjeta">
+              <h3>${escaparHtml(t.titulo)}</h3>
+              <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+                <code>${escaparHtml(t.nombre)}</code>
+                <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(t.nombre)}">Copiar nombre</button>
+              </div>
+              <ul class="pago-req-lista">${items}</ul>
+              <label class="campo" style="margin-top:0.6rem;">
+                <span>Ensamblar PDF en orden (opcional)</span>
+                <input type="file" multiple accept=".pdf" data-ensamblar-input="${t.codigo}">
+              </label>
+              <button type="button" class="boton boton--compacto" style="margin-top:0.4rem;" data-ensamblar-btn="${t.codigo}">
+                Unir y descargar ${t.codigo.toUpperCase()}_
+              </button>
+            </article>`;
+        })
+        .join("")}
+    </div>`;
+}
+
+function renderizarContenidoHito(resumen, guia) {
+  const { tramite, correos, plazo_siif: plazo, pendientes, total_pago: totalPago } = resumen;
+  const catalogos = datosPagos.catalogos || {};
+  const clave = claveContratoActual();
+  const pagoId = tramite.identificador;
+  const noAplicaAlmacen = tramite.naturaleza === "servicios";
+  const regHito = (tramite.hitos || []).find((h) => h.codigo === hitoActivo) || {
+    codigo: hitoActivo,
+    estado: "pendiente",
+  };
+  const controlEstado = `
+    <div class="pago-opciones-linea" style="margin-bottom:0.85rem;">
+      <label class="campo">
+        <span>Estado de este hito</span>
+        <select data-hito-estado="${escaparHtml(hitoActivo)}">
+          <option value="pendiente" ${regHito.estado === "pendiente" ? "selected" : ""}>Pendiente</option>
+          <option value="en_curso" ${regHito.estado === "en_curso" ? "selected" : ""}>En curso</option>
+          <option value="completado" ${regHito.estado === "completado" ? "selected" : ""}>Completado</option>
+          <option value="no_aplica" ${regHito.estado === "no_aplica" ? "selected" : ""}>No aplica</option>
+        </select>
+      </label>
+      <button type="button" class="boton boton--compacto" data-accion-pago="guardar">Guardar estado</button>
+    </div>`;
+
+  let cuerpo = "";
+  if (hitoActivo === "facturacion_proveedor") {
+    cuerpo = `
+      <div class="pago-form-grid" style="margin-bottom:0.75rem;">
+        <label class="campo">
+          <span>Posición PCI del Centro</span>
+          <input type="text" data-tramite-campo="pci" value="${escaparHtml(tramite.pci)}">
+        </label>
+        <label class="campo">
+          <span>Número de factura</span>
+          <input type="text" data-formato="comunicacion_obligacion" data-campo="numero_factura" value="${escaparHtml(tramite.comunicacion_obligacion.numero_factura)}">
+        </label>
+      </div>
+      <p class="prosa"><strong>Cadena exacta para Notas u observaciones de la factura:</strong></p>
+      <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+        <code>${escaparHtml(correos.cadena_observaciones_siif)}</code>
+        <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.cadena_observaciones_siif)}">Copiar cadena</button>
+      </div>
+      <p class="prosa"><strong>Asunto si el proveedor envía el ZIP manualmente:</strong></p>
+      <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+        <code>${escaparHtml(correos.asunto_envio_manual_siif)}</code>
+        <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.asunto_envio_manual_siif)}">Copiar asunto</button>
+      </div>
+      ${renderizarBloqueCorreo("Correo de instrucciones al proveedor", correos.proveedor_siif, "proveedor")}`;
+  } else if (hitoActivo === "validacion_siif") {
+    const claseBanner = plazo.nivel === "sin_fecha" ? "" : `pago-siif-banner--${plazo.nivel}`;
+    cuerpo = `
+      <div class="pago-form-grid">
+        <label class="campo">
+          <span>Fecha de recepción de la factura en SIIF</span>
+          <input type="date" data-tramite-campo="fecha_recepcion_factura_siif" value="${escaparHtml(tramite.fecha_recepcion_factura_siif || "")}">
+        </label>
+        <label class="pago-check" style="margin-top:1.2rem;">
+          <input type="checkbox" data-tramite-check="factura_aprobada_siif" ${tramite.factura_aprobada_siif ? "checked" : ""}>
+          <span>Factura ya aprobada en SIIF Nación</span>
+        </label>
+      </div>
+      <div class="pago-siif-banner ${claseBanner}">
+        <span class="pago-estado-badge pago-estado-badge--${escaparHtml(plazo.nivel)}">Control 3 días</span>
+        <p class="prosa" style="margin:0;flex:1 1 16rem;">${escaparHtml(plazo.mensaje)}</p>
+      </div>
+      <div class="acciones">
+        <button type="button" class="boton boton--principal" data-accion-pago="guardar">Guardar y recalcular plazo</button>
+        <a class="boton" href="https://validador.siifnacion.gov.co/auth/login" target="_blank" rel="noopener">Abrir validador SIIF Nación</a>
+      </div>`;
+  } else if (hitoActivo === "ingreso_almacen") {
+    cuerpo = `
+      ${renderizarFormularioGil010(tramite.acta_recibo, catalogos, pendientes.gil_f_010, clave, pagoId, noAplicaAlmacen)}
+      ${renderizarBloqueCorreo("Correo a Almacén (ingreso de bienes)", correos.almacen, "almacen")}`;
+  } else if (hitoActivo === "paquetes_secop") {
+    cuerpo = `
+      <h3>Lista de chequeo y ensamblado de paquetes SECOP II</h3>
+      ${renderizarPaquetesSecop(resumen)}
+      <h3 style="margin-top:1.2rem;">Formato GRF-F-087 — Relación de notas de entrada</h3>
+      ${renderizarFormularioGrf087(tramite.relacion_almacen, catalogos, pendientes.grf_f_087, clave, pagoId)}`;
+  } else if (hitoActivo === "comunicacion_obligacion") {
+    cuerpo = renderizarFormularioGrf089(tramite.comunicacion_obligacion, pendientes.grf_f_089, clave, pagoId, totalPago);
+  } else if (hitoActivo === "solicitud_subdireccion") {
+    cuerpo = renderizarBloqueCorreo("Correo de solicitud de pago al Subdirector", correos.subdirector, "subdirector");
+  }
+
+  return `
+    <section class="tarjeta pago-hito-panel">
+      <div class="tarjeta__cabeza">
+        <h2>${guia ? `${guia.numero}. ${escaparHtml(guia.titulo)}` : "Hito de pago"}</h2>
+      </div>
+      ${renderizarGuiaHito(guia)}
+      ${controlEstado}
+      ${cuerpo}
+    </section>`;
+}
+
+export function pintarPagos() {
+  const contenedor = elemento("pago-contenido");
+  if (!contenedor) return;
+  if (!claveContratoActual()) {
+    contenedor.innerHTML = `<div class="pago-vacio"><p class="prosa">Selecciona o analiza primero un contrato para gestionar sus trámites de pago.</p></div>`;
+    return;
+  }
+  if (!datosPagos) {
+    contenedor.innerHTML = `<div class="pago-vacio"><p class="prosa">Cargando trámites de pago…</p></div>`;
+    return;
+  }
+  let registradoLocal = false;
+  try {
+    registradoLocal = localStorage.getItem(CLAVE_SIIF_LOCAL) === "1";
+  } catch (_err) {}
+  const siifRegistrado = Boolean(datosPagos.siif_registrado_supervisor || registradoLocal);
+  const asistente = renderizarAsistenteSiif(datosPagos.catalogos || {}, siifRegistrado);
+  const perfilHtml = renderizarPerfilSupervisor(datosPagos.perfil_supervisor);
+  const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado);
+
+  if (!datosPagos.tramites.length) {
+    contenedor.innerHTML = `
+      ${asistente}
+      ${perfilHtml}
+      ${saldoHtml}
+      <div class="pago-vacio">
+        <p class="prosa">Este contrato todavía no tiene trámites de pago creados. Se sugiere naturaleza <strong>${escaparHtml(datosPagos.naturaleza_sugerida)}</strong>.</p>
+        <button type="button" class="boton boton--principal" data-accion-pago="nuevo">+ Iniciar primer trámite de pago</button>
+      </div>`;
+    return;
+  }
+
+  const resumen = obtenerResumenActivo();
+  const tramite = resumen.tramite;
+  const pestanas = datosPagos.tramites
+    .map(
+      (t) => `
+      <button type="button" class="pago-pestana ${t.tramite.identificador === tramite.identificador ? "pago-pestana--activa" : ""}" data-pago-id="${escaparHtml(t.tramite.identificador)}">
+        Pago ${t.tramite.numero_pago} (${escaparHtml(t.tramite.mes_cobro)} ${t.tramite.anio_cobro})
+      </button>`
+    )
+    .join("");
+  const guias = (datosPagos.catalogos && datosPagos.catalogos.guias_hitos) || [];
+  const navHitos = guias
+    .map((g) => {
+      const reg = (tramite.hitos || []).find((h) => h.codigo === g.codigo) || { estado: "pendiente" };
+      return `
+        <button type="button" class="pago-hito-tab ${g.codigo === hitoActivo ? "pago-hito-tab--activa" : ""}" data-hito-codigo="${escaparHtml(g.codigo)}">
+          <span class="pago-hito-tab__num">Hito ${g.numero}</span>
+          <span class="pago-hito-tab__titulo">${escaparHtml(g.titulo)}</span>
+          <span class="pago-estado-badge pago-estado-badge--${escaparHtml(reg.estado)}">${escaparHtml(reg.estado.replace("_", " "))}</span>
+        </button>`;
+    })
+    .join("");
+  const guiaActiva = guias.find((g) => g.codigo === hitoActivo) || guias[0];
+  const meses = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+
+  contenedor.innerHTML = `
+    ${asistente}
+    ${perfilHtml}
+    ${saldoHtml}
+    <section class="tarjeta pago-cabecera">
+      <div class="pago-selector-fila">
+        <div class="pago-pestanas">${pestanas}</div>
+        <button type="button" class="boton boton--principal boton--compacto" data-accion-pago="nuevo">+ Nuevo pago</button>
+        <button type="button" class="boton boton--compacto" data-accion-pago="eliminar">Eliminar pago</button>
+      </div>
+      ${renderizarFuentesTramite(tramite, datosPagos.facturas_expediente, datosPagos.recibidas_entrega)}
+      <div class="pago-meta-grid">
+        <label class="campo">
+          <span>Naturaleza del contrato</span>
+          <select data-tramite-campo="naturaleza">
+            <option value="bienes" ${tramite.naturaleza === "bienes" ? "selected" : ""}>Bienes</option>
+            <option value="servicios" ${tramite.naturaleza === "servicios" ? "selected" : ""}>Servicios</option>
+            <option value="mixto" ${tramite.naturaleza === "mixto" ? "selected" : ""}>Mixto</option>
+          </select>
+        </label>
+        <label class="campo">
+          <span>Tipo de pago</span>
+          <select data-tramite-campo="tipo_pago">
+            <option value="parcial" ${tramite.tipo_pago === "parcial" ? "selected" : ""}>Parcial</option>
+            <option value="total" ${tramite.tipo_pago === "total" ? "selected" : ""}>Total</option>
+          </select>
+        </label>
+        <label class="campo">
+          <span>Mes de cobro</span>
+          <select data-tramite-campo="mes_cobro">
+            ${meses.map((m) => `<option value="${m}" ${tramite.mes_cobro === m ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+        </label>
+        <label class="campo">
+          <span>Año de cobro</span>
+          <input type="number" data-tramite-campo="anio_cobro" value="${escaparHtml(tramite.anio_cobro)}">
+        </label>
+      </div>
+      <div class="pago-opciones-linea">
+        <label class="pago-check"><input type="checkbox" data-tramite-check="es_primer_desembolso" ${tramite.es_primer_desembolso ? "checked" : ""}><span>Primer desembolso</span></label>
+        <label class="pago-check"><input type="checkbox" data-tramite-check="incluye_modificacion" ${tramite.incluye_modificacion ? "checked" : ""}><span>Incluye modificación / cambio de cuenta</span></label>
+        <label class="pago-check"><input type="checkbox" data-tramite-check="es_persona_juridica" ${tramite.es_persona_juridica ? "checked" : ""}><span>Persona jurídica</span></label>
+      </div>
+    </section>
+    <nav class="pago-hitos-nav" aria-label="Hitos del trámite de pago">${navHitos}</nav>
+    ${renderizarContenidoHito(resumen, guiaActiva)}
+  `;
+}
+
+async function ensamblarPdf(tipo) {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return;
+  const input = document.querySelector(`[data-ensamblar-input="${tipo}"]`);
+  if (!input || !input.files || !input.files.length) {
+    mostrarAviso("aviso-pago", "Selecciona uno o más archivos PDF en el orden deseado.");
+    return;
+  }
+  const fd = new FormData();
+  for (const archivo of input.files) {
+    fd.append("archivos", archivo);
+  }
+  const resp = await fetch(
+    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(resumen.tramite.identificador)}/ensamblar-pdf/${tipo}`,
+    { method: "POST", body: fd }
+  );
+  if (!resp.ok) {
+    mostrarAviso("aviso-pago", "No se pudo ensamblar el paquete PDF. Verifica que sean PDF válidos.");
+    return;
+  }
+  const disp = resp.headers.get("Content-Disposition") || "";
+  const coinc = disp.match(/filename="([^"]+)"/);
+  const nombre = coinc ? coinc[1] : `${tipo.toUpperCase()}_paquete.pdf`;
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  a.click();
+  URL.revokeObjectURL(url);
+  mostrarAviso("aviso-pago", `Paquete ${nombre} ensamblado y descargado.`);
+}
+
+export function conectarEventosPagos() {
+  if (eventosConectados) return;
+  const contenedor = elemento("pago-contenido");
+  if (!contenedor) return;
+  eventosConectados = true;
+
+  contenedor.addEventListener("change", (ev) => {
+    const resumen = obtenerResumenActivo();
+    if (!resumen) return;
+    const t = resumen.tramite;
+    const el = ev.target;
+    if (el.dataset.tramiteCampo) {
+      t[el.dataset.tramiteCampo] = el.dataset.tramiteCampo === "anio_cobro" ? Number(el.value) : el.value;
+      if (["naturaleza", "tipo_pago", "mes_cobro"].includes(el.dataset.tramiteCampo)) guardarPagoActual({ silencioso: true });
+    } else if (el.dataset.tramiteCheck) {
+      t[el.dataset.tramiteCheck] = el.checked;
+      guardarPagoActual({ silencioso: true });
+    } else if (el.dataset.vigencia) {
+      t.vigencias[el.dataset.vigencia] = el.value || null;
+      guardarPagoActual({ silencioso: true });
+    } else if (el.dataset.reqClave) {
+      const set = new Set(t.checklist_paquetes || []);
+      if (el.checked) set.add(el.dataset.reqClave);
+      else set.delete(el.dataset.reqClave);
+      t.checklist_paquetes = Array.from(set);
+      guardarPagoActual({ silencioso: true });
+    } else if (el.dataset.hitoEstado) {
+      const item = (t.hitos || []).find((h) => h.codigo === el.dataset.hitoEstado);
+      if (item) item.estado = el.value;
+    } else if (el.dataset.formato && el.dataset.campo) {
+      const grupo = t[el.dataset.formato];
+      if (grupo) grupo[el.dataset.campo] = el.value === "" ? null : el.value;
+    } else if (el.dataset.notaIdx !== undefined) {
+      const nota = t.relacion_almacen.notas[Number(el.dataset.notaIdx)];
+      if (nota) nota[el.dataset.notaCampo] = el.dataset.notaCampo === "codigo_movimiento" ? Number(el.value) : el.value;
+    } else if (el.dataset.rpIdx !== undefined) {
+      const fila = t.comunicacion_obligacion.filas_rp[Number(el.dataset.rpIdx)];
+      if (fila) fila[el.dataset.rpCampo] = el.value;
+    }
+  });
+
+  contenedor.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.pagoId) {
+      pagoActivoId = btn.dataset.pagoId;
+      pintarPagos();
+      return;
+    }
+    if (btn.dataset.hitoCodigo) {
+      hitoActivo = btn.dataset.hitoCodigo;
+      pintarPagos();
+      return;
+    }
+    if (btn.dataset.copiarTexto) {
+      copiarTexto(btn.dataset.copiarTexto, "Copiado al portapapeles.");
+      return;
+    }
+    if (btn.dataset.copiarCorreo) {
+      const ta = elemento(`correo-cuerpo-${btn.dataset.copiarCorreo}`);
+      if (ta) copiarTexto(ta.value, "Correo completo copiado al portapapeles.");
+      return;
+    }
+    if (btn.dataset.ensamblarBtn) {
+      ensamblarPdf(btn.dataset.ensamblarBtn);
+      return;
+    }
+    const resumen = obtenerResumenActivo();
+    if (btn.dataset.eliminarNota !== undefined && resumen) {
+      resumen.tramite.relacion_almacen.notas.splice(Number(btn.dataset.eliminarNota), 1);
+      pintarPagos();
+      return;
+    }
+    if (btn.dataset.eliminarRp !== undefined && resumen) {
+      resumen.tramite.comunicacion_obligacion.filas_rp.splice(Number(btn.dataset.eliminarRp), 1);
+      pintarPagos();
+      return;
+    }
+    const accion = btn.dataset.accionPago;
+    if (accion === "nuevo") crearNuevoPago();
+    else if (accion === "guardar") guardarPagoActual();
+    else if (accion === "eliminar") eliminarPagoActual();
+    else if (accion === "guardar-perfil") guardarPerfilSupervisor();
+    else if (accion === "aplicar-fuentes") aplicarFuentesPago();
+    else if (accion === "toggle-siif") {
+      const actual = Boolean(datosPagos && datosPagos.siif_registrado_supervisor);
+      marcarSiifRegistrado(!actual);
+    } else if (accion === "agregar-nota" && resumen) {
+      const clavePci = (datosPagos.catalogos && datosPagos.catalogos.datos_cgao && datosPagos.catalogos.datos_cgao.clave_pci_grf087) || "";
+      resumen.tramite.relacion_almacen.notas.push({
+        item: resumen.tramite.relacion_almacen.notas.length + 1,
+        regional_centro: clavePci,
+        codigo_movimiento: 102,
+        numero_nota: "",
+        fecha: null,
+        valor: "0",
+      });
+      pintarPagos();
+    } else if (accion === "agregar-rp" && resumen) {
+      resumen.tramite.comunicacion_obligacion.filas_rp.push({
+        dependencia: "",
+        posicion_gasto: "",
+        fuente: "",
+        recurso: "",
+        situacion: "CSF",
+        valor_pac: "0",
+      });
+      pintarPagos();
+    }
+  });
+}

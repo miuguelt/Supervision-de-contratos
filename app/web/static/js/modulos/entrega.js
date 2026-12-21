@@ -725,6 +725,35 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
           elem.estado === "recibido" ? "Recibido" : elem.estado === "parcial" ? "Parcial" : "Pendiente";
         cabeceraAcciones.append(estadoBadge);
 
+        if (!cerrada) {
+          const selClasif = document.createElement("select");
+          selClasif.className = "campo-select-compacto";
+          selClasif.setAttribute("aria-label", `Clasificación de bien para ${elem.descripcion || "elemento"}`);
+          selClasif.innerHTML = `
+            <option value="consumo" ${elem.clasificacion_bien === "devolutivo" ? "" : "selected"}>Consumo</option>
+            <option value="devolutivo" ${elem.clasificacion_bien === "devolutivo" ? "selected" : ""}>Devolutivo</option>`;
+          selClasif.addEventListener("change", async () => {
+            const clave = claveContratoEntrega();
+            if (!clave) return;
+            try {
+              const datos = await pedir(
+                `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos/${encodeURIComponent(elem.identificador)}`,
+                {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ clasificacion_bien: selClasif.value }),
+                }
+              );
+              estado.entrega = datos;
+              mostrarAviso("aviso-entrega", "Clasificación del elemento actualizada.");
+              pintarEntrega({ preservarScroll: true });
+            } catch (error) {
+              mostrarAviso("aviso-entrega", error.message, true);
+            }
+          });
+          cabeceraAcciones.append(selClasif);
+        }
+
         if (tieneAdicion) {
           const badgeAdicion = document.createElement("span");
           badgeAdicion.className = "tarjeta__insignia entrega-badge--adicion";

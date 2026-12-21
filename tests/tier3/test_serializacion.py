@@ -189,3 +189,64 @@ def test_a_dict_convierte_las_colecciones_y_lo_desconocido() -> None:
     assert a_dict(object()).startswith("<object")
     assert a_dict(None) is None
     assert a_dict(Severidad.ALTA) == "alta"
+
+
+def test_nuevos_campos_pagos_y_soportes_ida_y_vuelta() -> None:
+    from app.dominio.modelos import (
+        ElementoEntrega,
+        FacturaExpediente,
+        SoporteEjecucion,
+        TipoDocumento,
+    )
+    from app.dominio.tramite_pago import PerfilSupervisor, TramitePago
+
+    factura = FacturaExpediente(
+        numero="FE-99",
+        fecha=date(2026, 7, 10),
+        valor=Decimal("1190000"),
+        subtotal=Decimal("1000000"),
+        iva=Decimal("190000"),
+    )
+    assert desde_dict(FacturaExpediente, a_dict(factura)) == factura
+
+    # Retrocompatibilidad con JSON antiguo sin subtotal/iva
+    factura_antigua = desde_dict(FacturaExpediente, {"numero": "FE-1"})
+    assert factura_antigua.subtotal is None
+    assert factura_antigua.iva is None
+
+    soporte = SoporteEjecucion(
+        tipo_documento=TipoDocumento.CERTIFICACION_BANCARIA,
+        fecha=date(2026, 7, 5),
+        banco="Bancolombia",
+        tipo_cuenta="ahorros",
+        numero_cuenta="123-456789-01",
+    )
+    assert desde_dict(SoporteEjecucion, a_dict(soporte)) == soporte
+
+    elemento = ElementoEntrega(
+        identificador="e-1",
+        numero=1,
+        descripcion="Computador",
+        clasificacion_bien="devolutivo",
+    )
+    assert desde_dict(ElementoEntrega, a_dict(elemento)) == elemento
+    assert desde_dict(ElementoEntrega, {"identificador": "e-2", "numero": 2, "descripcion": "Resma"}).clasificacion_bien == "consumo"
+
+    tramite = TramitePago(
+        identificador="pago-1",
+        numero_pago=1,
+        factura_seleccionada="FE-99",
+        recibidas_ids=("r1", "r2"),
+    )
+    recuperado = desde_dict(TramitePago, a_dict(tramite))
+    assert recuperado.factura_seleccionada == "FE-99"
+    assert recuperado.recibidas_ids == ("r1", "r2")
+
+    perfil = PerfilSupervisor(
+        nombre="Ana Ruiz",
+        identificacion="1098765432",
+        cargo="Supervisora",
+        correo="aruiz@sena.edu.co",
+        contacto="3001112233",
+    )
+    assert desde_dict(PerfilSupervisor, a_dict(perfil)) == perfil

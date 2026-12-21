@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from app.dominio.normalizacion import sin_tildes
+from app.dominio.tramite_pago import PerfilSupervisor
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 from app.puertos.repositorio import AnalisisGuardado, PrecioHistorico, ResumenAnalisis
 
@@ -24,6 +25,7 @@ class RepositorioMemoria:
         self._usuarios: dict[str, Usuario] = {}
         self._claves_usuarios: dict[str, str] = {}
         self._auditoria: list[EventoAuditoria] = []
+        self._perfiles_supervisor: dict[str, PerfilSupervisor] = {}
 
     def preparar(self) -> None:
         """No hay esquema que crear."""
@@ -371,3 +373,14 @@ class RepositorioMemoria:
     def listar_auditoria(self, limite: int = 100) -> tuple[EventoAuditoria, ...]:
         ordenados = sorted(self._auditoria, key=lambda e: e.creado, reverse=True)
         return tuple(ordenados[:limite]) if limite > 0 else tuple(ordenados)
+
+    def obtener_perfil_supervisor(self, usuario_id: str) -> PerfilSupervisor | None:
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        return self._perfiles_supervisor.get(clave)
+
+    def guardar_perfil_supervisor(
+        self, usuario_id: str, perfil: PerfilSupervisor
+    ) -> PerfilSupervisor:
+        clave = (usuario_id or "__local__").strip() or "__local__"
+        self._perfiles_supervisor[clave] = perfil
+        return perfil

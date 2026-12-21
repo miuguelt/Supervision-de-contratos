@@ -1303,3 +1303,57 @@ def test_clasificar_documentos_reintenta_alta_precision_en_pdf_escaneado_descono
     clasificados = ingesta.clasificar_documentos((str(ruta_pdf),))
     assert llamadas == [False, True]
     assert clasificados[0].tipo is TipoDocumento.POLIZA
+
+
+def test_extraccion_subtotal_iva_factura_certificacion_bancaria_y_rut() -> None:
+    from decimal import Decimal
+    from app.adaptadores.clasificador import clasificar
+    from app.servicios.extraccion_campos import DocumentoClasificado
+    from app.servicios.extraccion_ejecucion import leer_certificacion_bancaria, leer_factura
+
+    xml = """<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+        xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+        xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+        <cbc:ID>FE-901</cbc:ID>
+        <cbc:IssueDate>2026-07-10</cbc:IssueDate>
+        <cbc:UUID>abc123def456</cbc:UUID>
+        <cac:TaxTotal><cbc:TaxAmount>190000.00</cbc:TaxAmount></cac:TaxTotal>
+        <cac:LegalMonetaryTotal>
+            <cbc:LineExtensionAmount>1000000.00</cbc:LineExtensionAmount>
+            <cbc:PayableAmount>1190000.00</cbc:PayableAmount>
+        </cac:LegalMonetaryTotal>
+    </Invoice>"""
+    doc_xml = DocumentoLeido(nombre="factura_fe901.xml", ruta="factura_fe901.xml", paginas=(xml,))
+    tipo_xml, codigo_xml = clasificar(doc_xml)
+    factura = leer_factura(DocumentoClasificado(documento=doc_xml, tipo=tipo_xml, codigo_formato=codigo_xml))
+    assert factura is not None
+    assert factura.subtotal == Decimal("1000000.00")
+    assert factura.iva == Decimal("190000.00")
+    assert factura.valor == Decimal("1190000.00")
+
+    doc_banco = DocumentoLeido(
+        nombre="certificacion_bancaria.pdf",
+        ruta="certificacion_bancaria.pdf",
+        paginas=(
+            "BANCOLOMBIA S.A.\nCERTIFICACIÓN BANCARIA\n"
+            "Fecha: 2026-07-05\n"
+            "Tipo de cuenta: Cuenta de ahorros\n"
+            "Número de cuenta: 345-678901-23\n",
+        ),
+    )
+    tipo_b, codigo_b = clasificar(doc_banco)
+    soporte_banco = leer_certificacion_bancaria(
+        DocumentoClasificado(documento=doc_banco, tipo=tipo_b, codigo_formato=codigo_b)
+    )
+    assert soporte_banco is not None
+    assert soporte_banco.banco == "Bancolombia"
+    assert soporte_banco.tipo_cuenta == "ahorros"
+    assert soporte_banco.numero_cuenta == "345-678901-23"
+
+    doc_rut = DocumentoLeido(
+        nombre="RUT_proveedor.pdf",
+        ruta="RUT_proveedor.pdf",
+        paginas=("REGISTRO UNICO TRIBUTARIO\nFORMULARIO 001\nDIAN\n",),
+    )
+    tipo_rut, _ = clasificar(doc_rut)
+    assert tipo_rut is TipoDocumento.RUT

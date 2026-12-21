@@ -501,6 +501,8 @@ export function actualizarResumenMenu() {
   const hayContratoEntrega = Boolean(estado.analisis || estado.borradorId);
   const enlaceEntrega = elemento("menu-enlace-entrega");
   if (enlaceEntrega) enlaceEntrega.setAttribute("aria-disabled", String(!hayContratoEntrega));
+  const enlacePago = elemento("menu-enlace-pago");
+  if (enlacePago) enlacePago.setAttribute("aria-disabled", String(!hayContratoEntrega));
   const nodoEntrega = elemento("menu-conteo-entrega");
   if (nodoEntrega) {
     const resEnt = (estado.entrega && estado.entrega.resumen) || null;

@@ -18,6 +18,7 @@ from app.dominio.modelos import (
     InformeSupervision,
     VerificacionEntrega,
 )
+from app.dominio.tramite_pago import GestionPagosContrato, PerfilSupervisor
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 
 
@@ -45,6 +46,7 @@ class AnalisisGuardado:
     bitacora: BitacoraModificaciones = field(default_factory=BitacoraModificaciones)
     usuario_id: str = ""
     verificacion_entrega: VerificacionEntrega = field(default_factory=VerificacionEntrega)
+    gestion_pagos: GestionPagosContrato = field(default_factory=GestionPagosContrato)
 
 
 @dataclass(frozen=True)
@@ -180,4 +182,14 @@ class RepositorioAnalisis(Protocol):
 
     def listar_auditoria(self, limite: int = 100) -> tuple[EventoAuditoria, ...]:
         """Lista los eventos recientes de auditoría en orden cronológico inverso."""
+        ...
+
+    def obtener_perfil_supervisor(self, usuario_id: str) -> PerfilSupervisor | None:
+        """Devuelve el perfil reutilizable guardado por un usuario, si existe."""
+        ...
+
+    def guardar_perfil_supervisor(
+        self, usuario_id: str, perfil: PerfilSupervisor
+    ) -> PerfilSupervisor:
+        """Persiste el perfil reutilizable del supervisor para precargar trámites de pago."""
         ...

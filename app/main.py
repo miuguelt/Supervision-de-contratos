@@ -5139,6 +5139,15 @@ async def actualizar_elemento_entrega(
     cantidad = a_decimal(cantidad_raw) if cantidad_raw not in (None, "") else Decimal(1)
     if cantidad is None:
         raise HTTPException(status_code=400, detail="La cantidad contratada no es válida.")
+    if "clasificacion_bien" in datos:
+        clasif = str(datos.get("clasificacion_bien") or "consumo").strip().lower()
+        if clasif not in ("consumo", "devolutivo"):
+            raise HTTPException(
+                status_code=400,
+                detail="La clasificación del bien debe ser 'consumo' o 'devolutivo'.",
+            )
+    else:
+        clasif = None
     with _CANDADO_ENTREGAS:
         guardado = _buscar(clave)
         if guardado.verificacion_entrega.cerrada:
@@ -5147,19 +5156,45 @@ async def actualizar_elemento_entrega(
                 detail="La verificación de entrega ya está cerrada.",
             )
         ahora = datetime.now(timezone.utc)
-        try:
-            guardado.verificacion_entrega = editar_elemento_manual(
-                guardado.verificacion_entrega,
-                elemento_id,
-                descripcion=descripcion,
-                unidad=unidad,
-                cantidad_contratada=cantidad,
-                ahora=ahora,
+        if clasif is not None and not descripcion.strip():
+            from dataclasses import replace as dc_replace
+
+            actuales = list(guardado.verificacion_entrega.elementos)
+            encontrado = False
+            for idx, elem in enumerate(actuales):
+                if elem.identificador == elemento_id:
+                    actuales[idx] = dc_replace(elem, clasificacion_bien=clasif)
+                    encontrado = True
+                    break
+            if not encontrado:
+                raise HTTPException(status_code=404, detail="No existe el elemento indicado.")
+            guardado.verificacion_entrega = dc_replace(
+                guardado.verificacion_entrega, elementos=tuple(actuales), actualizado_en=ahora
             )
-        except KeyError as error:
-            raise HTTPException(status_code=404, detail=str(error)) from error
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
+        else:
+            try:
+                guardado.verificacion_entrega = editar_elemento_manual(
+                    guardado.verificacion_entrega,
+                    elemento_id,
+                    descripcion=descripcion,
+                    unidad=unidad,
+                    cantidad_contratada=cantidad,
+                    ahora=ahora,
+                )
+            except KeyError as error:
+                raise HTTPException(status_code=404, detail=str(error)) from error
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+            if clasif is not None:
+                from dataclasses import replace as dc_replace
+
+                guardado.verificacion_entrega = dc_replace(
+                    guardado.verificacion_entrega,
+                    elementos=tuple(
+                        dc_replace(e, clasificacion_bien=clasif) if e.identificador == elemento_id else e
+                        for e in guardado.verificacion_entrega.elementos
+                    ),
+                )
         aviso = _persistir(guardado)
         return _serializar_entrega_privada(guardado, peticion, aviso)
 
@@ -5998,6 +6033,38 @@ async def obtener_archivo_evidencia_publica(
         content_disposition_type="attachment" if descargar else "inline",
         headers=_CABECERAS_ARCHIVO_ORIGINAL,
     )
+
+
+from app.servicios.rutas_pagos import crear_router_pagos
+
+
+def _obtener_perfil_supervisor_actual():
+    usuario_id = _usuario_actual_id() or "__local__"
+    repo, _ = _repositorio()
+    try:
+        return repo.obtener_perfil_supervisor(usuario_id)
+    except RepositorioNoDisponible:
+        return _MEMORIA.obtener_perfil_supervisor(usuario_id)
+
+
+def _guardar_perfil_supervisor_actual(perfil):
+    usuario_id = _usuario_actual_id() or "__local__"
+    repo, _ = _repositorio()
+    try:
+        return repo.guardar_perfil_supervisor(usuario_id, perfil)
+    except RepositorioNoDisponible:
+        return _MEMORIA.guardar_perfil_supervisor(usuario_id, perfil)
+
+
+aplicacion.include_router(
+    crear_router_pagos(
+        buscar=_buscar,
+        persistir=_persistir,
+        nombre_seguro=nombre_seguro,
+        obtener_perfil=_obtener_perfil_supervisor_actual,
+        guardar_perfil=_guardar_perfil_supervisor_actual,
+    )
+)
 
 
 def ejecutar() -> None:  # pragma: no cover - punto de entrada
