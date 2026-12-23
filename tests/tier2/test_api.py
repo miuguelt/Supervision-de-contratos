@@ -1653,6 +1653,50 @@ def test_eliminar_el_ultimo_archivo_borra_el_inventario(cliente) -> None:
     assert not os.path.isfile(ruta)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Solo Windows bloquea el borrado de un archivo abierto.")
+def test_el_inventario_se_borra_y_reescribe_aunque_el_respaldo_lo_tenga_abierto(tmp_path) -> None:
+    """Regresión: si el respaldo lo estaba copiando, el inventario viejo quedaba en disco."""
+    import threading
+
+    from app.servicios import inventario_documentos as inventario
+
+    ruta = inventario.ruta_inventario(str(tmp_path))
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    nuevo = tmp_path / "nuevo.json"
+
+    def con_el_archivo_abierto(accion):
+        with open(ruta, "w", encoding="utf-8") as archivo:
+            archivo.write("{}")
+        abierto = open(ruta, encoding="utf-8")
+        threading.Timer(0.2, abierto.close).start()
+        return accion()
+
+    nuevo.write_text("nuevo", encoding="utf-8")
+    con_el_archivo_abierto(
+        lambda: inventario._insistir_si_esta_en_uso(lambda: os.replace(nuevo, ruta))
+    )
+    with open(ruta, encoding="utf-8") as archivo:
+        assert archivo.read() == "nuevo"
+    assert con_el_archivo_abierto(lambda: inventario.eliminar_inventario(str(tmp_path))) is True
+    assert not os.path.exists(ruta)
+
+
+def test_un_inventario_retenido_del_todo_no_tumba_la_peticion(tmp_path, monkeypatch) -> None:
+    from app.servicios import inventario_documentos as inventario
+
+    intentos: list[str] = []
+
+    def negar(ruta) -> None:
+        intentos.append(ruta)
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(inventario, "PAUSA_ARCHIVO_EN_USO_SEG", 0)
+    monkeypatch.setattr(inventario.os, "remove", negar)
+
+    assert inventario.eliminar_inventario(str(tmp_path)) is False
+    assert len(intentos) == inventario.INTENTOS_ARCHIVO_EN_USO
+
+
 def test_el_precalentamiento_construye_los_inventarios_que_faltan(cliente) -> None:
     from app import main
 
