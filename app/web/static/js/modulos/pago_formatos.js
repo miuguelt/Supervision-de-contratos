@@ -139,6 +139,7 @@ export function renderizarFormularioGrf087(rel, catalogos, pendientes, clave, pa
         ${campoTexto("relacion_almacen", "supervisor_cargo", "Cargo supervisor", rel.supervisor_cargo)}
         ${campoTexto("relacion_almacen", "supervisor_cedula", "Cédula supervisor", rel.supervisor_cedula)}
         ${campoTexto("relacion_almacen", "supervisor_correo", "Correo supervisor", rel.supervisor_correo, { tipo: "email" })}
+        ${campoTexto("relacion_almacen", "objeto", "Objeto contractual", rel.objeto, { tipo: "textarea", ancho: true })}
         ${campoTexto("relacion_almacen", "observaciones", "Observaciones", rel.observaciones, { tipo: "textarea", ancho: true })}
       </div>
       <div class="tabla-contenedor" style="margin-top:0.75rem;">
