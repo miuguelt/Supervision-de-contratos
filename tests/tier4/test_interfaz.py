@@ -655,13 +655,15 @@ def test_menu_navegacion_y_secciones_colapsables(pagina) -> None:
     pagina.click("#boton-menu-movil")
     assert pagina.get_attribute("#boton-menu-movil", "aria-expanded") == "false"
 
-    pagina.set_viewport_size({"width": 1088, "height": 900})
-    pagina.wait_for_timeout(100)
-    assert pagina.is_hidden("#boton-menu-movil")
-    desborde_borde = pagina.evaluate(
-        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
-    )
-    assert desborde_borde <= 1
+    # El menú lateral fijo empieza en 1100 px (DESIGN.md): se revisan los dos lados del límite.
+    for ancho, con_boton in ((1099, True), (1100, False)):
+        pagina.set_viewport_size({"width": ancho, "height": 900})
+        pagina.wait_for_timeout(100)
+        assert pagina.is_visible("#boton-menu-movil") is con_boton
+        desborde_borde = pagina.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert desborde_borde <= 1
 
 
 def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, tmp_path) -> None:
