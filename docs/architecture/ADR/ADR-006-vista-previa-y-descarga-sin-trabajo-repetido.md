@@ -179,3 +179,16 @@ del archivo. Si alguna vez se retoma, la primera apertura bajaría a poco más d
 **Sincronizar en el respaldo solo las carpetas que cambiaron.** Se midió antes de hacerlo: el
 recorrido completo son 108 archivos y 40 MB, y comprobarlos cuesta milisegundos. Con el respaldo
 fuera de la petición, el ahorro no justifica el riesgo de dejar una carpeta sin copiar.
+
+## Ampliación del 2026-12-23: el reconocimiento óptico tampoco se repite
+
+Cada análisis repetía la segunda lectura de las pólizas escaneadas, cerca de un minuto por
+póliza, y cada reinicio volvía a leer todas las páginas. `app/adaptadores/memoria_ocr.py` guarda
+en `datos/cache/ocr/` el texto reconocido, con la huella de la imagen, el motor y su versión como
+clave.
+
+- Una falla del motor no se recuerda; una página en blanco leída por RapidOCR, sí.
+- RapidOCR guarda estado por imagen, así que un candado impide que dos hilos lo usen a la vez.
+- Contiene texto de los contratos: no se sube a Git ni entra en los respaldos. Borrar un contrato
+  no borra estas entradas; borrar la carpeta es seguro y solo cuesta volver a leer.
+- `SUPERVISION_CACHE_OCR` cambia la carpeta; vacía, la apaga.

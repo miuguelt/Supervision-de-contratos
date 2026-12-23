@@ -445,10 +445,11 @@ def test_informe_reinicio_recupera_el_estado_guardado(pagina, recargar_pagina) -
 
 
 def test_se_pueden_agregar_poliza_pago_y_periodo(pagina) -> None:
-    """El expediente ya trae la garantía del contrato, así que se cuenta la diferencia."""
+    """El expediente ya trae la garantía y una planilla PILA: se cuenta la diferencia."""
     _analizar_el_ejemplo(pagina)
     _activar_bloque_informe(pagina, "bloque-garantias")
     garantias = pagina.locator(".garantia").count()
+    aportes = pagina.locator("#seguridad-social .campos").count()
 
     pagina.click("#boton-agregar-garantia")
     _activar_bloque_informe(pagina, "bloque-avance")
@@ -458,7 +459,7 @@ def test_se_pueden_agregar_poliza_pago_y_periodo(pagina) -> None:
 
     assert pagina.locator(".garantia").count() == garantias + 1
     assert pagina.locator("#avance tr").count() == 1
-    assert pagina.locator("#seguridad-social .campos").count() == 1
+    assert pagina.locator("#seguridad-social .campos").count() == aportes + 1
 
     # Los amparos se editan en su propia subpestaña: hay que volver a ella.
     _activar_bloque_informe(pagina, "bloque-garantias")
@@ -672,6 +673,7 @@ def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, 
     pagina.wait_for_selector("#historico button", timeout=30000)
 
     # Desplegar inventario de archivos guardados agrupados por etapa.
+    pagina.locator(".menu-fila__trigger").first.click()
     pagina.get_by_role("button", name="Ver archivos").first.click()
     pagina.wait_for_selector(".fila-detalle-contrato", timeout=15000)
     assert "CO1_PCCNTR_10147763" in pagina.inner_text(".fila-detalle-contrato")
@@ -692,6 +694,7 @@ def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, 
     docs_antes = pagina.locator("#documentos-tarjetas .doc-tarjeta").count()
     factura = tmp_path / "factura_extra_fe100.xml"
     factura.write_text("<Invoice><ID>FE-100</ID></Invoice>", encoding="utf-8")
+    pagina.locator(".menu-fila__trigger").first.click()
     with pagina.expect_file_chooser() as selector:
         pagina.get_by_role("button", name="Agregar documentos").first.click()
     selector.value.set_files(str(factura))

@@ -149,6 +149,7 @@ def _apartar_el_almacen_del_equipo() -> None:
     os.environ["SUPERVISION_SQLITE_RUTA"] = os.path.join(base, "datos", "supervision.db")
     os.environ["SUPERVISION_ALMACEN"] = os.path.join(base, "almacen")
     os.environ["SUPERVISION_RESPALDOS"] = os.path.join(base, "respaldos")
+    os.environ["SUPERVISION_CACHE_OCR"] = os.path.join(base, "memoria-ocr")
     os.environ["SUPERVISION_PRUEBAS_BASE"] = base
 
 

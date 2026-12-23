@@ -111,6 +111,9 @@ def servidor(tmp_path_factory) -> Iterator[str]:
             "SUPERVISION_PG_PUERTO": "1",
             # La interfaz sí abre el ejemplo: el servidor debe tenerlo leído antes de medir.
             "SUPERVISION_PRECALENTAR_EJEMPLO": "1",
+            # Aquí se prueba la interfaz y no el reconocimiento óptico: lo ya leído se reutiliza
+            # entre corridas y procesos. Las pruebas de extracción sí leen siempre desde cero.
+            "SUPERVISION_CACHE_OCR": os.path.join(raiz, "datos", "cache", "ocr-pruebas"),
             "PYTHONPATH": raiz,
             "PYTHONIOENCODING": "utf-8",
         }

@@ -45,6 +45,7 @@ def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor, tmp_path) -> Non
     pagina.wait_for_selector("#bloque-grf-f-087", timeout=10000)
 
     # 3c. Buscar GRF-F-089 en el buscador rápido y verificar que aparece en resultados
+    pagina.click("#boton-abrir-buscador")
     pagina.fill("#buscador-navegacion", "GRF-F-089")
     pagina.wait_for_selector("#resultados-buscador-navegacion:not([hidden])", timeout=10000)
     assert "GRF-F-089" in pagina.inner_text("#resultados-buscador-navegacion")

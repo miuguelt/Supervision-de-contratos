@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 import hashlib
+from importlib.metadata import PackageNotFoundError, version
 import io
 import json
 import os
@@ -24,6 +25,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Protocol
 import xml.etree.ElementTree as ET
 
+from app.adaptadores.memoria_ocr import guardar_texto, recordar_texto
 from app.puertos.extraccion import DocumentoLeido, Fila, Tabla
 
 if TYPE_CHECKING:
@@ -33,6 +35,8 @@ ESCALA_OCR_PDF = 2.8
 _TIEMPO_MAX_OCR_SEGUNDOS = 60
 _BLOQUEO_PDFIUM = threading.Lock()
 _BLOQUEO_RAPIDOCR = threading.Lock()
+# RapidOCR guarda estado de cada imagen en la instancia: dos hilos a la vez lo mezclarían.
+_BLOQUEO_RECONOCIMIENTO = threading.Lock()
 _INSTANCIA_RAPIDOCR: Any | None = None
 _RAPIDOCR_INTENTADO = False
 
@@ -165,7 +169,15 @@ class MotorOcrWindows:
     nombre_motor: str = "windows_ocr"
 
     def reconocer(self, imagenes_png: Sequence[bytes]) -> tuple[str, ...]:
-        return reconocer_imagenes_windows(imagenes_png)
+        textos = [recordar_texto(self.nombre_motor, imagen) or "" for imagen in imagenes_png]
+        pendientes = [i for i, texto in enumerate(textos) if not texto]
+        nuevos = reconocer_imagenes_windows([imagenes_png[i] for i in pendientes])
+        for i, texto in zip(pendientes, nuevos):
+            textos[i] = texto
+            # Un vacío puede ser una falla pasajera del sistema: no se recuerda.
+            if texto:
+                guardar_texto(self.nombre_motor, imagenes_png[i], texto)
+        return tuple(textos)
 
 
 def _obtener_rapidocr() -> Any | None:
@@ -247,6 +259,13 @@ def _reconstruir_lineas_rapidocr(detecciones: Sequence[Any] | None) -> str:
     return "\n".join(lineas)
 
 
+def _version_rapidocr() -> str:
+    try:
+        return version("rapidocr-onnxruntime")
+    except PackageNotFoundError:
+        return "desconocida"
+
+
 class MotorOcrRapid:
     """Motor OCR neuronal offline basado en RapidOCR (ONNX Runtime)."""
 
@@ -267,9 +286,14 @@ class MotorOcrRapid:
         except ImportError:
             return ("",) * total
 
-        textos: list[str] = []
-        for contenido in imagenes_png:
-            try:
+        clave = f"{self.nombre_motor}-{_version_rapidocr()}-suavizar={self._suavizar_puntos}"
+
+        def leer(contenido: bytes) -> str:
+            # Dentro del candado se mira la memoria otra vez: otro hilo pudo leer esta página.
+            with _BLOQUEO_RECONOCIMIENTO:
+                guardado = recordar_texto(clave, contenido)
+                if guardado is not None:
+                    return guardado
                 with Image.open(io.BytesIO(contenido)) as img:
                     if self._suavizar_puntos:
                         # Elimina el punto interior de ceros punteados (p. ej. 2.063.638,60 vs 2.863.638,60).
@@ -277,7 +301,18 @@ class MotorOcrRapid:
                     else:
                         procesada = img.convert("RGB")
                     detecciones, _ = motor(procesada)
-                textos.append(_reconstruir_lineas_rapidocr(detecciones))
+                texto = _reconstruir_lineas_rapidocr(detecciones)
+                guardar_texto(clave, contenido, texto)
+                return texto
+
+        textos: list[str] = []
+        for contenido in imagenes_png:
+            guardado = recordar_texto(clave, contenido)
+            if guardado is not None:
+                textos.append(guardado)
+                continue
+            try:
+                textos.append(leer(contenido))
             except Exception:
                 textos.append("")
         return tuple(textos)

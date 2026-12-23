@@ -127,8 +127,8 @@ def test_la_poliza_no_inventa_lo_que_el_secop_no_publica(
     La exportación trae el identificador de la garantía en la plataforma
     (``CO1.WRT.21179912``), que no es el número de la póliza de la aseguradora. Al leer solo el
     contrato, ni el número de póliza ni las fechas quedan supuestos; en ``expediente_muestra``
-    el OCR de ``CUM_100087722_0 VELEZ.pdf`` sí verifica la fecha de expedición real sin
-    inventar el número ni los valores de amparos ilegibles.
+    el OCR de la póliza y de su anexo 1 sí verifica la fecha de expedición real sin inventar
+    el número ni los valores de amparos ilegibles.
     """
     contrato = next(
         c for c in documentos_muestra if c.documento.nombre == "CO1_PCCNTR_10147763_En ejecución.pdf"
@@ -144,8 +144,10 @@ def test_la_poliza_no_inventa_lo_que_el_secop_no_publica(
     garantia = expediente.garantias_constituidas[0]
 
     assert garantia.numero_poliza == "B-100087722"
-    assert garantia.certificado == "22340752"
-    assert garantia.fecha_expedicion == date(2026, 11, 19)
+    # El anexo 1, expedido por la adición, reemplaza al anexo 0 de la misma póliza.
+    assert garantia.anexo == "1"
+    assert garantia.certificado == "22345522"
+    assert garantia.fecha_expedicion == date(2026, 12, 16)
     assert garantia.fecha_aprobacion is None
     assert garantia.amparos[0].valor is not None
 
