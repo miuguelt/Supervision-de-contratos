@@ -760,12 +760,20 @@ def test_la_modificacion_formalizada_queda_contando_para_la_siguiente(cliente) -
     assert len(registradas) == 1
     assert Decimal(registradas[0]["valor"]) == Decimal("935000")
 
-    segunda = cliente.post(
+    # Reaplicar la misma no la cuenta como previa de sí misma ni la registra otra vez.
+    repetida = cliente.post(
         f"/api/analisis/{clave}/modificacion/aplicar",
         json={"detalle": formalizada, "fecha_corte": "2026-11-28"},
     ).json()
-    assert Decimal(segunda["diagnostico"]["adiciones_previas"]) == Decimal("935000")
-    # Aplicar lo mismo dos veces no inventa una tercera modificación.
+    assert Decimal(repetida["diagnostico"]["adiciones_previas"]) == Decimal("0")
+    assert len(cliente.get(f"/api/analisis/{clave}").json()["expediente"]["modificaciones"]) == 1
+
+    # Una solicitud nueva sí parte de lo ya adicionado, que es lo que consume el tope.
+    siguiente = cliente.post(
+        f"/api/analisis/{clave}/modificacion/aplicar",
+        json={"detalle": DETALLE_UN_ITEM, "fecha_corte": "2026-11-28"},
+    ).json()
+    assert Decimal(siguiente["diagnostico"]["adiciones_previas"]) == Decimal("935000")
     assert len(cliente.get(f"/api/analisis/{clave}").json()["expediente"]["modificaciones"]) == 1
 
 

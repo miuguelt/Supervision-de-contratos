@@ -12,6 +12,8 @@ import os
 
 import pytest
 
+from tests.conftest import exigir_expediente_de_muestra
+
 pytestmark = pytest.mark.tier4
 
 ANCHOS = (320, 390, 768, 1440, 1920, 2560)
@@ -109,6 +111,7 @@ def _activar_bloque_informe(pagina, id_bloque: str) -> None:
 
 
 def _analizar_el_ejemplo(pagina) -> None:
+    exigir_expediente_de_muestra()
     _ir_a_vista(pagina, "vista-cargar")
     _clic_visible(pagina, "#boton-ejemplo")
     pagina.wait_for_selector("#documentos:not([hidden])", timeout=180000)
@@ -501,6 +504,7 @@ def test_la_guia_de_documentos_se_ve_sin_analizar_nada(pagina) -> None:
 
 
 def test_el_ejemplo_precontractual_explica_que_falta_y_se_descarga(pagina) -> None:
+    exigir_expediente_de_muestra()
     pagina.click("#boton-abrir-guia")
     pagina.wait_for_selector("#modal-guia:not([hidden])", timeout=15000)
     pagina.click("#tab-ejemplos-btn")
@@ -2007,7 +2011,8 @@ def test_tarjetas_agrupadas_y_descarga_en_seccion_7_y_paso_1(pagina, tmp_path) -
     _ir_a_vista(pagina, "vista-cargar")
     pagina.set_input_files("#archivos", [str(cotizacion_orig), str(factura_orig)])
     _clic_visible(pagina, "#boton-cargar")
-    pagina.wait_for_selector("#documentos:not([hidden])", timeout=30000)
+    # El PDF en blanco pasa por el reconocimiento óptico, que en un equipo cargado se demora.
+    pagina.wait_for_selector("#documentos:not([hidden])", timeout=180000)
 
     # Tarjetas agrupadas en Paso 1 y filtro rápido
     assert pagina.locator("#documentos-tarjetas .doc-etapa-tarjeta").count() == 2
@@ -2230,6 +2235,78 @@ def test_aceptar_y_formalizar_adicion_actualiza_valor_vigente_en_pagos(pagina) -
     texto_saldo = pagina.inner_text(".pago-saldo")
     assert "11.253.193" in texto_saldo
     assert "10.318.193" not in texto_saldo
+
+
+def test_modal_aceptar_adicion_superficie_opaca_cifras_y_cierre(pagina) -> None:
+    """El modal de confirmación rápida muestra superficie opaca, cifras claras y cierra con Escape."""
+    _analizar_el_ejemplo(pagina)
+    _ir_a_vista(pagina, "vista-entrega")
+
+    pagina.evaluate(
+        """() => {
+            window.abrirModalAceptarAdicion({
+                valor: "5158907",
+                nombre: "Adición en valor y/o mayores cantidades",
+            });
+        }"""
+    )
+    pagina.wait_for_selector("#modal-aceptar-adicion[open]", timeout=10000)
+
+    os.makedirs(EVIDENCIA, exist_ok=True)
+    for ancho, alto in ((1440, 900), (390, 844)):
+        pagina.set_viewport_size({"width": ancho, "height": alto})
+        pagina.wait_for_timeout(150)
+
+        datos = pagina.evaluate(
+            """() => {
+                const dlg = document.getElementById('modal-aceptar-adicion');
+                const sup = dlg.querySelector('.modal-app__superficie');
+                const resumen = document.getElementById('modal-aceptar-adicion-resumen');
+                const estiloSup = getComputedStyle(sup);
+                const rect = sup.getBoundingClientRect();
+                let tieneContenedor = false;
+                let nodo = resumen.parentElement;
+                while (nodo) {
+                    if (getComputedStyle(nodo).containerType !== 'normal') {
+                        tieneContenedor = true;
+                        break;
+                    }
+                    nodo = nodo.parentElement;
+                }
+                return {
+                    fondo: estiloSup.backgroundColor,
+                    bordeAncho: parseFloat(estiloSup.borderTopWidth),
+                    desborda: sup.scrollWidth > sup.clientWidth + 1,
+                    cabeEnViewport: rect.left >= -1 && rect.right <= window.innerWidth + 1,
+                    tieneContenedor,
+                    cifrasVisibles: !document.getElementById('modal-aceptar-adicion-cifras').hidden,
+                    inicial: document.getElementById('modal-adicion-cifra-inicial').textContent,
+                    adicion: document.getElementById('modal-adicion-cifra-adicion').textContent,
+                    vigente: document.getElementById('modal-adicion-cifra-vigente').textContent,
+                };
+            }"""
+        )
+
+        assert datos["fondo"] not in ("transparent", "rgba(0, 0, 0, 0)"), f"Fondo transparente: {datos['fondo']}"
+        assert datos["bordeAncho"] >= 1
+        assert not datos["desborda"]
+        assert datos["cabeEnViewport"]
+        assert datos["tieneContenedor"]
+        assert datos["cifrasVisibles"]
+        assert "10.318.193" in datos["inicial"]
+        assert "+$" in datos["adicion"].replace("\xa0", " ").replace(" ", "") and "5.158.907" in datos["adicion"]
+        assert "15.477.100" in datos["vigente"]
+
+        pagina.screenshot(
+            path=os.path.join(EVIDENCIA, f"modal-aceptar-adicion-{ancho}px.png")
+        )
+
+    pagina.keyboard.press("Escape")
+    pagina.wait_for_function(
+        "() => document.getElementById('modal-aceptar-adicion').hidden === true",
+        timeout=5000,
+    )
+    assert not pagina.evaluate("() => document.getElementById('modal-aceptar-adicion').open")
 
 
 def test_copiloto_supervisor_y_guias_operativas_por_paso(pagina) -> None:

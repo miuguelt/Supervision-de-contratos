@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from tests.conftest import exigir_expediente_de_muestra
+
 pytestmark = pytest.mark.tier4
 
 
 def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor) -> None:
     # 1. Cargar y analizar el ejemplo real
+    exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
     pagina.click("#boton-ejemplo")
@@ -23,20 +26,37 @@ def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor) -> None:
     pagina.wait_for_selector("#vista-pago:not([hidden])", timeout=10000)
     pagina.wait_for_selector("[data-accion-pago='nuevo']", timeout=10000)
 
-    # 3. Iniciar primer trámite de pago y validar asistente SIIF, saldo y perfil
+    # 3. Iniciar primer trámite de pago y validar panel consolidado de formatos oficiales
     pagina.click("[data-accion-pago='nuevo']")
     pagina.wait_for_selector(".pago-cabecera", timeout=10000)
+    pagina.wait_for_selector("#pago-formatos-oficiales", timeout=10000)
+    for codigo in ("gil-f-010", "grf-f-087", "grf-f-089"):
+        assert pagina.locator(f"[data-ir-formato='{codigo}']").is_visible()
+        assert pagina.locator(f"[data-descarga-directa='{codigo}']").is_visible()
     assert "Asistente de primera vez" in pagina.inner_text("#vista-pago")
     assert "Saldo restante" in pagina.inner_text("#vista-pago")
     assert "Mi perfil de supervisor" in pagina.inner_text("#vista-pago")
     assert "#$" in pagina.inner_text("#vista-pago")
 
+    # 3b. Ir directo a GRF-F-087 desde el panel superior y validar el bloque destino
+    pagina.click("[data-ir-formato='grf-f-087']")
+    pagina.wait_for_selector("#bloque-grf-f-087", timeout=10000)
+
+    # 3c. Buscar GRF-F-089 en el buscador rápido y verificar que aparece en resultados
+    pagina.fill("#buscador-navegacion", "GRF-F-089")
+    pagina.wait_for_selector("#resultados-buscador-navegacion:not([hidden])", timeout=10000)
+    assert "GRF-F-089" in pagina.inner_text("#resultados-buscador-navegacion")
+    pagina.click("#limpiar-buscador-navegacion")
+
     # 4. Cambiar entre hitos (Almacén, Paquetes SECOP, GRF-F-089, Subdirector)
     pagina.click("[data-hito-codigo='ingreso_almacen']")
+    pagina.wait_for_selector("#bloque-gil-f-010", timeout=10000)
     pagina.wait_for_selector("[data-descarga-formato='gil-f-010']", timeout=10000)
     pagina.click("[data-hito-codigo='paquetes_secop']")
+    pagina.wait_for_selector("#bloque-grf-f-087", timeout=10000)
     pagina.wait_for_selector("[data-descarga-formato='grf-f-087']", timeout=10000)
     pagina.click("[data-hito-codigo='comunicacion_obligacion']")
+    pagina.wait_for_selector("#bloque-grf-f-089", timeout=10000)
     pagina.wait_for_selector("[data-descarga-formato='grf-f-089']", timeout=10000)
     pagina.click("[data-hito-codigo='solicitud_subdireccion']")
     pagina.wait_for_selector("#correo-cuerpo-subdirector", timeout=10000)

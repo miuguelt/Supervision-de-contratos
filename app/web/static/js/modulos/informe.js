@@ -3538,11 +3538,23 @@ export function abrirModalAceptarAdicion({ valor = "", nombre = "" } = {}) {
     }
   }
   const etiqueta = nombre || (definicionModificacionActual(det.tipo) || {}).nombre || "adición";
+  const cifras = elemento("modal-aceptar-adicion-cifras");
+  const cifraInicial = elemento("modal-adicion-cifra-inicial");
+  const cifraAdicion = elemento("modal-adicion-cifra-adicion");
+  const cifraVigente = elemento("modal-adicion-cifra-vigente");
+  const hayCifras = totalMod > 0 && valorInicial > 0;
+  if (cifras) {
+    cifras.hidden = !hayCifras;
+    if (hayCifras) {
+      if (cifraInicial) cifraInicial.textContent = formatearPesosLocal(valorInicial);
+      if (cifraAdicion) cifraAdicion.textContent = `+${formatearPesosLocal(totalMod)}`;
+      if (cifraVigente) cifraVigente.textContent = formatearPesosLocal(valorInicial + totalMod);
+    }
+  }
   if (resumen) {
-    resumen.textContent =
-      totalMod > 0 && valorInicial > 0
-        ? `Vas a aceptar ${etiqueta} por ${formatearPesosLocal(totalMod)}. El valor vigente pasará de ${formatearPesosLocal(valorInicial)} a ${formatearPesosLocal(valorInicial + totalMod)} (actualiza Entrega y Trámite de pago al instante).`
-        : `Al confirmar, ${etiqueta} pasará a estado formalizada y actualizará Entrega y Trámite de pago al instante.`;
+    resumen.textContent = hayCifras
+      ? `Vas a aceptar ${etiqueta}. Al confirmar, el valor vigente se actualizará al instante en Entrega y Trámite de pago.`
+      : `Al confirmar, ${etiqueta} pasará a estado formalizada y actualizará Entrega y Trámite de pago al instante.`;
   }
   if (inputNum) inputNum.value = det.numero_modificacion || "";
   if (inputFecha) inputFecha.value = det.fecha_suscripcion || "";
@@ -3550,6 +3562,13 @@ export function abrirModalAceptarAdicion({ valor = "", nombre = "" } = {}) {
 
   if (!modalAdicionConectado) {
     modalAdicionConectado = true;
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) cerrarModalApp("modal-aceptar-adicion");
+    });
+    modal.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      cerrarModalApp("modal-aceptar-adicion");
+    });
     elemento("cerrar-modal-aceptar-adicion")?.addEventListener("click", () =>
       cerrarModalApp("modal-aceptar-adicion")
     );

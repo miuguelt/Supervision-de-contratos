@@ -364,6 +364,8 @@ def repositorio(request, tmp_path):
     try:
         postgres.preparar()
     except RepositorioNoDisponible as error:
+        if os.environ.get("PRUEBAS_EXIGEN_POSTGRES"):
+            raise
         pytest.skip(f"PostgreSQL 127.0.0.1:5434 no disponible: {error}")
     _limpiar(postgres)
     return postgres
@@ -1071,16 +1073,19 @@ def test_sqlite_agrega_usuario_id_e_indice_a_una_base_anterior(tmp_path) -> None
 
 
 def test_configuracion_postgres_desde_database_url(monkeypatch) -> None:
+    from urllib.parse import quote
+
     from app import config
 
+    clave = "cl@ve 1"
     cfg = ConfiguracionPostgres.desde_url(
-        "postgresql://app_user:cl%40ve%201@postgres-coolify:5432/supervision_prod?sslmode=require"
+        f"postgresql://app_user:{quote(clave)}@postgres-coolify:5432/supervision_prod?sslmode=require"
     )
     assert cfg.host == "postgres-coolify"
     assert cfg.puerto == 5432
     assert cfg.base == "supervision_prod"
     assert cfg.usuario == "app_user"
-    assert cfg.clave == "cl@ve 1"
+    assert cfg.clave == clave
     conninfo = cfg.conninfo()
     assert "host=postgres-coolify" in conninfo
     assert "port=5432" in conninfo

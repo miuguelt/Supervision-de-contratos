@@ -1,0 +1,289 @@
+{
+  "description": "Copia del léxico es-CO de DevBrain para la integración continua, donde el original no existe. La prueba test_la_copia_del_lexico_esta_al_dia avisa cuando se desactualiza.",
+  "terms": [
+    {
+      "pattern": "(?<![\\p{L}\\p{N}_-])[dD][oO][sS]{1,2}[iI][eE][rR](?![\\p{L}\\p{N}_-])",
+      "severity": "ERROR",
+      "region": "NO-CO",
+      "replacement": "portafolio de evidencias / expediente / informe"
+    },
+    {
+      "pattern": "\\bhato(s)?\\b",
+      "severity": "ERROR",
+      "region": "CO",
+      "replacement": "ganado"
+    },
+    {
+      "pattern": "\\bordenador(es)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "computador"
+    },
+    {
+      "pattern": "\\bfichero(s)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "archivo"
+    },
+    {
+      "pattern": "\\bzumo(s)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "jugo"
+    },
+    {
+      "pattern": "\\baparca(r|miento|do|ndo)\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "parquear / parqueadero"
+    },
+    {
+      "pattern": "\\bvosotros\\b|\\bvuestr[oa]s?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "ustedes / su"
+    },
+    {
+      "pattern": "(?i)\\b(?!(?:bonsáis|samuráis)\\b)\\w+áis\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "conjugacion de vosotros -> ustedes"
+    },
+    {
+      "pattern": "(?i)\\b(?!(?:dieciséis|veintiséis|treintaiséis|cuarentaiséis|cincuentaiséis|sesentaiséis|setentaiséis|ochentaiséis|noventaiséis|jerséis|espréis)\\b)\\w+éis\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "conjugacion de vosotros -> ustedes"
+    },
+    {
+      "pattern": "(?<![\\w-])puls(e|a|ar|ando|en)(?![\\w-])\\s+(aqu[íi]|el|la|los|las|un|una|sobre|en|para|este|esta|su|dos|tres)\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "haga clic / oprima"
+    },
+    {
+      "pattern": "\\benhorabuena\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "felicitaciones"
+    },
+    {
+      "pattern": "\\bcortafuegos\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "firewall"
+    },
+    {
+      "pattern": "\\bpatata(s)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "papa"
+    },
+    {
+      "pattern": "\\bchaval(es|a)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "muchacho"
+    },
+    {
+      "pattern": "\\bcoche(s)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "carro"
+    },
+    {
+      "pattern": "\\bgrifo(s)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "llave"
+    },
+    {
+      "pattern": "\\bmelocot[óo]n(es)?\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "durazno"
+    },
+    {
+      "pattern": "\\bmola\\b|\\bguay\\b",
+      "severity": "ERROR",
+      "region": "ES",
+      "replacement": "(coloquialismo peninsular)"
+    },
+    {
+      "pattern": "\\bintroduzca\\b|\\bintroduce\\s+tu\\b",
+      "severity": "WARN",
+      "region": "ES",
+      "replacement": "ingrese"
+    },
+    {
+      "pattern": "\\btel[ée]fono\\s+m[óo]vil\\b|\\bn[úu]mero\\s+de\\s+m[óo]vil\\b|\\bel\\s+m[óo]vil\\b",
+      "severity": "WARN",
+      "region": "ES",
+      "replacement": "celular"
+    },
+    {
+      "pattern": "\\bbillete(s)?\\b",
+      "severity": "WARN",
+      "region": "ES",
+      "replacement": "tiquete / boleta"
+    },
+    {
+      "pattern": "\\brat[óo]n\\b",
+      "severity": "WARN",
+      "region": "ES",
+      "replacement": "mouse"
+    },
+    {
+      "pattern": "\\bfontaner[íi]a\\b|\\bfontanero\\b",
+      "severity": "WARN",
+      "region": "ES",
+      "replacement": "plomeria / plomero"
+    },
+    {
+      "pattern": "\\bchec(a|ar|ando|o)\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "revisar / verificar"
+    },
+    {
+      "pattern": "\\bplatic(a|ar|ando)\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "conversar / hablar"
+    },
+    {
+      "pattern": "\\balberca(s)?\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "piscina"
+    },
+    {
+      "pattern": "\\brec[áa]mara(s)?\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "habitacion"
+    },
+    {
+      "pattern": "\\belevador(es)?\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "ascensor"
+    },
+    {
+      "pattern": "\\bplayera(s)?\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "camiseta"
+    },
+    {
+      "pattern": "\\bjitomate|popote|chido|padr[íi]simo\\b",
+      "severity": "ERROR",
+      "region": "MX",
+      "replacement": "(coloquialismo mexicano)"
+    },
+    {
+      "pattern": "\\bahorita\\b",
+      "severity": "WARN",
+      "region": "MX",
+      "replacement": "ya / enseguida"
+    },
+    {
+      "pattern": "\\bcomputadora(s)?\\b",
+      "severity": "WARN",
+      "region": "MX",
+      "replacement": "computador"
+    },
+    {
+      "pattern": "\\brenta(s|r|ndo)?\\b(?!bil)",
+      "severity": "WARN",
+      "region": "MX",
+      "replacement": "arriendo / arrendar"
+    },
+    {
+      "pattern": "\\bboleto(s)?\\b",
+      "severity": "INFO",
+      "region": "MX",
+      "replacement": "tiquete / boleta"
+    },
+    {
+      "pattern": "\\bpileta(s)?\\b",
+      "severity": "ERROR",
+      "region": "AR",
+      "replacement": "piscina"
+    },
+    {
+      "pattern": "\\bfrutilla(s)?\\b",
+      "severity": "ERROR",
+      "region": "AR",
+      "replacement": "fresa"
+    },
+    {
+      "pattern": "\\bpalta(s)?\\b",
+      "severity": "ERROR",
+      "region": "CL",
+      "replacement": "aguacate"
+    },
+    {
+      "pattern": "\\bporoto(s)?\\b",
+      "severity": "ERROR",
+      "region": "CL",
+      "replacement": "frijol"
+    },
+    {
+      "pattern": "\\bpollera(s)?\\b",
+      "severity": "WARN",
+      "region": "AR",
+      "replacement": "falda"
+    },
+    {
+      "pattern": "\\bdamasco(s)?\\b",
+      "severity": "WARN",
+      "region": "CL",
+      "replacement": "albaricoque"
+    }
+  ],
+  "allowlist": [
+    {
+      "term": "vereda",
+      "reason": "Division rural colombiana. Uso legitimo y frecuente en villaluz y guias del SENA. Marcarlo produjo 132 falsos positivos."
+    },
+    {
+      "term": "colectivo",
+      "reason": "Adjetivo comun en espanol ('Registro Colectivo'). Solo es regionalismo argentino cuando significa bus."
+    },
+    {
+      "term": "pulse",
+      "reason": "Clase CSS de Tailwind y Font Awesome: animate-pulse, pulse-dot, fa-heart-pulse. Solo cuenta 'pulsar' seguido de articulo o adverbio en prosa."
+    },
+    {
+      "term": "seis",
+      "reason": "Numeral. Matchea el patron de conjugacion -eis si no se exige la tilde."
+    },
+    {
+      "term": "auto",
+      "reason": "Valor CSS y prefijo de identificadores (autoComplete, automatico). Inutilizable como senal regional."
+    },
+    {
+      "term": "coger",
+      "reason": "Verbo estandar y no vulgar en Colombia."
+    },
+    {
+      "term": "voseo",
+      "reason": "El voseo es propio de Antioquia y Valle del Cauca. No se marca."
+    }
+  ],
+  "allowed_phrases": [
+    {
+      "term": "ordenador",
+      "phrases": [
+        "ordenador del gasto",
+        "ordenador de gasto",
+        "cargo ordenador",
+        "cargo del ordenador",
+        "ordenador_gasto",
+        "cargo_ordenador"
+      ],
+      "reason": "Terminología oficial de contratación pública colombiana (Ley 80 / SENA). No equivale al término informático 'computador'."
+    }
+  ]
+}

@@ -60,7 +60,7 @@ export function renderizarFormularioGil010(acta, catalogos, pendientes, clave, p
     ? `<p class="prosa pago-estado-badge pago-estado-badge--alerta">Contrato de servicios: el ingreso a almacén aparece como no aplica, pero puedes generar el acta si la necesitas.</p>`
     : "";
   return `
-    <div class="region-prosa">
+    <div id="bloque-gil-f-010" class="region-prosa">
       ${avisoServicios}
       <div class="pago-form-grid">
         ${campoTexto("acta_recibo", "acta_numero", "Acta N°", acta.acta_numero)}
@@ -122,7 +122,7 @@ export function renderizarFormularioGrf087(rel, catalogos, pendientes, clave, pa
     .join("");
 
   return `
-    <div class="region-prosa">
+    <div id="bloque-grf-f-087" class="region-prosa">
       <div class="pago-form-grid">
         ${campoTexto("relacion_almacen", "fecha_diligenciamiento", "Fecha diligenciamiento", rel.fecha_diligenciamiento, { tipo: "date" })}
         ${campoTexto("relacion_almacen", "numero_contrato", "Contrato / orden de compra", rel.numero_contrato)}
@@ -187,7 +187,7 @@ export function renderizarFormularioGrf089(com, pendientes, clave, pagoId, total
     .join("");
 
   return `
-    <div class="region-prosa">
+    <div id="bloque-grf-f-089" class="region-prosa">
       <div class="pago-form-grid">
         ${campoTexto("comunicacion_obligacion", "para", "PARA", com.para)}
         ${campoTexto("comunicacion_obligacion", "ordenador_gasto", "DE (ordenador del gasto)", com.ordenador_gasto)}

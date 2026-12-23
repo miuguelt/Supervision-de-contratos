@@ -497,12 +497,40 @@
 /* Modales globales (.modal-app) */
 .modal-app {
   border: none;
+  border-radius: var(--radio);
   padding: 0;
   background: transparent;
   max-inline-size: min(46rem, 95vw);
   inline-size: 100%;
   max-block-size: 90vh;
   margin: auto;
+}
+
+.modal-app:focus {
+  outline: none;
+}
+
+.modal-app--chico {
+  max-inline-size: min(34rem, calc(100vw - 1.5rem));
+  border-radius: 14px;
+}
+
+.modal-app--chico::backdrop {
+  background: rgba(17, 26, 34, 0.52);
+  backdrop-filter: blur(3px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .modal-app--chico::backdrop {
+    backdrop-filter: none;
+    background: rgba(17, 26, 34, 0.68);
+  }
+}
+
+@supports not (backdrop-filter: blur(3px)) {
+  .modal-app--chico::backdrop {
+    background: rgba(17, 26, 34, 0.68);
+  }
 }
 
 .modal-app:has(.modal-app__superficie--ancha) {
@@ -587,6 +615,126 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.modal-app__pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.9rem 1.25rem;
+  border-top: 1px solid var(--borde);
+  background: var(--superficie-alterna);
+}
+
+/* Modal de confirmación rápida para aceptar adición */
+.modal-adicion__superficie {
+  border-radius: 14px;
+  border: 1px solid var(--borde);
+  box-shadow: 0 22px 54px rgba(17, 26, 34, 0.22), 0 4px 12px rgba(17, 26, 34, 0.08);
+}
+
+.modal-adicion__cuerpo {
+  gap: 0.95rem;
+}
+
+.modal-adicion__cuerpo .prosa {
+  margin: 0;
+}
+
+.modal-adicion__cifras {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+}
+
+.modal-adicion__dato {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-inline-size: 0;
+}
+
+.modal-adicion__etiqueta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--tinta-suave);
+}
+
+.modal-adicion__valor {
+  font-size: 0.98rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--tinta);
+}
+
+.modal-adicion__dato--adicion .modal-adicion__valor {
+  color: var(--informativa);
+}
+
+.modal-adicion__dato--vigente .modal-adicion__valor {
+  color: var(--acento-fuerte);
+}
+
+.modal-adicion__campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.85rem;
+}
+
+.modal-adicion__campos .campo {
+  flex: none;
+}
+
+.modal-adicion__campos .campo input {
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.modal-adicion__campos .campo input:hover {
+  border-color: var(--acento);
+}
+
+.modal-adicion__campos .campo input:focus {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 3px rgba(31, 111, 139, 0.14);
+  outline: none;
+}
+
+@container (max-inline-size: 28rem) {
+  .modal-adicion__cifras {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+
+  .modal-adicion__dato {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .modal-adicion__campos {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 32rem) {
+  .modal-app__pie {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .modal-app__pie .boton {
+    inline-size: 100%;
+  }
 }
 
 .tarjeta--en-modal {

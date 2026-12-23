@@ -80,3 +80,30 @@ def test_la_carpeta_apartada_queda_registrada_para_borrarse() -> None:
 
     assert base, "la carpeta de la sesión debería estar registrada"
     assert os.path.isdir(base)
+
+
+def test_con_xdist_cada_trabajador_usa_un_hilo_y_respeta_lo_ya_fijado() -> None:
+    entorno = {"PYTEST_XDIST_WORKER": "gw0", "OMP_NUM_THREADS": "3"}
+
+    conftest._moderar_la_carga(entorno, "linux")
+
+    assert entorno["OMP_NUM_THREADS"] == "3"
+    assert entorno["OPENBLAS_NUM_THREADS"] == "1"
+    assert entorno["OPENCV_FOR_THREADS_NUM"] == "1"
+
+
+def test_sin_xdist_no_se_limitan_los_hilos() -> None:
+    entorno: dict[str, str] = {}
+
+    conftest._moderar_la_carga(entorno, "linux")
+
+    assert entorno == {}
+
+
+def test_sin_expediente_de_muestra_la_prueba_se_omite(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(conftest, "CARPETA_MUESTRA", str(tmp_path / "doc"))
+    with pytest.raises(pytest.skip.Exception):
+        conftest.exigir_expediente_de_muestra()
+
+    (tmp_path / "doc").mkdir()
+    conftest.exigir_expediente_de_muestra()

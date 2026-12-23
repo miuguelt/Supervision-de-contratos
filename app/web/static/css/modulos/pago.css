@@ -699,3 +699,48 @@
 .pago-hito-tab--no_aplica {
   opacity: 0.78;
 }
+
+/* Panel consolidado de formatos oficiales SENA (GIL-F-010, GRF-F-087, GRF-F-089) */
+.pago-formatos-panel {
+  margin-block-end: 1rem;
+  display: grid;
+  gap: 0.65rem;
+  container-type: inline-size;
+}
+
+.pago-formatos-panel > .prosa {
+  margin: 0;
+  color: var(--tinta-suave);
+  font-size: 0.9rem;
+}
+
+.pago-formatos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.pago-formato-tarjeta {
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+  padding: 0.85rem;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie-alterna);
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.pago-formato-tarjeta__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.pago-formato-tarjeta .prosa {
+  margin: 0;
+  font-size: 0.88rem;
+}

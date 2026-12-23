@@ -2629,8 +2629,8 @@
   </div>
 </dialog>
 
-<dialog class="modal-app modal-app--chico" id="modal-aceptar-adicion" aria-labelledby="modal-aceptar-adicion-titulo" hidden>
-  <div class="modal-app__panel region-prosa">
+<dialog class="modal-app modal-app--chico" id="modal-aceptar-adicion" aria-labelledby="modal-aceptar-adicion-titulo" aria-modal="true" hidden>
+  <div class="modal-app__superficie modal-adicion__superficie">
     <header class="modal-app__cabeza">
       <div>
         <p class="modal-app__ceja">Confirmación rápida</p>
@@ -2638,11 +2638,25 @@
       </div>
       <button type="button" class="boton boton--compacto" id="cerrar-modal-aceptar-adicion" aria-label="Cerrar ventana">Cerrar</button>
     </header>
-    <div class="modal-app__cuerpo">
+    <div class="modal-app__cuerpo modal-adicion__cuerpo">
       <p class="prosa" id="modal-aceptar-adicion-resumen">
         Al confirmar, la modificación pasará a estado formalizada y se actualizará el valor vigente en Entrega y Trámite de pago.
       </p>
-      <div class="campos" style="margin-top:0.75rem;">
+      <div class="modal-adicion__cifras" id="modal-aceptar-adicion-cifras" aria-label="Resumen de impacto en el valor del contrato" hidden>
+        <div class="modal-adicion__dato">
+          <span class="modal-adicion__etiqueta">Valor inicial</span>
+          <strong class="modal-adicion__valor" id="modal-adicion-cifra-inicial">$0</strong>
+        </div>
+        <div class="modal-adicion__dato modal-adicion__dato--adicion">
+          <span class="modal-adicion__etiqueta">Adición</span>
+          <strong class="modal-adicion__valor" id="modal-adicion-cifra-adicion">+$0</strong>
+        </div>
+        <div class="modal-adicion__dato modal-adicion__dato--vigente">
+          <span class="modal-adicion__etiqueta">Nuevo valor vigente</span>
+          <strong class="modal-adicion__valor" id="modal-adicion-cifra-vigente">$0</strong>
+        </div>
+      </div>
+      <div class="campos modal-adicion__campos">
         <label class="campo" for="modal-adicion-numero">
           <span>Número de otrosí o modificación (opcional)</span>
           <input type="text" id="modal-adicion-numero" placeholder="Ej. Otrosí No. 1">
@@ -2653,11 +2667,11 @@
         </label>
       </div>
       <p class="aviso" id="aviso-modal-aceptar-adicion" role="status" aria-live="polite"></p>
-      <div class="acciones" style="margin-top:0.85rem;justify-content:flex-end;">
-        <button type="button" class="boton" id="cancelar-modal-aceptar-adicion">Cancelar</button>
-        <button type="button" class="boton boton--aceptar" id="confirmar-modal-aceptar-adicion">Confirmar y aceptar adición</button>
-      </div>
     </div>
+    <footer class="modal-app__pie">
+      <button type="button" class="boton" id="cancelar-modal-aceptar-adicion">Cancelar</button>
+      <button type="button" class="boton boton--aceptar" id="confirmar-modal-aceptar-adicion">Confirmar y aceptar adición</button>
+    </footer>
   </div>
 </dialog>
 
