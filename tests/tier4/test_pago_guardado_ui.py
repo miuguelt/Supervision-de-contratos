@@ -55,6 +55,10 @@ class ServidorDePagos:
         return next(t["tramite"] for t in datos["tramites"] if t["tramite"]["identificador"] == self.pago_id)
 
 
+# La página sirve los módulos en una ruta con versión: hay que usar la misma para compartir estado.
+MODULO = """const base = document.querySelector("script[src$='/js/aplicacion.js']").src.replace('aplicacion.js', 'modulos/');"""
+
+
 def _esperar(pagina, condicion, mensaje: str) -> None:
     for _ in range(100):
         if condicion():
@@ -67,8 +71,8 @@ def _esperar(pagina, condicion, mensaje: str) -> None:
 def pagos(pagina):
     servidor = ServidorDePagos(pagina)
     pagina.evaluate(
-        """async (clave) => {
-          const { estado } = await import('/static/js/modulos/estado.js');
+        "async (clave) => {" + MODULO + """
+          const { estado } = await import(base + 'estado.js');
           estado.analisis = { identificador: clave, informe: {} };
         }""",
         servidor.clave,
@@ -78,9 +82,9 @@ def pagos(pagina):
 
 def _abrir(pagina, codigo: str) -> None:
     pagina.evaluate(
-        """async (codigo) => {
-          const nav = await import('/static/js/modulos/navegacion.js');
-          const pago = await import('/static/js/modulos/pago.js');
+        "async (codigo) => {" + MODULO + """
+          const nav = await import(base + 'navegacion.js');
+          const pago = await import(base + 'pago.js');
           nav.mostrarVista('vista-pago');
           pago.abrirFormatoPago(codigo);
         }""",
@@ -119,7 +123,7 @@ def test_si_el_guardado_falla_no_se_descarga_un_formato_viejo(pagina, pagos) -> 
     pagos.falla_al_guardar = False
     with pagina.expect_download() as espera:
         pagina.locator("[data-descarga-directa='grf-f-089']").click()
-    assert espera.value.suggested_filename.endswith(".docx")
+    assert espera.value.url.endswith("/formato/grf-f-089")
     assert pagos.guardado()["comunicacion_obligacion"]["numero_factura"] == "FE-NUEVA"
 
 

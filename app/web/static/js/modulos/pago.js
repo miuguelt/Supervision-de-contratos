@@ -15,6 +15,8 @@ let datosPagos = null;
 let pagoActivoId = "";
 let hitoActivo = "facturacion_proveedor";
 let eventosConectados = false;
+let guardadoEnCurso = Promise.resolve(true);
+let formatoPorMostrar = "";
 
 function claveContratoActual() {
   if (typeof estado.analisis === "string" && estado.analisis) return estado.analisis;
@@ -66,6 +68,8 @@ export async function cargarPagos({ silencioso = false } = {}) {
     return;
   }
   try {
+    // Leer antes de que termine un guardado traería datos anteriores a él.
+    await guardadoEnCurso;
     const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     datosPagos = await resp.json();
@@ -73,6 +77,7 @@ export async function cargarPagos({ silencioso = false } = {}) {
       pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
     }
     pintarPagos();
+    llevarAlFormatoPendiente();
     actualizarInsigniaMenu();
   } catch (err) {
     if (!silencioso) mostrarAviso("aviso-pago", `No se pudo cargar el trámite de pago: ${err.message}`);
@@ -121,30 +126,53 @@ async function crearNuevoPago() {
   mostrarAviso("aviso-pago", "Trámite de pago precargado con los datos del contrato.");
 }
 
-async function guardarPagoActual(opciones = {}) {
+/** Guarda en fila, de a uno. Devuelve si el servidor quedó con lo que se ve en pantalla. */
+function guardarPagoActual(opciones = {}) {
   const clave = claveContratoActual();
   const resumen = obtenerResumenActivo();
-  if (!clave || !resumen) return;
-  const tramite = resumen.tramite;
-  const resp = await fetch(
-    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(tramite.identificador)}`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(tramite),
+  if (!clave || !resumen) return Promise.resolve(false);
+  const pagoId = resumen.tramite.identificador;
+  guardadoEnCurso = guardadoEnCurso.then(() => enviarPago(clave, pagoId, opciones)).catch(() => {
+    mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite. Revisa la conexión.", true);
+    return false;
+  });
+  return guardadoEnCurso;
+}
+
+function tramiteEnMemoria(pagoId) {
+  const resumen = ((datosPagos && datosPagos.tramites) || []).find((t) => t.tramite.identificador === pagoId);
+  return resumen ? resumen.tramite : null;
+}
+
+async function enviarPago(clave, pagoId, opciones) {
+  const tramite = tramiteEnMemoria(pagoId);
+  if (!tramite || claveContratoActual() !== clave) return false;
+  let enviado;
+  let recibidos;
+  // Lo escrito mientras viaja un guardado se vuelve a enviar: la respuesta reemplaza los datos
+  // en pantalla y, sin esto, borraría esos cambios.
+  do {
+    enviado = JSON.stringify(tramite);
+    const resp = await fetch(
+      `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}`,
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: enviado }
+    );
+    if (!resp.ok) {
+      mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.", true);
+      return false;
     }
-  );
-  if (!resp.ok) {
-    mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.");
-    return;
-  }
-  datosPagos = await resp.json();
-  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+    recibidos = await resp.json();
+    if (recibidos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  } while (JSON.stringify(tramite) !== enviado);
+  // Mientras se guardaba pudo abrirse otro contrato o eliminarse este trámite.
+  if (claveContratoActual() !== clave || !tramiteEnMemoria(pagoId)) return true;
+  datosPagos = recibidos;
   pintarPagos();
   actualizarInsigniaMenu();
   if (!opciones.silencioso) {
     mostrarAviso("aviso-pago", "Cambios guardados y avance financiero sincronizado con el informe.");
   }
+  return true;
 }
 
 async function eliminarPagoActual() {
@@ -354,7 +382,14 @@ async function descargarFormatoSincronizado(codigo) {
   const resumen = obtenerResumenActivo();
   if (!clave || !resumen) return;
   const info = MAPA_FORMATO_A_HITO[codigo] || { nombre: codigo.toUpperCase(), clavePendiente: "" };
-  await guardarPagoActual({ silencioso: true });
+  if (!(await guardarPagoActual({ silencioso: true }))) {
+    mostrarAviso(
+      "aviso-pago",
+      `No se descargó ${info.nombre}: primero hay que guardar los últimos cambios. Siguen en pantalla; inténtalo de nuevo.`,
+      true
+    );
+    return;
+  }
   const resumenActualizado = obtenerResumenActivo() || resumen;
   const enlace = document.createElement("a");
   enlace.href = urlDescargaFormato(clave, resumenActualizado.tramite.identificador, codigo);
@@ -377,9 +412,18 @@ export function abrirFormatoPago(codigo) {
   const destino = MAPA_FORMATO_A_HITO[codigo];
   if (!destino) return;
   hitoActivo = destino.hito;
+  formatoPorMostrar = destino.selector;
   pintarPagos();
+  // Si los pagos aún no llegan, cargarPagos repite el desplazamiento cuando el bloque exista.
+  if (document.querySelector(destino.selector)) llevarAlFormatoPendiente();
+}
+
+function llevarAlFormatoPendiente() {
+  const selector = formatoPorMostrar;
+  formatoPorMostrar = "";
+  if (!selector) return;
   requestAnimationFrame(() => {
-    const bloque = document.querySelector(destino.selector);
+    const bloque = document.querySelector(selector);
     if (bloque) bloque.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }
