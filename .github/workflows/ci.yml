@@ -1,7 +1,7 @@
 name: CI
 
-# Las ramas se prueban en su pull request y main después de fusionar: así cada cambio
-# se prueba una vez y no dos.
+# Las ramas se prueban en su pull request y no en cada subida. main se prueba de nuevo
+# al fusionar, porque el resultado de la fusión puede diferir de la rama.
 on:
   push:
     branches: [main]
@@ -55,6 +55,14 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq libgl1 libglib2.0-0
       - run: python -m pip install -r requirements-dev.txt
+      - name: PostgreSQL desechable
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name pg -p 127.0.0.1:5434:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -e POSTGRES_DB=supervision_contratos_pruebas postgres:18
+          # Con -h espera al servidor definitivo y no al temporal de la inicialización.
+          timeout 60 sh -c 'until docker exec pg pg_isready -h 127.0.0.1 -q; do sleep 1; done'
+          echo "PRUEBAS_EXIGEN_POSTGRES=1" >> "$GITHUB_ENV"
       - run: python -m pytest tests/tier2 -n auto --dist loadfile -rs
 
   interfaz:
