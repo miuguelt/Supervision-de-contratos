@@ -69,7 +69,7 @@ def cliente(tmp_path_factory):
 def test_la_pagina_de_inicio_se_entrega(cliente) -> None:
     respuesta = cliente.get("/")
     assert respuesta.status_code == 200
-    assert "Dashboard de contratos" in respuesta.text
+    assert "Mis contratos" in respuesta.text
     assert 'lang="es-CO"' in respuesta.text
 
 
