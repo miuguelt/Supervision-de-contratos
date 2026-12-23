@@ -14,15 +14,19 @@ _RE_CONTRATO_SECOP = re.compile(r"\b(CO1\.PCCNTR\.\d+)\b", re.IGNORECASE)
 _RE_PROCESO_CGAO = re.compile(
     r"\b([A-Z]{2,6}-[A-Z]{1,5}-CGAO-\d{1,5}-\d{4})\b", re.IGNORECASE
 )
+_RE_NUMERO_SIIGO = re.compile(
+    r"\bN[°º]\s*:\s*([A-Z]{1,6}\s*-?\s*\d[\w-]{0,20})",
+    re.IGNORECASE,
+)
 _RE_NUMERO_PREFACTURA = re.compile(
     r"(?:Pre-?factura|Factura(?:\s+(?:de\s+Venta|Electr[óo]nica(?:\s+de\s+Venta)?))?|"
     r"Cuenta\s+de\s+cobro|Cotizaci[óo]n|Remisi[óo]n)"
-    r"\s*(?:N[úu]mero|Nro\.?|No\.?|#)?[:\s#-]*([A-Z]{0,6}-?\d[\w-]{0,20})",
+    r"\s*(?:N[úu]mero|Nro\.?|No\.?|N[°º]\.?|#)?[:\s#-]*([A-Z]{0,6}-?\d[\w-]{0,20})",
     re.IGNORECASE,
 )
 _RE_FECHA = re.compile(
-    r"Fecha(?:\s+de\s+(?:emisi[óo]n|expedici[óo]n|documento|prefactura|factura))?"
-    r"[:\s]*(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+de\s+[a-záéíóúñ]+\s+(?:de\s+)?\d{4})",
+    r"Fecha(?:\s+y\s+hora)?(?:\s+(?:de\s+)?(?:emisi[óo]n|expedici[óo]n|documento|prefactura|factura|comprobante))?"
+    r"[:\s\n]*(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+de\s+[a-záéíóúñ]+\s+(?:de\s+)?\d{4})",
     re.IGNORECASE,
 )
 _RE_NIT_EMISOR = re.compile(
@@ -41,17 +45,60 @@ _RE_NOMBRE_EMISOR = re.compile(
     re.IGNORECASE,
 )
 _RE_SUBTOTAL = re.compile(
-    r"(?:Sub\s*-?\s*total|Valor\s+antes\s+de\s+IVA|Base\s+gravable)[:\s$]*([\d.,]{2,20})",
+    r"(?:Sub\s*-?\s*total|Valor\s+antes\s+de\s+IVA|Base\s+gravable|Total\s+Bruto)[:\s$]*([\d.,]{2,20})",
     re.IGNORECASE,
 )
 _RE_IVA = re.compile(
-    r"(?:Valor\s+)?IVA(?:\s*\(\d{1,2}(?:[.,]\d+)?\s*%\))?[:\s$]*([\d.,]{1,20})",
+    r"(?:Valor\s+)?IVA(?:\s*\(\s*\d{1,2}(?:[.,]\d+)?\s*%\s*\)|\s+\d{1,2}(?:[.,]\d+)?\s*%)?[:\s$]+([\d.,]{1,20})(?!\s*%)",
     re.IGNORECASE,
 )
 _RE_TOTAL = re.compile(
     r"(?:Total\s+(?:a\s+pagar|prefactura|factura|general)|Valor\s+total)[:\s$]*([\d.,]{2,20})",
     re.IGNORECASE,
 )
+_RE_CADENA_SIIF = re.compile(r"(#\$[^#\n]{5,180}#\$)")
+_RE_CORREO_SIIF = re.compile(
+    r"(siifnacion\.facturaelectronica@minhacienda\.gov\.co)",
+    re.IGNORECASE,
+)
+_RE_CORREO_CLIENTE = re.compile(
+    r"Cliente[\s\S]{0,400}?Correo[:\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
+    re.IGNORECASE,
+)
+_RE_DIRECCION_CLIENTE = re.compile(
+    r"Cliente[\s\S]{0,300}?Direcci[óo]n[:\s]+([^\n]{4,80})",
+    re.IGNORECASE,
+)
+_RE_DIRECCION_SUELTA = re.compile(
+    r"(?:Calle|CL|Cra\.?|Carrera)\s*57[^\n]{0,40}",
+    re.IGNORECASE,
+)
+_RE_CORREO_SUELTO = re.compile(
+    r"\bCorreo[:\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
+    re.IGNORECASE,
+)
+
+
+def _extraer_nombre_previo_a_nit(texto: str, nit_emisor: str) -> str:
+    """Respaldo seguro: busca la razón social en la línea inmediatamente anterior al NIT emisor."""
+    if not nit_emisor:
+        return ""
+    nit_dig = solo_digitos(nit_emisor.split("-", 1)[0])
+    lineas = [colapsar_espacios(ln) for ln in texto.splitlines() if colapsar_espacios(ln)]
+    for idx, linea in enumerate(lineas):
+        if nit_dig and nit_dig in solo_digitos(linea) and "SENA" not in linea.upper():
+            if idx > 0:
+                candidata = lineas[idx - 1]
+                if (
+                    4 <= len(candidata) <= 100
+                    and "@" not in candidata
+                    and "NIT" not in candidata.upper()
+                    and "SOMOS " not in candidata.upper()
+                    and not re.match(r"^\d", candidata)
+                ):
+                    return candidata
+            break
+    return ""
 
 
 def extraer_prefactura_desde_documento(
@@ -67,8 +114,12 @@ def extraer_prefactura_desde_documento(
     )
     combinado = f"{texto_plano}\n{texto_tablas}".strip()
 
-    m_num = _RE_NUMERO_PREFACTURA.search(combinado)
-    numero_prefactura = m_num.group(1).strip() if m_num else ""
+    m_siigo = _RE_NUMERO_SIIGO.search(combinado)
+    if m_siigo:
+        numero_prefactura = colapsar_espacios(m_siigo.group(1))
+    else:
+        m_num = _RE_NUMERO_PREFACTURA.search(combinado)
+        numero_prefactura = m_num.group(1).strip() if m_num else ""
 
     m_fecha = _RE_FECHA.search(combinado)
     fecha = a_fecha(m_fecha.group(1)) if m_fecha else None
@@ -90,7 +141,11 @@ def extraer_prefactura_desde_documento(
             break
 
     m_nom = _RE_NOMBRE_EMISOR.search(combinado)
-    nombre_emisor = colapsar_espacios(m_nom.group(1)).strip(" :-") if m_nom else ""
+    nombre_emisor = (
+        colapsar_espacios(m_nom.group(1)).strip(" :-")
+        if m_nom
+        else _extraer_nombre_previo_a_nit(texto_plano, nit_emisor)
+    )
 
     m_contrato = _RE_CONTRATO_SECOP.search(combinado)
     if m_contrato:
@@ -107,6 +162,27 @@ def extraer_prefactura_desde_documento(
 
     m_tot = _RE_TOTAL.search(combinado)
     total = a_decimal(m_tot.group(1)) if m_tot else None
+
+    m_cadena_siif = _RE_CADENA_SIIF.search(combinado)
+    cadena_observaciones_siif = colapsar_espacios(m_cadena_siif.group(1)) if m_cadena_siif else ""
+
+    m_correo_siif = _RE_CORREO_SIIF.search(combinado)
+    if m_correo_siif:
+        correo_adquirente = m_correo_siif.group(1).lower()
+    else:
+        m_correo_cli = _RE_CORREO_CLIENTE.search(combinado)
+        if m_correo_cli:
+            correo_adquirente = m_correo_cli.group(1).lower()
+        else:
+            m_correo_s = _RE_CORREO_SUELTO.search(combinado)
+            correo_adquirente = m_correo_s.group(1).lower() if m_correo_s else ""
+
+    m_dir_cli = _RE_DIRECCION_CLIENTE.search(combinado)
+    if m_dir_cli:
+        direccion_adquirente = colapsar_espacios(m_dir_cli.group(1))
+    else:
+        m_dir_s = _RE_DIRECCION_SUELTA.search(combinado)
+        direccion_adquirente = colapsar_espacios(m_dir_s.group(0)) if m_dir_s else ""
 
     items = items_desde_tablas(documento)
     origen_lectura = "pdf_ocr" if documento.metadatos.get("ocr_aplicado") == "true" else "pdf_tablas"
@@ -143,6 +219,9 @@ def extraer_prefactura_desde_documento(
         items=items,
         campos_sin_verificar=tuple(sin_verificar),
         origen_lectura=origen_lectura,
+        cadena_observaciones_siif=cadena_observaciones_siif,
+        correo_adquirente=correo_adquirente,
+        direccion_adquirente=direccion_adquirente,
     )
 
 

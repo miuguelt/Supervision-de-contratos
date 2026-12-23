@@ -15,6 +15,7 @@ from app.dominio.cruce_prefactura import (
     cantidades_recibidas_por_clave,
     cruzar_item,
     validar_partes_y_contrato,
+    validar_requisitos_siif,
 )
 from app.dominio.modelos import (
     BitacoraModificaciones,
@@ -129,6 +130,7 @@ def validar_prefactura(
         ))
 
     validar_partes_y_contrato(datos, expediente, informe, hallazgos)
+    validar_requisitos_siif(datos, expediente, informe, hallazgos)
     resumen_contrato = consolidar_items_contrato(expediente, informe, bitacora)
     mapa_recibidas = cantidades_recibidas_por_clave(verificacion_entrega, recibida_id)
 
@@ -156,10 +158,11 @@ def validar_prefactura(
             ),
         ))
 
+    tolerancia_agregada = max(TOLERANCIA_REDONDEO, Decimal("0.50") * len(datos.items))
     if (
         datos.subtotal is not None
         and total_calculado_items is not None
-        and abs(total_calculado_items - datos.subtotal) > TOLERANCIA_REDONDEO
+        and abs(total_calculado_items - datos.subtotal) > tolerancia_agregada
     ):
         hallazgos.append(HallazgoPrefactura(
             codigo="PF-ARIT-02", categoria="aritmetica", severidad=Severidad.ALTA,

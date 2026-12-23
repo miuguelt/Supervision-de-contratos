@@ -1207,7 +1207,9 @@ legend {
   color: var(--informativa);
 }
 
-.pago-aviso-adicion {
+.pago-aviso-adicion,
+.pago-aviso-adicion-dash,
+.pago-aviso-adicion-entrega {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

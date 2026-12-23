@@ -7,7 +7,7 @@ proceso, proponentes, garantías, facturas y modificaciones, además del rechazo
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import httpx
@@ -63,6 +63,9 @@ def mock_httpx(monkeypatch):
             opciones.setdefault("ttl_cache", 0.0)
             opciones.setdefault("pausa_minima", 0.0)
             opciones.setdefault("reintentos", 0)
+            # Las respuestas simuladas traen un corte fijo: con el reloj real, el dato se
+            # volvía «rezagado» a los quince días y la prueba empezaba a fallar sola.
+            opciones.setdefault("momento_actual", lambda: datetime(2026, 11, 30, 14, 12))
             return original(**opciones)
 
         monkeypatch.setattr(secop_abierto, "ClienteDatosAbiertos", construir)

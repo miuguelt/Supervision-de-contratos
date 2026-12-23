@@ -236,6 +236,39 @@ export async function manejarAccionPrefactura(ev, { obtenerClave, datosPagos, ac
     mostrarAviso("aviso-pago", "Validación eliminada del historial.");
     return true;
   }
+  if (accion === "aplicar-a-pago" && btn.dataset.pfId) {
+    btn.disabled = true;
+    try {
+      const resp = await fetch(
+        `/api/analisis/${encodeURIComponent(clave)}/prefacturas/${encodeURIComponent(btn.dataset.pfId)}/aplicar-a-pago`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pago_id: (datosPagos && datosPagos.tramiteActivoId) || "" }),
+        }
+      );
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      if (typeof datosPagos?.onAplicarAPago === "function") {
+        await datosPagos.onAplicarAPago(data);
+      } else {
+        actualizarLista(data.validaciones_prefactura || []);
+        repintar();
+      }
+      mostrarAviso(
+        "aviso-pago",
+        "Datos de la prefactura cargados en el trámite de pago. Ahora continúa en el Paso 2 (SIIF Nación)."
+      );
+    } catch (error) {
+      mostrarAviso("aviso-pago", `No se pudo pasar la prefactura al pago: ${error.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+    return true;
+  }
   if (accion === "copiar-observaciones") {
     const ta = elemento("prefactura-observaciones-texto");
     const textoObs = ta ? ta.value : "";

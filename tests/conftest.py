@@ -100,6 +100,15 @@ def _apartar_el_almacen_del_equipo() -> None:
     os.environ["SUPERVISION_PRUEBAS_BASE"] = base
 
 
+def _apagar_la_lectura_del_ejemplo() -> None:
+    """Evita que cada cliente de prueba lea en segundo plano los PDF de ``doc/``.
+
+    Ese hilo de arranque llevaba pruebas de un segundo a más de un minuto y agotaba el plazo
+    de la compuerta del push. Las pruebas que verifican el hilo lo encienden ellas mismas.
+    """
+    os.environ["SUPERVISION_PRECALENTAR_EJEMPLO"] = "0"
+
+
 def pytest_configure(config) -> None:
     """Aparta el almacén del equipo y avisa de las dependencias que faltan.
 
@@ -110,6 +119,7 @@ def pytest_configure(config) -> None:
     import sys
 
     _apartar_el_almacen_del_equipo()
+    _apagar_la_lectura_del_ejemplo()
 
     faltan = _dependencias_ausentes()
     if not faltan:

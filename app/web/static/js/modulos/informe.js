@@ -1,6 +1,8 @@
 /* Módulo informe.js — extraído de aplicacion.js sin dependencias externas. */
 
-import { confirmarAccion } from "./navegacion.js";
+import { abrirModalApp, cerrarModalApp, confirmarAccion } from "./navegacion.js";
+import { cargarEntrega } from "./entrega.js";
+import { cargarPagos } from "./pago.js";
 
 import { pintarPlanAccion } from "./analizar.js";
 import { cargarSalud, fuenteDeCampo, pintarFuentes } from "./api.js";
@@ -2766,6 +2768,15 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
   if (btnFormalizar) {
     btnFormalizar.hidden = !det.activa || esFormalizada;
   }
+  const bannerSuperior = elemento("modificacion-banner-superior");
+  if (bannerSuperior) {
+    bannerSuperior.hidden = !det.activa || esFormalizada;
+  }
+  const btnAceptarArriba = elemento("boton-mod-aceptar-arriba");
+  if (btnAceptarArriba && !btnAceptarArriba.dataset.conectado) {
+    btnAceptarArriba.dataset.conectado = "1";
+    btnAceptarArriba.addEventListener("click", () => abrirModalAceptarAdicion());
+  }
   if (!det.activa) {
     caja.innerHTML = "";
     caja.classList.remove("modificacion-diagnostico--alerta");
@@ -3500,6 +3511,80 @@ export async function sugerirTopeModificacion() {
   } catch (error) {
     mostrarAviso("aviso-modificacion", error.message, true);
   }
+}
+
+let modalAdicionConectado = false;
+
+export function abrirModalAceptarAdicion({ valor = "", nombre = "" } = {}) {
+  const modal = elemento("modal-aceptar-adicion");
+  const det = asegurarDetalleModificacion();
+  if (!modal || !det) return;
+  const resumen = elemento("modal-aceptar-adicion-resumen");
+  const inputNum = elemento("modal-adicion-numero");
+  const inputFecha = elemento("modal-adicion-fecha");
+  const valorInicial =
+    parsearMontoLocal(estado.informe?.valor_inicial?.valor) ??
+    parsearMontoLocal(estado.expedienteDatos?.valor_adjudicado) ??
+    0;
+  let totalMod = parsearMontoLocal(valor) ?? 0;
+  if (totalMod <= 0) {
+    for (const item of det.items || []) {
+      const c = parsearMontoLocal(item.cantidad_modificada) ?? 0;
+      const vu = parsearMontoLocal(item.valor_unitario);
+      totalMod += vu !== null ? c * vu : parsearMontoLocal(item.subtotal_declarado) ?? 0;
+    }
+    if (totalMod <= 0 && det.valor_modificacion) {
+      totalMod = parsearMontoLocal(det.valor_modificacion) ?? 0;
+    }
+  }
+  const etiqueta = nombre || (definicionModificacionActual(det.tipo) || {}).nombre || "adición";
+  if (resumen) {
+    resumen.textContent =
+      totalMod > 0 && valorInicial > 0
+        ? `Vas a aceptar ${etiqueta} por ${formatearPesosLocal(totalMod)}. El valor vigente pasará de ${formatearPesosLocal(valorInicial)} a ${formatearPesosLocal(valorInicial + totalMod)} (actualiza Entrega y Trámite de pago al instante).`
+        : `Al confirmar, ${etiqueta} pasará a estado formalizada y actualizará Entrega y Trámite de pago al instante.`;
+  }
+  if (inputNum) inputNum.value = det.numero_modificacion || "";
+  if (inputFecha) inputFecha.value = det.fecha_suscripcion || "";
+  mostrarAviso("aviso-modal-aceptar-adicion", "");
+
+  if (!modalAdicionConectado) {
+    modalAdicionConectado = true;
+    elemento("cerrar-modal-aceptar-adicion")?.addEventListener("click", () =>
+      cerrarModalApp("modal-aceptar-adicion")
+    );
+    elemento("cancelar-modal-aceptar-adicion")?.addEventListener("click", () =>
+      cerrarModalApp("modal-aceptar-adicion")
+    );
+    elemento("confirmar-modal-aceptar-adicion")?.addEventListener("click", async () => {
+      const btn = elemento("confirmar-modal-aceptar-adicion");
+      const detActual = asegurarDetalleModificacion();
+      if (!detActual) return;
+      const n = (elemento("modal-adicion-numero")?.value || "").trim();
+      const f = (elemento("modal-adicion-fecha")?.value || "").trim();
+      if (n) detActual.numero_modificacion = n;
+      if (f) detActual.fecha_suscripcion = f;
+      if (btn) btn.disabled = true;
+      mostrarAviso("aviso-modal-aceptar-adicion", "Aceptando y actualizando el contrato…");
+      try {
+        await formalizarModificacionEnContrato();
+        await Promise.allSettled([
+          cargarPagos({ silencioso: true }),
+          cargarEntrega({ silencioso: true }),
+        ]);
+        cerrarModalApp("modal-aceptar-adicion");
+      } catch (err) {
+        mostrarAviso("aviso-modal-aceptar-adicion", err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+  abrirModalApp("modal-aceptar-adicion");
+}
+
+if (typeof window !== "undefined") {
+  window.abrirModalAceptarAdicion = abrirModalAceptarAdicion;
 }
 
 export async function formalizarModificacionEnContrato() {

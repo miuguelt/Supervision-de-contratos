@@ -853,7 +853,7 @@ def precalentar_ejemplo() -> None:
 
     origen = os.path.abspath("doc")
     limite = CONFIGURACION.precalentar_contratos
-    hay_ejemplo = os.path.isdir(origen)
+    hay_ejemplo = CONFIGURACION.precalentar_ejemplo and os.path.isdir(origen)
     if not hay_ejemplo:
         _PRECALENTAMIENTO["ejemplo"] = True
     if not hay_ejemplo and limite <= 0:

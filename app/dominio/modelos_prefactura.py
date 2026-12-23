@@ -46,6 +46,8 @@ class ItemPrefactura:
     total_linea: Decimal | None = None
     sin_verificar: bool = False
     nota_extraccion: str = ""
+    porcentaje_iva: Decimal | None = None
+    valor_iva: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,9 @@ class DatosPrefactura:
     items: tuple[ItemPrefactura, ...] = ()
     campos_sin_verificar: tuple[str, ...] = ()
     origen_lectura: str = "pdf_texto"
+    cadena_observaciones_siif: str = ""
+    correo_adquirente: str = ""
+    direccion_adquirente: str = ""
 
 
 @dataclass(frozen=True)

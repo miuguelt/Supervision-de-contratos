@@ -26,53 +26,57 @@
     </div>
 
     <div class="barra-lateral__seccion">
-      <p class="barra-lateral__rotulo">Flujo de supervisión</p>
+      <p class="barra-lateral__rotulo">Inicio</p>
       <nav class="nav-vistas" id="nav-vistas" aria-label="Navegación principal">
         <a class="nav-vista nav-vista--activo" href="#/dashboard" data-vista-destino="vista-dashboard" aria-current="page">
-          <span class="nav-vista__paso" aria-hidden="true">0</span>
-          <span class="nav-vista__texto">Dashboard</span>
+          <span class="nav-vista__paso" aria-hidden="true">⌂</span>
+          <span class="nav-vista__texto">Mis contratos</span>
         </a>
+
+        <p class="barra-lateral__rotulo barra-lateral__rotulo--grupo">Expediente</p>
         <a class="nav-vista" href="#/cargar" data-vista-destino="vista-cargar">
           <span class="nav-vista__paso" aria-hidden="true">1</span>
-          <span class="nav-vista__texto">1. Cargar</span>
+          <span class="nav-vista__texto">Cargar documentos</span>
           <span class="menu-insignia" id="menu-conteo-documentos">0</span>
         </a>
         <a class="nav-vista" href="#/analizar" data-vista-destino="vista-analizar">
           <span class="nav-vista__paso" aria-hidden="true">2</span>
-          <span class="nav-vista__texto">2. Analizar</span>
+          <span class="nav-vista__texto">Analizar expediente</span>
           <span class="menu-insignia menu-insignia--alta" id="menu-conteo-altos" hidden>0</span>
         </a>
         <a class="nav-vista" href="#/hallazgos" data-vista-destino="vista-hallazgos" id="menu-enlace-hallazgos" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">3</span>
-          <span class="nav-vista__texto">3. Hallazgos</span>
+          <span class="nav-vista__paso" aria-hidden="true">!</span>
+          <span class="nav-vista__texto">Alertas y hallazgos</span>
           <span class="menu-insignia" id="menu-conteo-hallazgos" hidden>0</span>
         </a>
+
+        <p class="barra-lateral__rotulo barra-lateral__rotulo--grupo">Misiones</p>
         <a class="nav-vista" href="#/informe" data-vista-destino="vista-informe" id="menu-enlace-informe" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">4</span>
-          <span class="nav-vista__texto">4. Informe</span>
+          <span class="nav-vista__paso" aria-hidden="true">F</span>
+          <span class="nav-vista__texto">Hacer informe</span>
           <span class="menu-insignia menu-insignia--media" id="menu-conteo-pendientes" hidden>0</span>
         </a>
         <a class="nav-vista" href="#/entrega" data-vista-destino="vista-entrega" id="menu-enlace-entrega" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">5</span>
-          <span class="nav-vista__texto">5. Entrega</span>
+          <span class="nav-vista__paso" aria-hidden="true">✓</span>
+          <span class="nav-vista__texto">Recibir bienes</span>
           <span class="menu-insignia" id="menu-conteo-entrega" hidden>0/0</span>
         </a>
+        <button type="button" class="nav-vista nav-vista--boton" id="acceso-sidebar-modificacion" data-acceso-bloque="bloque-modificacion">
+          <span class="nav-vista__paso" aria-hidden="true">+</span>
+          <span class="nav-vista__texto">Tramitar adición</span>
+          <span class="menu-insignia" id="sidebar-estado-modificacion" hidden>Activa</span>
+        </button>
         <a class="nav-vista" href="#/pago" data-vista-destino="vista-pago" id="menu-enlace-pago" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">6</span>
-          <span class="nav-vista__texto">6. Trámite de pago</span>
+          <span class="nav-vista__paso" aria-hidden="true">$</span>
+          <span class="nav-vista__texto">Tramitar pago</span>
           <span class="menu-insignia" id="menu-conteo-pago" hidden>0/6</span>
         </a>
       </nav>
     </div>
 
-    <div class="barra-lateral__seccion barra-lateral__seccion--accesos" aria-label="Herramientas del contrato">
-      <p class="barra-lateral__rotulo">Herramientas del contrato</p>
+    <div class="barra-lateral__seccion barra-lateral__seccion--accesos" aria-label="Accesos rápidos del contrato">
+      <p class="barra-lateral__rotulo">Consultas</p>
       <div class="barra-lateral__utilidades">
-        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
-                id="acceso-sidebar-modificacion" data-acceso-bloque="bloque-modificacion">
-          <span class="barra-lateral__util-texto">Adiciones y Sec. 7</span>
-          <span class="menu-insignia" id="sidebar-estado-modificacion" hidden>Activa</span>
-        </button>
         <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
                 id="acceso-sidebar-visor">
           <span class="barra-lateral__util-texto">Centro documental</span>
@@ -193,7 +197,7 @@
       </div>
       <div class="copiloto-contrato__barra">
         <div class="copiloto-contrato__metricas" id="copiloto-metricas" aria-live="polite"></div>
-        <div class="copiloto-misiones" role="group" aria-label="Misiones frecuentes del supervisor">
+        <div class="copiloto-misiones" role="group" aria-label="Accesos rápidos del supervisor" hidden>
           <button type="button" class="boton boton--compacto copiloto-mision" data-mision="informe">Informe mensual</button>
           <button type="button" class="boton boton--compacto copiloto-mision" data-mision="entrega">Recibir bienes</button>
           <button type="button" class="boton boton--compacto copiloto-mision" data-mision="adicion">Tramitar adición</button>
@@ -347,6 +351,17 @@
               <p class="panel-resumen__siguiente" id="resumen-siguiente-texto">
                 Carga los documentos del contrato para empezar.
               </p>
+
+              <div class="pago-aviso-adicion-dash region-prosa" id="dash-banner-adicion" hidden>
+                <div class="pago-aviso-adicion__texto">
+                  <p class="prosa" id="dash-banner-adicion-texto">
+                    Tienes una adición pendiente de aceptar en este contrato.
+                  </p>
+                </div>
+                <button type="button" class="boton boton--aceptar boton--compacto" id="dash-btn-aceptar-adicion">
+                  Aceptar adición ahora
+                </button>
+              </div>
 
               <div class="panel-resumen__pasos" role="group" aria-label="Etapas del expediente">
                 <a class="resumen-paso" id="resumen-paso-carga" href="#/cargar" data-vista-destino="vista-cargar">
@@ -1144,6 +1159,16 @@
                   </div>
 
                   <div id="modificacion-cuerpo" hidden>
+                    <div id="modificacion-banner-superior" class="mod-etapa-banner mod-etapa-banner--previa region-prosa" hidden>
+                      <div class="mod-etapa-banner__texto">
+                        <p class="prosa" id="modificacion-banner-superior-texto">
+                          Esta modificación está en solicitud previa. Todavía no suma al valor vigente ni a los pagos.
+                        </p>
+                      </div>
+                      <button type="button" class="boton boton--aceptar" id="boton-mod-aceptar-arriba">
+                        Aceptar adición ahora
+                      </button>
+                    </div>
                     <nav class="mod-indice-pasos" aria-label="Pasos de la modificación contractual">
                       <button type="button" class="pildora-filtro" data-mod-salto="modificacion-tarjeta-referencia">
                         1. Referencia original
@@ -2599,6 +2624,38 @@
             <tr><td colspan="5">Sin usuarios registrados.</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal-app modal-app--chico" id="modal-aceptar-adicion" aria-labelledby="modal-aceptar-adicion-titulo" hidden>
+  <div class="modal-app__panel region-prosa">
+    <header class="modal-app__cabeza">
+      <div>
+        <p class="modal-app__ceja">Confirmación rápida</p>
+        <h2 id="modal-aceptar-adicion-titulo">Aceptar adición en el contrato</h2>
+      </div>
+      <button type="button" class="boton boton--compacto" id="cerrar-modal-aceptar-adicion" aria-label="Cerrar ventana">Cerrar</button>
+    </header>
+    <div class="modal-app__cuerpo">
+      <p class="prosa" id="modal-aceptar-adicion-resumen">
+        Al confirmar, la modificación pasará a estado formalizada y se actualizará el valor vigente en Entrega y Trámite de pago.
+      </p>
+      <div class="campos" style="margin-top:0.75rem;">
+        <label class="campo" for="modal-adicion-numero">
+          <span>Número de otrosí o modificación (opcional)</span>
+          <input type="text" id="modal-adicion-numero" placeholder="Ej. Otrosí No. 1">
+        </label>
+        <label class="campo" for="modal-adicion-fecha">
+          <span>Fecha de suscripción (opcional)</span>
+          <input type="date" id="modal-adicion-fecha">
+        </label>
+      </div>
+      <p class="aviso" id="aviso-modal-aceptar-adicion" role="status" aria-live="polite"></p>
+      <div class="acciones" style="margin-top:0.85rem;justify-content:flex-end;">
+        <button type="button" class="boton" id="cancelar-modal-aceptar-adicion">Cancelar</button>
+        <button type="button" class="boton boton--aceptar" id="confirmar-modal-aceptar-adicion">Confirmar y aceptar adición</button>
       </div>
     </div>
   </div>

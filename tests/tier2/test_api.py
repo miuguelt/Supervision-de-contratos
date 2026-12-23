@@ -672,6 +672,9 @@ def test_con_carpeta_de_ejemplo_el_precalentamiento_termina_en_su_hilo(
 
     (tmp_path / "doc").mkdir()
     monkeypatch.chdir(tmp_path)
+    leidas: list[object] = []
+    monkeypatch.setattr(main, "clasificar_documentos", lambda rutas: leidas.append(rutas))
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_ejemplo", True)
     monkeypatch.setattr(main.CONFIGURACION, "precalentar_contratos", 0, raising=False)
     monkeypatch.setitem(main._PRECALENTAMIENTO, "ejemplo", False)
     monkeypatch.setitem(main._PRECALENTAMIENTO, "inventarios", False)
@@ -682,6 +685,32 @@ def test_con_carpeta_de_ejemplo_el_precalentamiento_termina_en_su_hilo(
     while time.time() < limite and not all(main.estado_precalentamiento().values()):
         time.sleep(0.05)
     assert main.estado_precalentamiento() == {"ejemplo": True, "inventarios": True}
+    assert len(leidas) == 1
+
+
+def test_con_la_lectura_del_ejemplo_apagada_no_se_lee_la_carpeta(
+    tmp_path, monkeypatch
+) -> None:
+    """Regresión: cada cliente de prueba leía ``doc/`` y agotaba el plazo del push."""
+    from app import config, main
+
+    assert config.cargar().precalentar_ejemplo is False, "la suite debe apagarla"
+    monkeypatch.delenv("SUPERVISION_PRECALENTAR_EJEMPLO")
+    assert config.cargar().precalentar_ejemplo is True, "la aplicación la conserva encendida"
+
+    (tmp_path / "doc").mkdir()
+    monkeypatch.chdir(tmp_path)
+    leidas: list[object] = []
+    monkeypatch.setattr(main, "clasificar_documentos", lambda rutas: leidas.append(rutas))
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_ejemplo", False)
+    monkeypatch.setattr(main.CONFIGURACION, "precalentar_contratos", 0, raising=False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "ejemplo", False)
+    monkeypatch.setitem(main._PRECALENTAMIENTO, "inventarios", False)
+
+    main.precalentar_ejemplo()
+
+    assert main.estado_precalentamiento() == {"ejemplo": True, "inventarios": True}
+    assert leidas == []
 
 
 def test_sin_ejemplo_pero_con_contratos_el_precalentamiento_sigue_en_su_hilo(

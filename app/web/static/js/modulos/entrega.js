@@ -99,6 +99,7 @@ export async function cargarEntrega({ silencioso = false } = {}) {
     const datos = await pedir(`/api/analisis/${encodeURIComponent(clave)}/entrega`);
     estado.entrega = datos;
     pintarEntrega();
+    pintarBannerAdicionEntrega();
     const pendientes = [
       ...(datos.avisos_adiciones || []),
       datos.aviso_persistencia || "",
@@ -111,6 +112,51 @@ export async function cargarEntrega({ silencioso = false } = {}) {
   } finally {
     estado.cargandoEntrega = false;
   }
+}
+
+function pintarBannerAdicionEntrega() {
+  const vista = elemento("vista-entrega");
+  if (!vista) return;
+  let banner = elemento("entrega-banner-adicion");
+  const modPrevia =
+    estado.informe &&
+    estado.informe.detalle_modificacion &&
+    estado.informe.detalle_modificacion.activa &&
+    estado.informe.detalle_modificacion.estado_tramite !== "formalizada";
+  if (!modPrevia) {
+    if (banner) banner.hidden = true;
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "entrega-banner-adicion";
+    banner.className = "pago-aviso-adicion-entrega region-prosa";
+    banner.style.marginBottom = "0.9rem";
+    const textoWrap = document.createElement("div");
+    textoWrap.className = "pago-aviso-adicion__texto";
+    const p = document.createElement("p");
+    p.className = "prosa";
+    p.textContent =
+      "Tienes una adición pendiente de aceptar. Acéptala aquí para que los nuevos ítems y cantidades se sumen a la entrega.";
+    textoWrap.append(p);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "boton boton--aceptar boton--compacto";
+    btn.textContent = "Aceptar adición ahora";
+    btn.addEventListener("click", () => {
+      if (typeof window.abrirModalAceptarAdicion === "function") {
+        window.abrirModalAceptarAdicion();
+      }
+    });
+    banner.append(textoWrap, btn);
+    const cabecera = vista.querySelector(".vista__cabecera");
+    if (cabecera && cabecera.parentNode) {
+      cabecera.parentNode.insertBefore(banner, cabecera.nextSibling);
+    } else {
+      vista.prepend(banner);
+    }
+  }
+  banner.hidden = false;
 }
 
 async function registrarPartidaSupervisor(

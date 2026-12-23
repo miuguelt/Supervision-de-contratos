@@ -164,8 +164,9 @@ export function renderizarDetalleValidacion(validacion, clave, edicionAbierta, d
         <span class="prefactura-meta">Saldo disponible: <strong>${formatearMoneda(validacion.saldo_disponible)}</strong></span>
       </div>
       <div class="acciones">
+        <button type="button" class="boton boton--principal boton--compacto" data-pf-accion="aplicar-a-pago" data-pf-id="${escaparHtml(validacion.identificador)}">Usar esta prefactura en el pago</button>
         <button type="button" class="boton boton--compacto" data-pf-accion="editar">Revisar / corregir lectura</button>
-        <button type="button" class="boton boton--compacto" data-pf-accion="copiar-observaciones">Copiar observaciones para contratista</button>
+        <button type="button" class="boton boton--compacto" data-pf-accion="copiar-observaciones">Copiar observaciones</button>
         <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(clave)}/prefacturas/${encodeURIComponent(validacion.identificador)}/comparativo.xlsx">Descargar comparativo (.xlsx)</a>
         <button type="button" class="boton boton--compacto" data-pf-accion="eliminar" data-pf-id="${escaparHtml(validacion.identificador)}">Eliminar</button>
       </div>

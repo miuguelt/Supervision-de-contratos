@@ -580,3 +580,122 @@
   margin: 0;
   font-size: 0.86rem;
 }
+
+/* Guía activa visible arriba de cada paso (Proveedor / Supervisor) */
+.pago-guia-activa {
+  margin-bottom: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie-alterna);
+  container-type: inline-size;
+}
+
+.pago-guia-objetivo {
+  margin: 0 0 0.55rem;
+  font-weight: 500;
+}
+
+.pago-ruta-plataforma {
+  margin: 0 0 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  font-size: 0.88rem;
+}
+
+.pago-roles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.pago-rol-tarjeta {
+  padding: 0.7rem 0.85rem;
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  container-type: inline-size;
+}
+
+.pago-rol-tarjeta--supervisor {
+  border-left: 3px solid var(--acento);
+}
+
+.pago-rol-tarjeta--proveedor {
+  border-left: 3px solid var(--tinta-suave);
+}
+
+.pago-rol-tarjeta h4 {
+  margin: 0 0 0.4rem;
+  font-size: 0.92rem;
+}
+
+.pago-rol-tarjeta ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  font-size: 0.88rem;
+}
+
+.pago-rol-tarjeta li {
+  margin-bottom: 0.25rem;
+}
+
+.pago-nota-planb {
+  margin: 0.65rem 0 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: calc(var(--radio) - 2px);
+  background: #fdf4e3;
+  border-left: 3px solid #8a5a12;
+  color: #5c3c0b;
+  font-size: 0.88rem;
+}
+
+.pago-subbloque {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--borde);
+}
+
+.pago-estado-barra {
+  margin-top: 1.1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--borde);
+}
+
+.pago-hito-pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--borde);
+}
+
+.pago-utilidades-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0.65rem;
+}
+
+.pago-secundarios {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.pago-config-detalle {
+  margin-top: 0.5rem;
+}
+
+.pago-hito-tab--completado {
+  border-color: #2f6b4f;
+  background: #ecf6f0;
+}
+
+.pago-hito-tab--no_aplica {
+  opacity: 0.78;
+}

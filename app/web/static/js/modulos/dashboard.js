@@ -457,11 +457,17 @@ export function actualizarCopilotoContrato() {
       if (target) target.click();
     };
   } else if (modPrevia) {
-    etiqueta = "Adición sin formalizar";
+    etiqueta = "Adición sin aceptar";
     variante = "alerta";
-    mensaje = "Tienes una modificación en solicitud previa. Cuando el otrosí esté suscrito, acéptala para que sume al valor vigente en Entrega y Trámite de pago.";
-    textoBoton = "Revisar adición (Sec. 7)";
-    accionBoton = () => irABloqueInforme("bloque-modificacion");
+    mensaje = "Tienes una adición en solicitud previa. Acéptala para que se sume al valor vigente en Entrega y Trámite de pago.";
+    textoBoton = "Aceptar adición";
+    accionBoton = () => {
+      if (typeof window.abrirModalAceptarAdicion === "function") {
+        window.abrirModalAceptarAdicion();
+      } else {
+        irABloqueInforme("bloque-modificacion");
+      }
+    };
   } else if (altos > 0) {
     etiqueta = `Atención · ${altos} ${altos === 1 ? "alerta alta" : "alertas altas"}`;
     variante = "alerta";
@@ -490,6 +496,31 @@ export function actualizarCopilotoContrato() {
       const target = document.querySelector('[data-vista-destino="vista-pago"]');
       if (target) target.click();
     };
+  }
+
+  if (estado.informe) {
+    const detModDash = estado.informe.detalle_modificacion;
+    const modPreviaDash = Boolean(
+      detModDash && detModDash.activa && detModDash.estado_tramite !== "formalizada"
+    );
+    const dashBanner = elemento("dash-banner-adicion");
+    if (dashBanner) {
+      dashBanner.hidden = !modPreviaDash;
+      const btnDashAceptar = elemento("dash-btn-aceptar-adicion");
+      if (btnDashAceptar && !btnDashAceptar.dataset.conectado) {
+        btnDashAceptar.dataset.conectado = "1";
+        btnDashAceptar.addEventListener("click", () => {
+          if (typeof window.abrirModalAceptarAdicion === "function") {
+            window.abrirModalAceptarAdicion();
+          } else {
+            irABloqueInforme("bloque-modificacion");
+          }
+        });
+      }
+    }
+  } else {
+    const dashBanner = elemento("dash-banner-adicion");
+    if (dashBanner) dashBanner.hidden = true;
   }
 
   caja.dataset.estadoCopiloto = variante;

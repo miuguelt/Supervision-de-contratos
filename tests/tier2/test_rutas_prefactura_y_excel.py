@@ -195,6 +195,11 @@ def test_flujo_completo_prefactura_validar_revalidar_excel_y_eliminar() -> None:
 
     # Corregir precio unitario y revalidar -> debe pasar a conforme.
     datos_corregidos = dict(validacion["datos"])
+    datos_corregidos["cadena_observaciones_siif"] = (
+        "#$36-02-00-068-954610;CO1.PCCNTR.1234;supervisor@sena.edu.co#$"
+    )
+    datos_corregidos["correo_adquirente"] = "siifnacion.facturaelectronica@minhacienda.gov.co"
+    datos_corregidos["direccion_adquirente"] = "CL 57 8 69"
     datos_corregidos["subtotal"] = "200000"
     datos_corregidos["total"] = "200000"
     datos_corregidos["items"] = [
@@ -215,6 +220,22 @@ def test_flujo_completo_prefactura_validar_revalidar_excel_y_eliminar() -> None:
     )
     assert r_put.status_code == 200
     assert r_put.json()["validacion"]["veredicto"] == "conforme"
+
+    # Aplicar la prefactura conforme directamente al trámite de pago.
+    r_aplicar = cliente.post(
+        f"/api/analisis/an-1/prefacturas/{val_id}/aplicar-a-pago",
+        json={},
+    )
+    assert r_aplicar.status_code == 200
+    pago_data = r_aplicar.json()
+    assert pago_data["tramite_aplicado_id"]
+    tramite_aplicado = pago_data["tramites"][0]["tramite"]
+    assert tramite_aplicado["comunicacion_obligacion"]["numero_factura"] == "PF-101"
+    assert tramite_aplicado["comunicacion_obligacion"]["valor_antes_iva"] == "200000"
+    assert cliente.post(
+        "/api/analisis/an-1/prefacturas/pf-inexistente/aplicar-a-pago",
+        json={},
+    ).status_code == 404
 
     # Descargar comparativo en Excel.
     r_xlsx = cliente.get(f"/api/analisis/an-1/prefacturas/{val_id}/comparativo.xlsx")

@@ -101,6 +101,10 @@ class GuiaHitoPago:
     errores_frecuentes: tuple[str, ...]
     que_hacer_si_rechaza: str
     referencia_formato: str = ""
+    rol_proveedor: tuple[str, ...] = ()
+    rol_supervisor: tuple[str, ...] = ()
+    ruta_plataforma: str = ""
+    nota_plan_b: str = ""
 
 
 GUIA_REGISTRO_SIIF: tuple[PasoGuiaSiif, ...] = (
@@ -140,8 +144,8 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
     GuiaHitoPago(
         codigo="facturacion_proveedor",
         numero=1,
-        titulo="Facturación electrónica del proveedor",
-        objetivo="Evitar devoluciones pidiendo prefactura y asegurando los datos exactos del SENA.",
+        titulo="Prefactura y facturación electrónica",
+        objetivo="Revisar la prefactura antes de emitir y asegurar los datos exigidos por SIIF Nación.",
         acciones=(
             "Solicite la prefactura para revisión antes de la emisión oficial.",
             "Confirme NIT 899999034-1, dirección Calle 57 N° 8 - 69, Bogotá D.C.",
@@ -156,11 +160,28 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
             "Si la factura electrónica quedó mal emitida, solicite nota crédito o nota débito "
             "al proveedor antes de aprobarla en SIIF Nación."
         ),
+        rol_proveedor=(
+            "Enviar la prefactura (PDF) para tu revisión antes de emitir la factura electrónica.",
+            "Elaborar la factura mediante operador tecnológico autorizado con NIT 899999034-1 y dirección Calle 57 N° 8 - 69, Bogotá D.C.",
+            "Escribir tu correo institucional en «Datos del Emisor → correo» y siifnacion.facturaelectronica@minhacienda.gov.co en «Datos del Adquiriente → correo».",
+            "Poner en Notas u observaciones la cadena exacta #$36-02-00-068-954610;NoContrato;correo_supervisor#$.",
+            "Generar el contenedor electrónico ZIP (PDF + XML).",
+        ),
+        rol_supervisor=(
+            "Sube y valida aquí la prefactura antes de autorizar la emisión.",
+            "Verifica que la cadena #$...#$, el NIT, los precios (con o sin IVA) y las cantidades coincidan.",
+            "Si está conforme, pulsa «Usar esta prefactura en el trámite» y dale luz verde al proveedor.",
+            "Copia y envía el correo de instrucciones para evitar devoluciones en SIIF.",
+        ),
+        nota_plan_b=(
+            "Si la factura oficial se expidió con error, solicita de inmediato una Nota Crédito (NC) "
+            "o Nota Débito (ND) antes de aprobarla en SIIF Nación."
+        ),
     ),
     GuiaHitoPago(
         codigo="validacion_siif",
         numero=2,
-        titulo="Validación y aprobación en SIIF Nación",
+        titulo="Aprobar factura en SIIF Nación",
         objetivo="Aprobar o rechazar la factura antes de que venza el plazo de tres días.",
         acciones=(
             "Abra el validador SIIF con Microsoft Authenticator en la posición 36-02-00-068-954610.",
@@ -176,11 +197,27 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
             "Rechace en SIIF indicando el motivo exacto y pida corrección mediante nota crédito "
             "o nota débito; si no aparece en SIIF, el proveedor debe enviar el ZIP manual."
         ),
+        rol_proveedor=(
+            "Cargar la factura electrónica desde su operador tecnológico.",
+            "Si no te aparece en SIIF, enviar el ZIP (PDF + XML) a siifnacion.facturaelectronica@minhacienda.gov.co.",
+            "En el envío manual usar el asunto 36-02-00-068-954610;NoFactura;correo_supervisor y dejar el cuerpo del correo en blanco.",
+        ),
+        rol_supervisor=(
+            "Ingresa a validador.siifnacion.gov.co con Microsoft Authenticator (opción Usuarios externos).",
+            "Escoge la posición 36-02-00-068-954610 y amplía la fecha de inicio de búsqueda.",
+            "Revisa la factura y pulsa Aprobar (o Rechazar) antes de cumplir 3 días calendario.",
+            "Escribe siempre una observación clara (ej.: «La factura cumple con lo solicitado»).",
+        ),
+        ruta_plataforma="REC-RECEPCIÓN – GESTIONAR DOCUMENTOS ELECTRÓNICOS · Posición 36-02-00-068-954610",
+        nota_plan_b=(
+            "Si pasan 3 días sin gestión, SIIF acepta la factura tácitamente. Si no aparece en la "
+            "bandeja, pide al proveedor el envío manual del ZIP (PDF + XML) con el cuerpo vacío."
+        ),
     ),
     GuiaHitoPago(
         codigo="ingreso_almacen",
         numero=3,
-        titulo="Ingreso de bienes al almacén (GIL-F-010)",
+        titulo="Ingreso a almacén (GIL-F-010)",
         objetivo="Formalizar el recibo a satisfacción para que Almacén emita las notas de entrada.",
         acciones=(
             "Diligencie y firme el formato original GIL-F-010 con los bienes recibidos.",
@@ -196,6 +233,19 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
             "institucional de Almacén."
         ),
         referencia_formato="GIL-F-010",
+        rol_proveedor=(
+            "Entregar físicamente los bienes o elementos conforme a las especificaciones del contrato.",
+            "Esperar las notas de entrada que emite Almacén para incluirlas en el paquete GC_ de SECOP II.",
+        ),
+        rol_supervisor=(
+            "Completa y descarga el formato oficial GIL-F-010 (verifica cantidades y valores).",
+            "En Observaciones escribe los programas y números de fichas a los que se asignan los bienes.",
+            "Firma el acta y envía a lreyeso@sena.edu.co: factura, GIL-F-010 firmado, contrato SECOP II y oferta económica.",
+        ),
+        nota_plan_b=(
+            "Si el contrato es únicamente de servicios, este paso no aplica y puedes marcarlo "
+            "como «No aplica» para continuar directo al Paso 4."
+        ),
     ),
     GuiaHitoPago(
         codigo="paquetes_secop",
@@ -217,6 +267,21 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
             "proveedor vuelva a cargar el paquete corregido."
         ),
         referencia_formato="GRF-F-087",
+        rol_proveedor=(
+            "Subir en SECOP II exactamente 3 PDF unificados: FV_NoFactura_Doc_RP_MES_2026.pdf, GF_Doc_RP_MES_2026.pdf y GC_Doc_RP_MES_2026.pdf.",
+            "Mantener el orden oficial en GF_ (RP, RUT ≤ 180 d, seguridad social o parafiscales ≤ 30 d, contador/JCC, bancaria ≤ 30 d, recibo, GRF-F-087, factura).",
+            "Avisarte cuando los 3 archivos ya estén cargados en SECOP II.",
+        ),
+        rol_supervisor=(
+            "Diligencia y descarga el Excel GRF-F-087 con las notas de entrada de almacén.",
+            "Comprueba abajo la vigencia de RUT, parafiscales y certificación bancaria.",
+            "Revisa los 3 paquetes en SECOP II y apruébalos (o recházalos indicando el ajuste).",
+            "Si necesitas armar un PDF unificado, usa el ensamblador opcional de cada tarjeta.",
+        ),
+        nota_plan_b=(
+            "Si falta un soporte o está vencido, rechaza el paquete en SECOP II describiendo el "
+            "documento exacto que el proveedor debe corregir y volver a subir."
+        ),
     ),
     GuiaHitoPago(
         codigo="comunicacion_obligacion",
@@ -237,11 +302,19 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
             "Compromiso y vuelva a generar el formato GRF-F-089."
         ),
         referencia_formato="GRF-F-089",
+        rol_proveedor=(
+            "No realiza acciones en este paso; ya cargó los paquetes en SECOP II.",
+        ),
+        rol_supervisor=(
+            "Confirma valor antes de IVA, IVA, notas crédito/débito y total a pagar (si aplicaste la prefactura ya vienen precargados).",
+            "Verifica la Tabla No. 1 con dependencia, posición del gasto, fuente, recurso y situación CSF/SSF del RP.",
+            "Revisa el uso presupuestal y los datos de cuenta bancaria, y descarga el Word GRF-F-089.",
+        ),
     ),
     GuiaHitoPago(
         codigo="solicitud_subdireccion",
         numero=6,
-        titulo="Solicitud de inicio de trámite al Subdirector",
+        titulo="Enviar solicitud al Subdirector",
         objetivo="Radicar el correo formal con el asunto estándar y los cuatro soportes.",
         acciones=(
             "Use el asunto exacto CÓDIGO CENTRO_PAGO_BIENES Y SERVICIOS_DDMMMAAAA.",
@@ -255,6 +328,15 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
         que_hacer_si_rechaza=(
             "Subsanar la observación de Recursos Financieros o Subdirección y responder en el "
             "mismo hilo adjuntando únicamente la versión corregida."
+        ),
+        rol_proveedor=(
+            "Esperar el trámite de giro por parte de Recursos Financieros.",
+        ),
+        rol_supervisor=(
+            "Copia el asunto estándar (954610_PAGO_BIENES Y SERVICIOS_DDMMMAAAA) y el cuerpo del correo generado abajo.",
+            "Verifica que indique si es pago parcial o pago total y los 9 datos del contrato.",
+            "Adjunta los 4 archivos obligatorios: FV_, GF_, GC_ y GRF-F-089.",
+            "Envía el correo al Subdirector de Centro (Dr. Javier González Franco).",
         ),
     ),
 )

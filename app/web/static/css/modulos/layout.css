@@ -127,6 +127,21 @@
   color: var(--tinta-suave);
 }
 
+.barra-lateral__rotulo--grupo {
+  margin-top: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--borde);
+}
+
+.nav-vista--boton {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
 .barra-lateral__pie {
   margin-top: auto;
   padding-top: 0.8rem;

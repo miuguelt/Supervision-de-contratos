@@ -97,6 +97,9 @@ def test_prefactura_conforme_completa() -> None:
         nit_emisor="900.111.222-3",
         nit_adquirente="899999034-1",
         referencia_contrato="CO1.PCCNTR.5555",
+        cadena_observaciones_siif="#$36-02-00-068-954610;CO1.PCCNTR.5555;supervisor@sena.edu.co#$",
+        correo_adquirente="siifnacion.facturaelectronica@minhacienda.gov.co",
+        direccion_adquirente="CL 57 8 69 Bogotá D.C.",
         subtotal=Decimal("300000"),
         iva=Decimal("57000"),
         total=Decimal("357000"),
@@ -509,3 +512,129 @@ def test_excede_recibido_y_error_aritmetico_aislados_y_emparejamiento_sin_tokens
         recibida_id="rec-0",
     )
     assert res_elem_cero.comparaciones[0].cantidad_recibida is None
+
+
+def test_prefactura_con_iva_por_linea_equivale_a_precio_con_iva_del_contrato() -> None:
+    exp = Expediente(
+        numero_proceso="MC-RS-CGAO-032-2026",
+        numero_contrato="CO1.PCCNTR.10147763",
+        adjudicatario="Gran Comercializadora de Santander S.A.S.",
+        nit_adjudicatario="901.498.034-6",
+        valor_adjudicado=Decimal("15477104"),
+        items=(
+            ItemPrecio(
+                numero=1,
+                descripcion="Dinamómetro digital o mecánico para medición de fuerza de agarre de 0 a 90 kg",
+                unidad="UND",
+                cantidad=Decimal("1"),
+                precio_unitario_adjudicado=Decimal("170425"),
+            ),
+            ItemPrecio(
+                numero=2,
+                descripcion="Set de protección para béisbol con casco y guantes",
+                unidad="UND",
+                cantidad=Decimal("1"),
+                precio_unitario_adjudicado=Decimal("977500"),
+            ),
+        ),
+    )
+    datos = DatosPrefactura(
+        archivo="Factura-FV-2-268.pdf",
+        numero_prefactura="FV 268",
+        nit_emisor="901.498.034-6",
+        nit_adquirente="899.999.034-1",
+        referencia_contrato="CO1.PCCNTR.10147763",
+        cadena_observaciones_siif="#$36-02-00-068-954610;CO1.PCCNTR.10147763;mtejedorm@sena.edu.co#$",
+        correo_adquirente="siifnacion.facturaelectronica@minhacienda.gov.co",
+        direccion_adquirente="CL 57 8 69",
+        subtotal=Decimal("964642.86"),
+        iva=Decimal("183282.14"),
+        total=Decimal("1147925.00"),
+        items=(
+            ItemPrefactura(
+                numero=1,
+                descripcion="Dinamómetro digital o mecánico para medición de fuerza de agarre de 0 a 90 kg",
+                cantidad=Decimal("1"),
+                precio_unitario=Decimal("143214.29"),
+                porcentaje_iva=Decimal("19"),
+                valor_iva=Decimal("27210.71"),
+                total_linea=Decimal("170425.00"),
+            ),
+            ItemPrefactura(
+                numero=2,
+                descripcion="Set de protección para béisbol con casco y guantes",
+                cantidad=Decimal("1"),
+                precio_unitario=Decimal("821428.57"),
+                porcentaje_iva=Decimal("19"),
+                valor_iva=None,
+                total_linea=Decimal("977500.00"),
+            ),
+        ),
+    )
+    res = validar_prefactura(
+        identificador="pf-iva-ok",
+        datos=datos,
+        expediente=exp,
+        informe=InformeSupervision(),
+        bitacora=None,
+        gestion_pagos=None,
+        verificacion_entrega=None,
+        ahora=_ahora(),
+    )
+    assert res.veredicto is VeredictoPrefactura.CONFORME
+    assert res.hallazgos == ()
+    assert "precio unitario + IVA" in res.comparaciones[0].detalle
+
+
+def test_requisitos_siif_errores_y_advertencias() -> None:
+    exp = _expediente_base()
+    # PCI erróneo, correo adquirente distinto y dirección distinta.
+    datos_mal = DatosPrefactura(
+        numero_prefactura="PF-S1",
+        nit_emisor="900111222-3",
+        nit_adquirente="899999034-1",
+        referencia_contrato="CO1.PCCNTR.5555",
+        cadena_observaciones_siif="#$99-00-00-000-000000;CO1.PCCNTR.5555;sup@sena.edu.co#$",
+        correo_adquirente="otro@correo.com",
+        direccion_adquirente="Carrera 10 # 20-30",
+        items=(),
+    )
+    res_mal = validar_prefactura(
+        identificador="pf-s1",
+        datos=datos_mal,
+        expediente=exp,
+        informe=None,
+        bitacora=None,
+        gestion_pagos=None,
+        verificacion_entrega=None,
+        ahora=_ahora(),
+    )
+    assert res_mal.veredicto is VeredictoPrefactura.NO_CONFORME
+    codigos = {h.codigo for h in res_mal.hallazgos}
+    assert {"PF-SIIF-01", "PF-SIIF-02", "PF-SIIF-03"} <= codigos
+
+    # Cadena SIIF sin correo del supervisor en tercer campo.
+    datos_sin_correo = DatosPrefactura(
+        numero_prefactura="PF-S2",
+        nit_emisor="900111222-3",
+        nit_adquirente="899999034-1",
+        referencia_contrato="CO1.PCCNTR.5555",
+        cadena_observaciones_siif="#$36-02-00-068-954610;CO1.PCCNTR.5555;sin_correo#$",
+        correo_adquirente="siifnacion.facturaelectronica@minhacienda.gov.co",
+        direccion_adquirente="CL 57 8 69",
+        items=(),
+    )
+    res_sin_correo = validar_prefactura(
+        identificador="pf-s2",
+        datos=datos_sin_correo,
+        expediente=exp,
+        informe=None,
+        bitacora=None,
+        gestion_pagos=None,
+        verificacion_entrega=None,
+        ahora=_ahora(),
+    )
+    assert any(
+        h.codigo == "PF-SIIF-01" and "correo" in h.titulo.lower()
+        for h in res_sin_correo.hallazgos
+    )

@@ -127,6 +127,7 @@ momento y la aplicación la rehace sola.
 |---|---|---|
 | `SUPERVISION_PUERTO` | Puerto del servidor local | `8065` |
 | `SUPERVISION_PRECALENTAR_CONTRATOS` | Contratos recientes que dejan listo su inventario de documentos al arrancar, en segundo plano; con `0` ninguno | `3` |
+| `SUPERVISION_PRECALENTAR_EJEMPLO` | Lee al arrancar, en segundo plano, el expediente de ejemplo de `doc/`; con `0` se lee cuando alguien lo abre | `true` |
 | `SUPERVISION_CACHE_VISTAS` | Carpeta donde se guarda la vista previa ya extraída de cada documento; vacía apaga la caché y cada apertura vuelve a leer el archivo | `datos/cache/vistas-previas` |
 | `SUPERVISION_RESPALDO_SINCRONO` | Con `1`, respalda dentro de la petición que mutó en vez de en segundo plano | sin valor |
 | `SUPERVISION_RECARGA_AUTOMATICA` | Con `1`, `start.py` arranca uvicorn con `--reload` para desarrollar | sin valor |

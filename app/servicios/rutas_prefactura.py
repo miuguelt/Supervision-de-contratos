@@ -7,7 +7,8 @@ import tempfile
 import threading
 import uuid
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any, Callable
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -15,6 +16,10 @@ from fastapi.responses import Response
 
 from app.adaptadores.serializacion import a_dict, desde_dict
 from app.dominio.reporte_items import consolidar_items_contrato
+from app.dominio.tramite_pago import (
+    precargar_tramite_pago,
+    sincronizar_pagos_en_informe,
+)
 from app.dominio.validacion_prefactura import (
     DatosPrefactura,
     validar_prefactura,
@@ -24,6 +29,7 @@ from app.servicios.generador_excel_items import (
     generar_excel_items_contrato,
     generar_excel_validacion_prefactura,
 )
+from app.servicios.rutas_pagos import _serializar_gestion
 
 _CANDADO_PREFACTURAS = threading.RLock()
 _MEDIA_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -248,5 +254,112 @@ def crear_router_prefactura(
             media_type=_MEDIA_XLSX,
             headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
         )
+
+    @router.post("/api/analisis/{clave}/prefacturas/{validacion_id}/aplicar-a-pago")
+    def aplicar_prefactura_a_pago(
+        clave: str,
+        validacion_id: str,
+        cuerpo: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload = cuerpo or {}
+        pago_id_solicitado = str(payload.get("pago_id") or "").strip()
+        with _CANDADO_PREFACTURAS:
+            guardado = buscar(clave)
+            resultado = next(
+                (
+                    v
+                    for v in guardado.gestion_pagos.validaciones_prefactura
+                    if v.identificador == validacion_id
+                ),
+                None,
+            )
+            if resultado is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="No se encontró la validación de prefactura indicada.",
+                )
+            datos_pf = resultado.datos
+            gestion = guardado.gestion_pagos
+            ahora = datetime.now(timezone.utc)
+            hoy = date.today()
+            tramites = list(gestion.tramites)
+            idx_destino = -1
+            if pago_id_solicitado:
+                idx_destino = next(
+                    (i for i, t in enumerate(tramites) if t.identificador == pago_id_solicitado),
+                    -1,
+                )
+            elif tramites:
+                idx_destino = 0
+
+            if idx_destino < 0:
+                siguiente = max((t.numero_pago for t in tramites), default=0) + 1
+                destino = precargar_tramite_pago(
+                    guardado.expediente,
+                    guardado.informe,
+                    guardado.verificacion_entrega,
+                    numero_pago=siguiente,
+                    hoy=hoy,
+                    ahora=ahora,
+                )
+                destino = replace(destino, identificador=f"pago-{siguiente}-{uuid.uuid4().hex[:6]}")
+                tramites.append(destino)
+                idx_destino = len(tramites) - 1
+
+            actual = tramites[idx_destino]
+            numero_factura = (datos_pf.numero_prefactura or "").strip()
+            valor_antes_iva = (
+                datos_pf.subtotal
+                if datos_pf.subtotal is not None
+                else actual.comunicacion_obligacion.valor_antes_iva
+            )
+            valor_iva = (
+                datos_pf.iva
+                if datos_pf.iva is not None
+                else actual.comunicacion_obligacion.valor_iva
+            )
+            valor_total = (
+                datos_pf.total
+                if datos_pf.total is not None
+                else (valor_antes_iva + valor_iva if valor_antes_iva is not None else actual.acta_recibo.valor_total)
+            )
+            com = replace(
+                actual.comunicacion_obligacion,
+                numero_factura=numero_factura or actual.comunicacion_obligacion.numero_factura,
+                valor_antes_iva=valor_antes_iva if valor_antes_iva is not None else Decimal("0"),
+                valor_iva=valor_iva if valor_iva is not None else Decimal("0"),
+            )
+            rel = replace(
+                actual.relacion_almacen,
+                numero_factura=numero_factura or actual.relacion_almacen.numero_factura,
+                fecha_factura=datos_pf.fecha or actual.relacion_almacen.fecha_factura,
+                iva=valor_iva if valor_iva is not None else actual.relacion_almacen.iva,
+            )
+            acta = replace(
+                actual.acta_recibo,
+                valor_total=valor_total if valor_total is not None else actual.acta_recibo.valor_total,
+            )
+            actualizado = replace(
+                actual,
+                factura_seleccionada=numero_factura or actual.factura_seleccionada,
+                comunicacion_obligacion=com,
+                relacion_almacen=rel,
+                acta_recibo=acta,
+                actualizado_en=ahora,
+            )
+            tramites[idx_destino] = actualizado
+            guardado.gestion_pagos = replace(gestion, tramites=tuple(tramites))
+            guardado.informe = sincronizar_pagos_en_informe(
+                guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
+            )
+            aviso = persistir(guardado)
+            respuesta = _serializar_gestion(
+                guardado,
+                hoy,
+                aviso,
+                informe_sincronizado=True,
+            )
+            respuesta["tramite_aplicado_id"] = actualizado.identificador
+            return respuesta
 
     return router

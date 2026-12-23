@@ -2247,8 +2247,8 @@ def test_copiloto_supervisor_y_guias_operativas_por_paso(pagina) -> None:
     assert pagina.is_visible("#copiloto-contrato")
     assert pagina.locator("#hallazgos .hallazgo__acciones button").count() > 0
 
-    # Salto por misión rápida del copiloto a Informe mensual
-    pagina.click("#copiloto-contrato [data-mision='informe']")
+    # Salto por navegación agrupada por misiones a Hacer informe
+    pagina.click(".nav-vista[data-vista-destino='vista-informe']")
     pagina.wait_for_selector("#vista-informe:not([hidden])", timeout=10000)
 
     # Paso 4: Subpestañas con indicadores vivos y navegación entre bloques
@@ -2265,6 +2265,9 @@ def test_copiloto_supervisor_y_guias_operativas_por_paso(pagina) -> None:
 
     # Paso 6: Lista de chequeo anti-devolución visible con 4 controles
     _ir_a_vista(pagina, "vista-pago")
-    pagina.wait_for_selector(".pago-checklist-radicacion", timeout=15000)
+    pagina.wait_for_selector(".pago-checklist-radicacion", state="attached", timeout=15000)
+    control_det = pagina.locator("details:has(.pago-checklist-radicacion)")
+    if control_det.count() > 0:
+        control_det.locator("summary").click()
     assert pagina.locator(".pago-checklist-item").count() == 4
     assert "de 4 listos" in pagina.inner_text(".pago-checklist-radicacion")

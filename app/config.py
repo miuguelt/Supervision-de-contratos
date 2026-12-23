@@ -180,6 +180,11 @@ class Configuracion:
     precalentar_contratos: int = field(
         default_factory=lambda: max(0, _entero("SUPERVISION_PRECALENTAR_CONTRATOS", 3))
     )
+    # Si el arranque lee en segundo plano el expediente de ejemplo de ``doc/``. La suite lo
+    # apaga: cada cliente de prueba repetía esa lectura y le quitaba el procesador a las demás.
+    precalentar_ejemplo: bool = field(
+        default_factory=lambda: _booleano("SUPERVISION_PRECALENTAR_EJEMPLO", True)
+    )
     auth_obligatoria: bool = field(
         default_factory=lambda: _booleano("SUPERVISION_AUTH_OBLIGATORIA", False)
     )

@@ -109,6 +109,8 @@ def servidor(tmp_path_factory) -> Iterator[str]:
             "SUPERVISION_FUENTES_HABILITADAS": "",
             "SUPERVISION_IA_PROVEEDOR": "ninguno",
             "SUPERVISION_PG_PUERTO": "1",
+            # La interfaz sí abre el ejemplo: el servidor debe tenerlo leído antes de medir.
+            "SUPERVISION_PRECALENTAR_EJEMPLO": "1",
             "PYTHONPATH": raiz,
             "PYTHONIOENCODING": "utf-8",
         }

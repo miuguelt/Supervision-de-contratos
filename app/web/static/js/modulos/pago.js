@@ -238,6 +238,23 @@ async function marcarSiifRegistrado(valor) {
   }
 }
 
+const ORDEN_HITOS = [
+  "facturacion_proveedor",
+  "validacion_siif",
+  "ingreso_almacen",
+  "paquetes_secop",
+  "comunicacion_obligacion",
+  "solicitud_subdireccion",
+];
+
+function abrirModalAdicionDesdePago(valor, nombre) {
+  if (typeof window.abrirModalAceptarAdicion === "function") {
+    window.abrirModalAceptarAdicion({ valor, nombre });
+    return;
+  }
+  irABloqueInforme("bloque-modificacion", "#boton-mod-formalizar");
+}
+
 function renderizarSaldoAcumulado(saldo, modPendiente = null) {
   if (!saldo) return "";
   const clase = saldo.excede_valor_vigente ? "pago-saldo--alerta" : "";
@@ -246,13 +263,18 @@ function renderizarSaldoAcumulado(saldo, modPendiente = null) {
         <div class="pago-aviso-adicion__texto">
           <p class="prosa">
             Tienes una <strong>${escaparHtml(modPendiente.nombre || "adición")}</strong> por
-            <strong>${formatearMoneda(modPendiente.valor)}</strong> en estado
-            <em>Solicitud previa</em>. Mientras no la aceptes y formalices, este saldo solo muestra el valor sin sumar la adición.
+            <strong>${formatearMoneda(modPendiente.valor)}</strong> pendiente de aceptar.
+            Mientras esté en solicitud previa, este saldo no la incluye.
           </p>
         </div>
-        <button type="button" class="boton boton--compacto boton--aceptar" data-accion-pago="ir-formalizar-adicion">
-          Ir a aceptar y formalizar adición
-        </button>
+        <div class="acciones">
+          <button type="button" class="boton boton--compacto boton--aceptar" data-accion-pago="aceptar-adicion-modal">
+            Aceptar adición ahora
+          </button>
+          <button type="button" class="boton boton--compacto" data-accion-pago="ir-formalizar-adicion">
+            Ver detalle
+          </button>
+        </div>
       </div>`
     : "";
   return `
@@ -448,19 +470,41 @@ function renderizarAsistenteSiif(catalogos, registrado) {
 
 function renderizarGuiaHito(guia) {
   if (!guia) return "";
-  return `
-    <details class="pago-guia-contextual region-prosa">
-      <summary>Qué hacer en este paso y errores frecuentes</summary>
-      <p class="prosa" style="margin-top:0.5rem;">${escaparHtml(guia.objetivo)}</p>
-      <div class="pago-guia-grid">
-        <div>
-          <h4>Acciones clave</h4>
-          <ul>${(guia.acciones || []).map((a) => `<li>${escaparHtml(a)}</li>`).join("")}</ul>
+  const colsRol = (guia.rol_proveedor && guia.rol_proveedor.length) || (guia.rol_supervisor && guia.rol_supervisor.length)
+    ? `<div class="pago-roles-grid">
+        <div class="pago-rol-tarjeta pago-rol-tarjeta--proveedor">
+          <h4>Qué hace el proveedor</h4>
+          <ul>${(guia.rol_proveedor || []).map((a) => `<li>${escaparHtml(a)}</li>`).join("")}</ul>
         </div>
+        <div class="pago-rol-tarjeta pago-rol-tarjeta--supervisor">
+          <h4>Qué haces tú ahora</h4>
+          <ul>${(guia.rol_supervisor || []).map((a) => `<li>${escaparHtml(a)}</li>`).join("")}</ul>
+        </div>
+      </div>`
+    : "";
+  const rutaHtml = guia.ruta_plataforma
+    ? `<p class="prosa pago-ruta-plataforma"><strong>Ruta exacta:</strong> ${escaparHtml(guia.ruta_plataforma)}</p>`
+    : "";
+  const planBHtml = guia.nota_plan_b
+    ? `<p class="prosa pago-nota-planb"><strong>Importante:</strong> ${escaparHtml(guia.nota_plan_b)}</p>`
+    : "";
+  return `
+    <section class="pago-guia-activa region-prosa" aria-label="Guía del paso actual">
+      <p class="prosa pago-guia-objetivo">${escaparHtml(guia.objetivo)}</p>
+      ${rutaHtml}
+      ${colsRol}
+      ${planBHtml}
+    </section>
+    <details class="pago-guia-contextual region-prosa">
+      <summary>Errores frecuentes y qué hacer si rechazan este paso</summary>
+      <div class="pago-guia-grid" style="margin-top:0.55rem;">
         <div>
           <h4>Errores frecuentes</h4>
           <ul>${(guia.errores_frecuentes || []).map((e) => `<li>${escaparHtml(e)}</li>`).join("")}</ul>
-          <p class="prosa"><strong>En caso de rechazo:</strong> ${escaparHtml(guia.que_hacer_si_rechaza)}</p>
+        </div>
+        <div>
+          <h4>En caso de rechazo</h4>
+          <p class="prosa">${escaparHtml(guia.que_hacer_si_rechaza)}</p>
         </div>
       </div>
     </details>`;
@@ -549,7 +593,7 @@ function renderizarPaquetesSecop(resumen) {
     </div>`;
 }
 
-function renderizarContenidoHito(resumen, guia) {
+function renderizarContenidoHito(resumen, guia, prefacturaHtml = "") {
   const { tramite, correos, plazo_siif: plazo, pendientes, total_pago: totalPago } = resumen;
   const catalogos = datosPagos.catalogos || {};
   const clave = claveContratoActual();
@@ -559,10 +603,13 @@ function renderizarContenidoHito(resumen, guia) {
     codigo: hitoActivo,
     estado: "pendiente",
   };
+  const idxActual = ORDEN_HITOS.indexOf(hitoActivo);
+  const anteriorCodigo = idxActual > 0 ? ORDEN_HITOS[idxActual - 1] : "";
+  const siguienteCodigo = idxActual >= 0 && idxActual < ORDEN_HITOS.length - 1 ? ORDEN_HITOS[idxActual + 1] : "";
   const controlEstado = `
-    <div class="pago-opciones-linea" style="margin-bottom:0.85rem;">
+    <div class="pago-opciones-linea pago-estado-barra">
       <label class="campo">
-        <span>Estado de este hito</span>
+        <span>Estado de este paso</span>
         <select data-hito-estado="${escaparHtml(hitoActivo)}">
           <option value="pendiente" ${regHito.estado === "pendiente" ? "selected" : ""}>Pendiente</option>
           <option value="en_curso" ${regHito.estado === "en_curso" ? "selected" : ""}>En curso</option>
@@ -576,25 +623,29 @@ function renderizarContenidoHito(resumen, guia) {
   let cuerpo = "";
   if (hitoActivo === "facturacion_proveedor") {
     cuerpo = `
-      <div class="pago-form-grid" style="margin-bottom:0.75rem;">
-        <label class="campo">
-          <span>Posición PCI del Centro</span>
-          <input type="text" data-tramite-campo="pci" value="${escaparHtml(tramite.pci)}">
-        </label>
-        <label class="campo">
-          <span>Número de factura</span>
-          <input type="text" data-formato="comunicacion_obligacion" data-campo="numero_factura" value="${escaparHtml(tramite.comunicacion_obligacion.numero_factura)}">
-        </label>
-      </div>
-      <p class="prosa"><strong>Cadena exacta para Notas u observaciones de la factura:</strong></p>
-      <div class="pago-campo-copiable" style="margin:0.45rem 0;">
-        <code>${escaparHtml(correos.cadena_observaciones_siif)}</code>
-        <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.cadena_observaciones_siif)}">Copiar cadena</button>
-      </div>
-      <p class="prosa"><strong>Asunto si el proveedor envía el ZIP manualmente:</strong></p>
-      <div class="pago-campo-copiable" style="margin:0.45rem 0;">
-        <code>${escaparHtml(correos.asunto_envio_manual_siif)}</code>
-        <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.asunto_envio_manual_siif)}">Copiar asunto</button>
+      ${prefacturaHtml}
+      <div class="pago-subbloque region-prosa">
+        <h3>Datos obligatorios para la factura electrónica</h3>
+        <div class="pago-form-grid" style="margin-bottom:0.75rem;">
+          <label class="campo">
+            <span>Posición PCI del Centro</span>
+            <input type="text" data-tramite-campo="pci" value="${escaparHtml(tramite.pci)}">
+          </label>
+          <label class="campo">
+            <span>Número de factura</span>
+            <input type="text" data-formato="comunicacion_obligacion" data-campo="numero_factura" value="${escaparHtml(tramite.comunicacion_obligacion.numero_factura)}">
+          </label>
+        </div>
+        <p class="prosa"><strong>Cadena exacta para Notas u observaciones de la factura:</strong></p>
+        <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+          <code>${escaparHtml(correos.cadena_observaciones_siif)}</code>
+          <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.cadena_observaciones_siif)}">Copiar cadena</button>
+        </div>
+        <p class="prosa"><strong>Asunto si el proveedor envía el ZIP manualmente:</strong></p>
+        <div class="pago-campo-copiable" style="margin:0.45rem 0;">
+          <code>${escaparHtml(correos.asunto_envio_manual_siif)}</code>
+          <button type="button" class="boton boton--compacto" data-copiar-texto="${escaparHtml(correos.asunto_envio_manual_siif)}">Copiar asunto</button>
+        </div>
       </div>
       ${renderizarBloqueCorreo("Correo de instrucciones al proveedor", correos.proveedor_siif, "proveedor")}`;
   } else if (hitoActivo === "validacion_siif") {
@@ -634,14 +685,25 @@ function renderizarContenidoHito(resumen, guia) {
     cuerpo = renderizarBloqueCorreo("Correo de solicitud de pago al Subdirector", correos.subdirector, "subdirector");
   }
 
+  const navPie = `
+    <div class="pago-hito-pie">
+      ${anteriorCodigo ? `<button type="button" class="boton" data-hito-codigo="${anteriorCodigo}">← Paso anterior</button>` : "<span></span>"}
+      <div class="acciones">
+        ${siguienteCodigo
+          ? `<button type="button" class="boton boton--principal" data-accion-pago="completar-y-avanzar" data-siguiente-hito="${siguienteCodigo}">Marcar paso listo y continuar →</button>`
+          : `<button type="button" class="boton boton--principal" data-accion-pago="completar-hito">Marcar trámite completado</button>`}
+      </div>
+    </div>`;
+
   return `
     <section class="tarjeta pago-hito-panel">
       <div class="tarjeta__cabeza">
-        <h2>${guia ? `${guia.numero}. ${escaparHtml(guia.titulo)}` : "Hito de pago"}</h2>
+        <h2>${guia ? `Paso ${guia.numero} de 6: ${escaparHtml(guia.titulo)}` : "Paso de pago"}</h2>
       </div>
       ${renderizarGuiaHito(guia)}
-      ${controlEstado}
       ${cuerpo}
+      ${controlEstado}
+      ${navPie}
     </section>`;
 }
 
@@ -668,22 +730,30 @@ export function pintarPagos() {
 
   const claveActual = claveContratoActual();
   const prefacturaHtml = renderizarSeccionPrefactura(datosPagos, claveActual);
-  const barraExcel = `<div class="acciones pago-acciones-superiores">
-    <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(claveActual)}/items.xlsx">Descargar ítems (.xlsx)</a>
-  </div>`;
+  const utilidadesHtml = `
+    <div class="pago-utilidades-barra">
+      <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(claveActual)}/items.xlsx">Descargar ítems (.xlsx)</a>
+      <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">Instructivo pagos 2026 (PDF)</a>
+      <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">Instructivo SIIF (PDF)</a>
+    </div>
+    <div class="pago-secundarios">
+      ${asistente}
+      ${perfilHtml}
+    </div>`;
 
   if (!datosPagos.tramites.length) {
     contenedor.innerHTML = `
-      ${barraExcel}
-      ${asistente}
-      ${perfilHtml}
       ${saldoHtml}
       ${checklistHtml}
-      ${prefacturaHtml}
-      <div class="pago-vacio">
+      <section class="tarjeta pago-vacio">
+        <h2>Inicia tu trámite de pago paso a paso</h2>
         <p class="prosa">Este contrato todavía no tiene trámites de pago creados. Se sugiere naturaleza <strong>${escaparHtml(datosPagos.naturaleza_sugerida)}</strong>.</p>
-        <button type="button" class="boton boton--principal" data-accion-pago="nuevo">+ Iniciar primer trámite de pago</button>
-      </div>`;
+        <div class="acciones" style="justify-content:center;">
+          <button type="button" class="boton boton--principal" data-accion-pago="nuevo">+ Iniciar primer trámite de pago</button>
+        </div>
+      </section>
+      ${prefacturaHtml}
+      ${utilidadesHtml}`;
     return;
   }
 
@@ -701,9 +771,10 @@ export function pintarPagos() {
   const navHitos = guias
     .map((g) => {
       const reg = (tramite.hitos || []).find((h) => h.codigo === g.codigo) || { estado: "pendiente" };
+      const marca = reg.estado === "completado" ? "✓" : reg.estado === "no_aplica" ? "—" : String(g.numero);
       return `
-        <button type="button" class="pago-hito-tab ${g.codigo === hitoActivo ? "pago-hito-tab--activa" : ""}" data-hito-codigo="${escaparHtml(g.codigo)}">
-          <span class="pago-hito-tab__num">Hito ${g.numero}</span>
+        <button type="button" class="pago-hito-tab ${g.codigo === hitoActivo ? "pago-hito-tab--activa" : ""} pago-hito-tab--${escaparHtml(reg.estado)}" data-hito-codigo="${escaparHtml(g.codigo)}">
+          <span class="pago-hito-tab__num">${escaparHtml(marca)}</span>
           <span class="pago-hito-tab__titulo">${escaparHtml(g.titulo)}</span>
           <span class="pago-estado-badge pago-estado-badge--${escaparHtml(reg.estado)}">${escaparHtml(reg.estado.replace("_", " "))}</span>
         </button>`;
@@ -713,54 +784,59 @@ export function pintarPagos() {
   const meses = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 
   contenedor.innerHTML = `
-    ${barraExcel}
-    ${asistente}
-    ${perfilHtml}
-    ${saldoHtml}
-    ${checklistHtml}
-    ${prefacturaHtml}
     <section class="tarjeta pago-cabecera">
       <div class="pago-selector-fila">
         <div class="pago-pestanas">${pestanas}</div>
         <button type="button" class="boton boton--principal boton--compacto" data-accion-pago="nuevo">+ Nuevo pago</button>
         <button type="button" class="boton boton--compacto" data-accion-pago="eliminar">Eliminar pago</button>
       </div>
-      ${renderizarFuentesTramite(tramite, datosPagos.facturas_expediente, datosPagos.recibidas_entrega)}
-      <div class="pago-meta-grid">
-        <label class="campo">
-          <span>Naturaleza del contrato</span>
-          <select data-tramite-campo="naturaleza">
-            <option value="bienes" ${tramite.naturaleza === "bienes" ? "selected" : ""}>Bienes</option>
-            <option value="servicios" ${tramite.naturaleza === "servicios" ? "selected" : ""}>Servicios</option>
-            <option value="mixto" ${tramite.naturaleza === "mixto" ? "selected" : ""}>Mixto</option>
-          </select>
-        </label>
-        <label class="campo">
-          <span>Tipo de pago</span>
-          <select data-tramite-campo="tipo_pago">
-            <option value="parcial" ${tramite.tipo_pago === "parcial" ? "selected" : ""}>Parcial</option>
-            <option value="total" ${tramite.tipo_pago === "total" ? "selected" : ""}>Total</option>
-          </select>
-        </label>
-        <label class="campo">
-          <span>Mes de cobro</span>
-          <select data-tramite-campo="mes_cobro">
-            ${meses.map((m) => `<option value="${m}" ${tramite.mes_cobro === m ? "selected" : ""}>${m}</option>`).join("")}
-          </select>
-        </label>
-        <label class="campo">
-          <span>Año de cobro</span>
-          <input type="number" data-tramite-campo="anio_cobro" value="${escaparHtml(tramite.anio_cobro)}">
-        </label>
-      </div>
-      <div class="pago-opciones-linea">
-        <label class="pago-check"><input type="checkbox" data-tramite-check="es_primer_desembolso" ${tramite.es_primer_desembolso ? "checked" : ""}><span>Primer desembolso</span></label>
-        <label class="pago-check"><input type="checkbox" data-tramite-check="incluye_modificacion" ${tramite.incluye_modificacion ? "checked" : ""}><span>Incluye modificación / cambio de cuenta</span></label>
-        <label class="pago-check"><input type="checkbox" data-tramite-check="es_persona_juridica" ${tramite.es_persona_juridica ? "checked" : ""}><span>Persona jurídica</span></label>
-      </div>
+      <details class="pago-guia-contextual pago-config-detalle">
+        <summary>Configuración del pago y fuentes (${escaparHtml(tramite.naturaleza)} · ${escaparHtml(tramite.tipo_pago)} · ${escaparHtml(tramite.mes_cobro)} ${tramite.anio_cobro})</summary>
+        <div style="margin-top:0.65rem;">
+          ${renderizarFuentesTramite(tramite, datosPagos.facturas_expediente, datosPagos.recibidas_entrega)}
+          <div class="pago-meta-grid">
+            <label class="campo">
+              <span>Naturaleza del contrato</span>
+              <select data-tramite-campo="naturaleza">
+                <option value="bienes" ${tramite.naturaleza === "bienes" ? "selected" : ""}>Bienes</option>
+                <option value="servicios" ${tramite.naturaleza === "servicios" ? "selected" : ""}>Servicios</option>
+                <option value="mixto" ${tramite.naturaleza === "mixto" ? "selected" : ""}>Mixto</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Tipo de pago</span>
+              <select data-tramite-campo="tipo_pago">
+                <option value="parcial" ${tramite.tipo_pago === "parcial" ? "selected" : ""}>Parcial</option>
+                <option value="total" ${tramite.tipo_pago === "total" ? "selected" : ""}>Total</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Mes de cobro</span>
+              <select data-tramite-campo="mes_cobro">
+                ${meses.map((m) => `<option value="${m}" ${tramite.mes_cobro === m ? "selected" : ""}>${m}</option>`).join("")}
+              </select>
+            </label>
+            <label class="campo">
+              <span>Año de cobro</span>
+              <input type="number" data-tramite-campo="anio_cobro" value="${escaparHtml(tramite.anio_cobro)}">
+            </label>
+          </div>
+          <div class="pago-opciones-linea">
+            <label class="pago-check"><input type="checkbox" data-tramite-check="es_primer_desembolso" ${tramite.es_primer_desembolso ? "checked" : ""}><span>Primer desembolso</span></label>
+            <label class="pago-check"><input type="checkbox" data-tramite-check="incluye_modificacion" ${tramite.incluye_modificacion ? "checked" : ""}><span>Incluye modificación / cambio de cuenta</span></label>
+            <label class="pago-check"><input type="checkbox" data-tramite-check="es_persona_juridica" ${tramite.es_persona_juridica ? "checked" : ""}><span>Persona jurídica</span></label>
+          </div>
+        </div>
+      </details>
     </section>
-    <nav class="pago-hitos-nav" aria-label="Hitos del trámite de pago">${navHitos}</nav>
-    ${renderizarContenidoHito(resumen, guiaActiva)}
+    ${saldoHtml}
+    <nav class="pago-hitos-nav" aria-label="Pasos del trámite de pago">${navHitos}</nav>
+    ${renderizarContenidoHito(resumen, guiaActiva, prefacturaHtml)}
+    <details class="pago-guia-contextual pago-config-detalle" style="margin-top:0.85rem;">
+      <summary>Control previo para evitar devoluciones</summary>
+      <div style="margin-top:0.65rem;">${checklistHtml}</div>
+    </details>
+    ${utilidadesHtml}
   `;
 }
 
@@ -854,9 +930,20 @@ export function conectarEventosPagos() {
     const btn = ev.target.closest("button");
     if (!btn) return;
     if (btn.dataset.pfAccion || btn.dataset.pfSeleccionar || btn.dataset.pfEliminarItem !== undefined) {
+      const ctxPref = Object.assign({}, datosPagos || {}, {
+        tramiteActivoId: pagoActivoId,
+        onAplicarAPago: async (data) => {
+          datosPagos = data;
+          if (data.tramite_aplicado_id) pagoActivoId = data.tramite_aplicado_id;
+          hitoActivo = "validacion_siif";
+          if (data.informe_sincronizado) await refrescarInformeEnMemoria(claveContratoActual());
+          pintarPagos();
+          actualizarInsigniaMenu();
+        },
+      });
       manejarAccionPrefactura(ev, {
         obtenerClave: claveContratoActual,
-        datosPagos,
+        datosPagos: ctxPref,
         actualizarLista: (lista) => {
           if (datosPagos) datosPagos.validaciones_prefactura = lista;
         },
@@ -900,7 +987,22 @@ export function conectarEventosPagos() {
     }
     const accion = btn.dataset.accionPago;
     if (accion === "nuevo") crearNuevoPago();
+    else if (accion === "aceptar-adicion-modal") {
+      const mod = datosPagos && datosPagos.modificacion_pendiente;
+      abrirModalAdicionDesdePago(mod ? mod.valor : "", mod ? mod.nombre : "");
+    }
     else if (accion === "ir-formalizar-adicion") irABloqueInforme("bloque-modificacion", "#boton-mod-formalizar");
+    else if (accion === "completar-y-avanzar" && resumen) {
+      const item = (resumen.tramite.hitos || []).find((h) => h.codigo === hitoActivo);
+      if (item && item.estado !== "no_aplica") item.estado = "completado";
+      hitoActivo = btn.dataset.siguienteHito || hitoActivo;
+      guardarPagoActual({ silencioso: true });
+    }
+    else if (accion === "completar-hito" && resumen) {
+      const item = (resumen.tramite.hitos || []).find((h) => h.codigo === hitoActivo);
+      if (item) item.estado = "completado";
+      guardarPagoActual();
+    }
     else if (accion === "ir-entrega") mostrarVista("vista-entrega");
     else if (accion === "ir-garantias") irABloqueInforme("bloque-garantias");
     else if (accion === "ir-informe") irABloqueInforme("bloque-aspectos");
