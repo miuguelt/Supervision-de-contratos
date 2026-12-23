@@ -423,3 +423,119 @@ def test_la_proyeccion_del_acta_no_consulta_el_reloj_del_sistema() -> None:
     fuente = inspect.getsource(entrega_acta)
     for prohibido in ("datetime.now", "date.today", "time.time", "utcnow"):
         assert prohibido not in fuente, prohibido
+
+
+def test_por_defecto_la_proyeccion_agrupa_en_por_entregar_parciales_y_entregados() -> None:
+    """El orden operativo muestra primero lo que falta, luego lo parcial y al final lo recibido."""
+    from app.dominio.entrega_acta import GrupoActa
+
+    verificacion = VerificacionEntrega(
+        elementos=(
+            _elemento("e1", 1, recibida="10", estado=EstadoElementoEntrega.RECIBIDO),
+            _elemento("e2", 2, recibida="4", estado=EstadoElementoEntrega.PARCIAL),
+            _elemento("e3", 3, estado=EstadoElementoEntrega.PENDIENTE),
+        )
+    )
+    proyeccion = proyectar_acta(verificacion)
+    assert proyeccion.grupo is GrupoActa.AGRUPADO
+    assert [g.clave for g in proyeccion.grupos] == ["por_entregar", "parciales", "entregados"]
+    assert [g.lineas[0].identificador for g in proyeccion.grupos] == ["e3", "e2", "e1"]
+    assert proyeccion.mostrar_firmas is True
+
+
+def test_el_filtro_por_entregar_incluye_pendientes_y_parciales_y_oculta_firmas() -> None:
+    """«Por entregar» es una lista de saldo pendiente, no un acta firmable."""
+    verificacion = VerificacionEntrega(
+        elementos=(
+            _elemento("e1", 1, recibida="10", estado=EstadoElementoEntrega.RECIBIDO),
+            _elemento("e2", 2, recibida="4", estado=EstadoElementoEntrega.PARCIAL),
+            _elemento("e3", 3, estado=EstadoElementoEntrega.PENDIENTE),
+        )
+    )
+    proyeccion = proyectar_acta(verificacion, grupo="por_entregar")
+    assert [linea.identificador for linea in proyeccion.lineas] == ["e2", "e3"]
+    assert len(proyeccion.grupos) == 1
+    assert proyeccion.grupos[0].clave == "por_entregar"
+    assert proyeccion.mostrar_firmas is False
+
+
+def test_el_filtro_entregados_incluye_solo_completos_y_conserva_firmas() -> None:
+    """Solo los recibidos completos integran el reporte de entregados."""
+    verificacion = VerificacionEntrega(
+        elementos=(
+            _elemento("e1", 1, recibida="10", estado=EstadoElementoEntrega.RECIBIDO),
+            _elemento("e2", 2, recibida="4", estado=EstadoElementoEntrega.PARCIAL),
+            _elemento("e3", 3, estado=EstadoElementoEntrega.PENDIENTE),
+        )
+    )
+    proyeccion = proyectar_acta(verificacion, grupo="entregados")
+    assert [linea.identificador for linea in proyeccion.lineas] == ["e1"]
+    assert len(proyeccion.grupos) == 1
+    assert proyeccion.grupos[0].clave == "entregados"
+    assert proyeccion.mostrar_firmas is True
+
+
+def test_el_modo_todos_conserva_la_lista_corrida_por_numero() -> None:
+    """La opción «todos» devuelve una sola sección corrida, como el informe anterior."""
+    verificacion = VerificacionEntrega(
+        elementos=(
+            _elemento("e1", 1, recibida="10", estado=EstadoElementoEntrega.RECIBIDO),
+            _elemento("e2", 2, estado=EstadoElementoEntrega.PENDIENTE),
+        )
+    )
+    proyeccion = proyectar_acta(verificacion, grupo="todos")
+    assert len(proyeccion.grupos) == 1
+    assert proyeccion.grupos[0].clave == "todos"
+    assert [linea.identificador for linea in proyeccion.grupos[0].lineas] == ["e1", "e2"]
+    assert proyeccion.mostrar_firmas is True
+
+
+def test_un_grupo_vacio_no_genera_secciones_vacias() -> None:
+    """Cuando no hay elementos en un estado, no aparece una tabla vacía."""
+    verificacion = VerificacionEntrega(
+        elementos=(_elemento("e1", 1, recibida="10", estado=EstadoElementoEntrega.RECIBIDO),)
+    )
+    assert [g.clave for g in proyectar_acta(verificacion).grupos] == ["entregados"]
+    assert proyectar_acta(verificacion, grupo="por_entregar").grupos == ()
+    assert proyectar_acta(verificacion, grupo="por_entregar").lineas == ()
+
+
+def test_normalizar_grupo_acta_cae_en_agrupado_para_valores_desconocidos() -> None:
+    """Un parámetro desconocido no rompe la ruta del reporte."""
+    from app.dominio.entrega_acta import GrupoActa, normalizar_grupo_acta
+
+    assert normalizar_grupo_acta("") is GrupoActa.AGRUPADO
+    assert normalizar_grupo_acta(None) is GrupoActa.AGRUPADO
+    assert normalizar_grupo_acta("desconocido") is GrupoActa.AGRUPADO
+    assert normalizar_grupo_acta("POR_ENTREGAR") is GrupoActa.POR_ENTREGAR
+    assert normalizar_grupo_acta("entregados") is GrupoActa.ENTREGADOS
+    assert normalizar_grupo_acta("todos") is GrupoActa.TODOS
+
+
+def test_cada_soporte_recibe_un_codigo_corto_estable_y_el_conteo_respeta_el_grupo() -> None:
+    """La miniatura en la fila enlaza al anexo con su código E{n}-{i}."""
+    verificacion = VerificacionEntrega(
+        elementos=(
+            _elemento(
+                "e1",
+                1,
+                recibida="10",
+                estado=EstadoElementoEntrega.RECIBIDO,
+                evidencias=(_evidencia("a"), _evidencia("b"), _evidencia("c")),
+            ),
+            _elemento(
+                "e2",
+                2,
+                estado=EstadoElementoEntrega.PENDIENTE,
+                evidencias=(_evidencia("d"),),
+            ),
+        )
+    )
+    completa = proyectar_acta(verificacion)
+    assert [s.codigo for s in completa.lineas[0].soportes] == ["E1-1", "E1-2", "E1-3"]
+    assert [s.codigo for s in completa.lineas[1].soportes] == ["E2-1"]
+    assert completa.total_soportes_alcance == 4
+
+    pendientes = proyectar_acta(verificacion, grupo="por_entregar")
+    assert pendientes.total_soportes_alcance == 1
+    assert [s.codigo for s in pendientes.lineas[0].soportes] == ["E2-1"]

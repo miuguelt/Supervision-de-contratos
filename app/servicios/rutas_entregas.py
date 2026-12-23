@@ -327,26 +327,42 @@ def crear_router_entregas(
         )
 
     @router.get("/api/analisis/{clave}/entrega/acta.docx")
-    def descargar_acta_entrega_docx(clave: str, recibida_id: str = "", incluir_fotos: bool = True) -> Response:
+    def descargar_acta_entrega_docx(
+        clave: str,
+        recibida_id: str = "",
+        incluir_fotos: bool = True,
+        grupo: str = "agrupado",
+    ) -> Response:
         guardado = buscar_analisis(clave)
+        grupo_limpio = grupo.strip().lower()
         try:
             contenido = generar_acta_entrega_docx(
                 guardado, obtener_expedientes(), carpeta_del_analisis(guardado),
-                recibida_id=recibida_id.strip() or None, incluir_fotos=incluir_fotos, generado_en=ahora_utc(),
+                recibida_id=recibida_id.strip() or None, incluir_fotos=incluir_fotos,
+                grupo=grupo_limpio or "agrupado", generado_en=ahora_utc(),
             )
         except KeyError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         nombre_base = guardado.numero_proceso or guardado.identificador
-        sufijo = f"_{recibida_id}" if recibida_id.strip() else ""
+        sufijo_rec = f"_{recibida_id.strip()}" if recibida_id.strip() else ""
+        sufijo_grupo = (
+            f"_{grupo_limpio}"
+            if grupo_limpio in {"por_entregar", "entregados", "todos"}
+            else ""
+        )
         return Response(
             content=contenido,
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={"Content-Disposition": disposicion(f"acta_entrega_{nombre_base}{sufijo}.docx")},
+            headers={"Content-Disposition": disposicion(f"acta_entrega_{nombre_base}{sufijo_rec}{sufijo_grupo}.docx")},
         )
 
     @router.get("/api/analisis/{clave}/entrega/reporte", response_class=HTMLResponse)
     def ver_reporte_entrega_supervisor(
-        clave: str, recibida_id: str = "", incluir_fotos: bool = True, columnas: str = "esencial"
+        clave: str,
+        recibida_id: str = "",
+        incluir_fotos: bool = True,
+        columnas: str = "esencial",
+        grupo: str = "agrupado",
     ) -> HTMLResponse:
         with candado_entregas:
             guardado, _ = asegurar_entrega_al_dia(buscar_analisis(clave))
@@ -356,6 +372,7 @@ def crear_router_entregas(
                 url_base_evidencias=f"/api/analisis/{quote(guardado.identificador)}/entrega/evidencias",
                 url_base_reporte=f"/api/analisis/{quote(guardado.identificador)}/entrega/reporte",
                 url_retorno="/#/entrega", incluir_fotos=incluir_fotos, columnas=columnas,
+                grupo=grupo.strip().lower() or "agrupado",
                 generado_en=ahora_utc(), huella_recursos=version_de_recursos(),
                 commit=obtener_configuracion().commit or "desconocida",
             )

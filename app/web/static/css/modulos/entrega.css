@@ -1489,3 +1489,39 @@ a.boton {
     grid-template-columns: 1fr;
   }
 }
+
+.entrega-grupo-descarga {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-inline-size: 100%;
+}
+
+.entrega-grupo-descarga label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--tinta-suave);
+  white-space: nowrap;
+}
+
+.entrega-grupo-descarga select {
+  min-block-size: 42px;
+  max-inline-size: 100%;
+  padding: 0.35rem 2rem 0.35rem 0.65rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--superficie);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 44rem) {
+  .entrega-grupo-descarga {
+    inline-size: 100%;
+  }
+
+  .entrega-grupo-descarga select {
+    flex: 1 1 auto;
+  }
+}

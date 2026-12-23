@@ -208,17 +208,41 @@ def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_p
             )"""
         )
 
-        # La tabla de detalle bajó de doce columnas a siete: lo importante cabe de un vistazo.
+        # La vista por defecto agrupa en secciones y muestra la foto dentro de la fila.
         assert (
             pag_rep.evaluate(
-                "() => document.querySelectorAll('.tabla-detalle thead th').length"
+                "() => document.querySelectorAll('.grupo-elementos').length"
             )
-            == 7
+            >= 2
         )
+        assert (
+            pag_rep.evaluate(
+                "() => document.querySelectorAll('.tabla-detalle .evidencia-miniatura img').length"
+            )
+            >= 2
+        )
+
+        # La tabla corrida (`grupo=todos`) conserva 7 columnas esenciales (9 con desglose)
+        # incluyendo la columna Evidencia en la misma fila del ítem.
+        lista_corrida = pag_rep.context.new_page()
+        try:
+            lista_corrida.goto(
+                f"{servidor}/api/analisis/{clave}/entrega/reporte?grupo=todos",
+                wait_until="domcontentloaded",
+            )
+            assert (
+                lista_corrida.evaluate(
+                    "() => document.querySelectorAll('.tabla-detalle thead th').length"
+                )
+                == 7
+            )
+        finally:
+            lista_corrida.close()
+
         con_desglose = pag_rep.context.new_page()
         try:
             con_desglose.goto(
-                f"{servidor}/api/analisis/{clave}/entrega/reporte?columnas=completo",
+                f"{servidor}/api/analisis/{clave}/entrega/reporte?grupo=todos&columnas=completo",
                 wait_until="domcontentloaded",
             )
             assert (
@@ -239,6 +263,21 @@ def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_p
             1 for hoja in lector.pages if "Pendiente" in (hoja.extract_text() or "")
         )
         assert paginas_con_encabezado >= 2, "el encabezado no se repitió al paginar"
+
+        # El selector de grupo en el reporte filtra y oculta firmas en «por_entregar».
+        solo_pend = pag_rep.context.new_page()
+        try:
+            solo_pend.goto(
+                f"{servidor}/api/analisis/{clave}/entrega/reporte?grupo=por_entregar",
+                wait_until="domcontentloaded",
+            )
+            assert solo_pend.locator(".firmas").count() == 0
+            assert "Ítems en este grupo" in solo_pend.inner_text("body")
+            assert not solo_pend.evaluate(
+                "() => document.documentElement.scrollWidth > window.innerWidth"
+            )
+        finally:
+            solo_pend.close()
     finally:
         contexto_rep.close()
 

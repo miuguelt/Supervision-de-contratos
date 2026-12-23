@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum
 
 from app.dominio.entrega_elementos import resumen_entrega
 from app.dominio.modelos import (
@@ -25,6 +26,28 @@ from app.dominio.modelos import (
     RecibidaEntrega,
     VerificacionEntrega,
 )
+
+
+MAX_FOTOS_EN_FILA = 2
+"""Cantidad máxima de miniaturas que caben en la misma fila del ítem sin saturarla."""
+
+
+class GrupoActa(str, Enum):
+    """Agrupación o filtro de lectura del informe de entrega de bienes."""
+
+    AGRUPADO = "agrupado"
+    TODOS = "todos"
+    POR_ENTREGAR = "por_entregar"
+    ENTREGADOS = "entregados"
+
+
+def normalizar_grupo_acta(valor: str | None) -> GrupoActa:
+    """Convierte el parámetro ``grupo`` de las rutas a un ``GrupoActa`` válido."""
+    limpio = (valor or "").strip().lower()
+    for grupo in GrupoActa:
+        if grupo.value == limpio:
+            return grupo
+    return GrupoActa.AGRUPADO
 
 
 class RecibidaInexistente(KeyError):
@@ -42,6 +65,7 @@ class SoporteAlcance:
     evidencia: EvidenciaEntrega
     numero_recibida: int
     etiqueta_recibida: str
+    codigo: str = ""
 
 
 @dataclass(frozen=True)
@@ -114,6 +138,16 @@ class CierreRecepcion:
 
 
 @dataclass(frozen=True)
+class GrupoLineasActa:
+    """Sección de elementos del informe según el modo de agrupación elegido."""
+
+    clave: str
+    titulo: str
+    descripcion: str
+    lineas: tuple[LineaActa, ...]
+
+
+@dataclass(frozen=True)
 class ProyeccionActa:
     """Todo lo que el acta afirma de un contrato bajo un alcance dado."""
 
@@ -125,6 +159,9 @@ class ProyeccionActa:
     firma_referencia: RecibidaResumen | None
     firma_es_del_alcance: bool
     total_soportes_alcance: int
+    grupo: GrupoActa = GrupoActa.AGRUPADO
+    grupos: tuple[GrupoLineasActa, ...] = ()
+    mostrar_firmas: bool = True
 
 
 def _anulacion_de(recibida: RecibidaEntrega) -> Anulacion | None:
@@ -170,7 +207,10 @@ def _resumir_recibida(
 
 
 def _soporte_de(
-    evidencia: EvidenciaEntrega, numeros_por_recibida: dict[str, int]
+    evidencia: EvidenciaEntrega,
+    numeros_por_recibida: dict[str, int],
+    *,
+    codigo: str,
 ) -> SoporteAlcance:
     """Rotula de qué jornada salió una evidencia, para no mezclarlas en el consolidado."""
     numero = numeros_por_recibida.get(evidencia.recibida_id, 0)
@@ -179,16 +219,101 @@ def _soporte_de(
             evidencia=evidencia,
             numero_recibida=numero,
             etiqueta_recibida=f"Recibida #{numero}",
+            codigo=codigo,
         )
     # Hay evidencias anteriores a que existieran las recibidas, y evidencias cuya jornada se
     # eliminó: siguen siendo prueba, pero no se pueden atribuir a una jornada.
     return SoporteAlcance(
-        evidencia=evidencia, numero_recibida=0, etiqueta_recibida="Sin recibida asociada"
+        evidencia=evidencia,
+        numero_recibida=0,
+        etiqueta_recibida="Sin recibida asociada",
+        codigo=codigo,
     )
 
 
+def _agrupar_lineas(
+    lineas: tuple[LineaActa, ...], grupo: GrupoActa
+) -> tuple[tuple[LineaActa, ...], tuple[GrupoLineasActa, ...]]:
+    """Filtra y agrupa las líneas según el modo solicitado, omitiendo secciones vacías."""
+    if grupo is GrupoActa.POR_ENTREGAR:
+        filtradas = tuple(
+            linea for linea in lineas if linea.estado is not EstadoElementoEntrega.RECIBIDO
+        )
+        if not filtradas:
+            return (), ()
+        return filtradas, (
+            GrupoLineasActa(
+                clave="por_entregar",
+                titulo="Por entregar (pendientes y parciales)",
+                descripcion="Elementos con saldo pendiente por recibir.",
+                lineas=filtradas,
+            ),
+        )
+
+    if grupo is GrupoActa.ENTREGADOS:
+        filtradas = tuple(
+            linea for linea in lineas if linea.estado is EstadoElementoEntrega.RECIBIDO
+        )
+        if not filtradas:
+            return (), ()
+        return filtradas, (
+            GrupoLineasActa(
+                clave="entregados",
+                titulo="Entregados",
+                descripcion="Elementos recibidos por completo.",
+                lineas=filtradas,
+            ),
+        )
+
+    if grupo is GrupoActa.TODOS:
+        if not lineas:
+            return (), ()
+        return lineas, (
+            GrupoLineasActa(
+                clave="todos",
+                titulo="Detalle de elementos",
+                descripcion="",
+                lineas=lineas,
+            ),
+        )
+
+    pendientes = tuple(
+        linea for linea in lineas if linea.estado is EstadoElementoEntrega.PENDIENTE
+    )
+    parciales = tuple(
+        linea for linea in lineas if linea.estado is EstadoElementoEntrega.PARCIAL
+    )
+    entregados = tuple(
+        linea for linea in lineas if linea.estado is EstadoElementoEntrega.RECIBIDO
+    )
+    candidatos = (
+        GrupoLineasActa(
+            clave="por_entregar",
+            titulo="Por entregar",
+            descripcion="Elementos sin unidades recibidas todavía.",
+            lineas=pendientes,
+        ),
+        GrupoLineasActa(
+            clave="parciales",
+            titulo="Parciales",
+            descripcion="Elementos con entrega parcial y saldo pendiente.",
+            lineas=parciales,
+        ),
+        GrupoLineasActa(
+            clave="entregados",
+            titulo="Entregados",
+            descripcion="Elementos recibidos por completo.",
+            lineas=entregados,
+        ),
+    )
+    return lineas, tuple(seccion for seccion in candidatos if seccion.lineas)
+
+
 def proyectar_acta(
-    verificacion: VerificacionEntrega, *, recibida_id: str | None = None
+    verificacion: VerificacionEntrega,
+    *,
+    recibida_id: str | None = None,
+    grupo: GrupoActa | str | None = None,
 ) -> ProyeccionActa:
     """Proyecta el acta para el alcance pedido: una recibida concreta o el acumulado.
 
@@ -197,8 +322,15 @@ def proyectar_acta(
     ``recibida_id`` entran todos los elementos, ``en_esta_recibida`` queda en ``None``
     —«no aplica» no es lo mismo que «cero»— y cada soporte recuerda de cuál jornada salió.
 
+    Con ``grupo`` se decide si el detalle se separa en secciones operativas (``agrupado``,
+    por defecto), se muestra en lista corrida (``todos``) o se filtra a ``por_entregar``
+    (pendientes y parciales) o ``entregados`` (solo recibidos completos).
+
     Levanta ``RecibidaInexistente`` si el identificador no corresponde a ninguna jornada.
     """
+    grupo_efectivo = (
+        grupo if isinstance(grupo, GrupoActa) else normalizar_grupo_acta(grupo)
+    )
     recibidas = tuple(_resumir_recibida(rec, verificacion) for rec in verificacion.recibidas)
     numeros_por_recibida = {rec.identificador: rec.numero for rec in recibidas}
 
@@ -218,10 +350,18 @@ def proyectar_acta(
 
     lineas: list[LineaActa] = []
     for elemento in verificacion.elementos:
-        soportes = tuple(
-            _soporte_de(evidencia, numeros_por_recibida)
+        evidencias_alcance = tuple(
+            evidencia
             for evidencia in elemento.evidencias
             if alcance is None or evidencia.recibida_id == alcance.identificador
+        )
+        soportes = tuple(
+            _soporte_de(
+                evidencia,
+                numeros_por_recibida,
+                codigo=f"E{elemento.numero}-{indice}",
+            )
+            for indice, evidencia in enumerate(evidencias_alcance, start=1)
         )
         partida = partidas_alcance.get(elemento.identificador)
         if alcance is not None and partida is None and not soportes:
@@ -264,6 +404,8 @@ def proyectar_acta(
             )
         )
 
+    lineas_filtradas, grupos = _agrupar_lineas(tuple(lineas), grupo_efectivo)
+
     if alcance is not None:
         firma_referencia: RecibidaResumen | None = alcance
     else:
@@ -272,7 +414,7 @@ def proyectar_acta(
 
     return ProyeccionActa(
         recibida_alcance=alcance,
-        lineas=tuple(lineas),
+        lineas=lineas_filtradas,
         recibidas=recibidas,
         resumen=resumen_entrega(verificacion),
         cierre=CierreRecepcion(
@@ -284,5 +426,8 @@ def proyectar_acta(
         # En el consolidado la firma proviene de una jornada concreta y no avala el total: el
         # acta tiene que decirlo con palabras en vez de dejar que el lector lo suponga.
         firma_es_del_alcance=alcance is not None or firma_referencia is None,
-        total_soportes_alcance=sum(len(linea.soportes) for linea in lineas),
+        total_soportes_alcance=sum(len(linea.soportes) for linea in lineas_filtradas),
+        grupo=grupo_efectivo,
+        grupos=grupos,
+        mostrar_firmas=grupo_efectivo is not GrupoActa.POR_ENTREGAR,
     )

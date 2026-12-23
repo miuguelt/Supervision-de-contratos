@@ -57,7 +57,11 @@ def crear_router_entregas_publicas(
 
     @router.get("/verificar/{token}/reporte", response_class=HTMLResponse)
     def ver_reporte_entrega_publico(
-        token: str, recibida_id: str = "", incluir_fotos: bool = True, columnas: str = "esencial"
+        token: str,
+        recibida_id: str = "",
+        incluir_fotos: bool = True,
+        columnas: str = "esencial",
+        grupo: str = "agrupado",
     ) -> HTMLResponse:
         with candado_entregas:
             guardado, _ = asegurar_entrega_al_dia(buscar_por_token_entrega(token))
@@ -68,7 +72,8 @@ def crear_router_entregas_publicas(
                 url_base_evidencias=f"/api/publico/entregas/{quote(limpio)}/evidencias",
                 url_base_reporte=f"/verificar/{quote(limpio)}/reporte",
                 url_retorno=f"/verificar/{quote(limpio)}", incluir_fotos=incluir_fotos,
-                columnas=columnas, generado_en=ahora_utc(), huella_recursos=version_de_recursos(),
+                columnas=columnas, grupo=grupo.strip().lower() or "agrupado",
+                generado_en=ahora_utc(), huella_recursos=version_de_recursos(),
                 commit=obtener_configuracion().commit or "desconocida",
             )
         except KeyError as error:

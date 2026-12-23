@@ -1731,6 +1731,15 @@
           <button type="button" class="boton" id="entrega-btn-items-xlsx" disabled>
             Descargar ítems (.xlsx)
           </button>
+          <div class="entrega-grupo-descarga">
+            <label for="entrega-select-grupo-reporte">Grupo:</label>
+            <select id="entrega-select-grupo-reporte" aria-label="Grupo para el reporte y acta" disabled>
+              <option value="agrupado" selected>Todos (agrupado)</option>
+              <option value="todos">Lista corrida</option>
+              <option value="por_entregar">Por entregar</option>
+              <option value="entregados">Entregados</option>
+            </select>
+          </div>
           <button type="button" class="boton" id="entrega-btn-reporte" disabled>
             Imprimir / Ver reporte
           </button>

@@ -326,7 +326,7 @@ th.num {
   tiene el ancho que la Regla 7.4 le exige en vez de la columna más angosta del acta.
 */
 .col-indice {
-  width: 2.6rem;
+  width: 2.2rem;
 }
 
 .col-unidad {
@@ -334,11 +334,128 @@ th.num {
 }
 
 .col-cifra {
-  width: 6rem;
+  width: 4.7rem;
 }
 
 .col-estado {
-  width: 7.5rem;
+  width: 6.2rem;
+}
+
+.col-evidencia {
+  width: 11rem;
+}
+
+.resumen-cifra--grupo {
+  border-color: var(--acento);
+}
+
+.grupo-elementos {
+  margin-bottom: 1.2rem;
+}
+
+.grupo-elementos__titulo {
+  margin: 0.9rem 0 0.25rem;
+  font-size: 0.98rem;
+  color: var(--acento-fuerte);
+}
+
+.grupo-elementos__conteo {
+  font-weight: 400;
+  color: var(--tinta-suave);
+}
+
+.grupo-elementos__meta {
+  margin: 0 0 0.45rem;
+  font-size: 0.84rem;
+  color: var(--tinta-suave);
+}
+
+.evidencia-celda {
+  padding: 0.35rem 0.4rem;
+}
+
+.evidencia-tira {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.evidencia-tira--unica {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.evidencia-miniatura {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  text-decoration: none;
+  color: var(--acento-fuerte);
+  border: 1px solid var(--borde);
+  border-radius: 5px;
+  padding: 0.18rem;
+  background: var(--superficie);
+}
+
+.evidencia-miniatura img {
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: var(--superficie-alterna);
+  border-radius: 3px;
+  display: block;
+}
+
+.evidencia-archivo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--acento-fuerte);
+  background: var(--superficie-alterna);
+  border-radius: 3px;
+}
+
+.evidencia-codigo {
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.evidencia-mas {
+  display: inline-block;
+  margin-top: 0.25rem;
+  padding: 0.08rem 0.4rem;
+  border: 1px solid var(--acento);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--acento-fuerte);
+  text-decoration: none;
+}
+
+.evidencia-vacia {
+  font-size: 0.76rem;
+  color: var(--tinta-suave);
+}
+
+.tabla-soportes {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.nota-sin-firmas {
+  margin-top: 1.2rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--superficie-alterna);
+  color: var(--tinta-suave);
+  font-size: 0.86rem;
 }
 
 .celda-notas {
@@ -672,6 +789,30 @@ th.num {
   .tarjeta-foto img {
     aspect-ratio: auto;
     max-block-size: 62mm;
+  }
+
+  .evidencia-miniatura,
+  .evidencia-miniatura img,
+  .evidencia-archivo,
+  .nota-sin-firmas {
+    background: #ffffff;
+  }
+
+  .evidencia-miniatura img {
+    max-block-size: 24mm;
+  }
+
+  .evidencia-tira--unica .evidencia-miniatura img {
+    max-block-size: 28mm;
+  }
+
+  .evidencia-codigo,
+  .evidencia-mas {
+    color: var(--tinta);
+  }
+
+  .grupo-elementos__titulo {
+    break-after: avoid;
   }
 
   .pie-impresion {

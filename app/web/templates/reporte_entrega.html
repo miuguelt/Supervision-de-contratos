@@ -19,6 +19,14 @@
         {% endfor %}
       </select>
 
+      <label for="selector-grupo">Grupo:</label>
+      <select id="selector-grupo" name="grupo">
+        <option value="agrupado" {% if grupo == "agrupado" %}selected{% endif %}>Todos (agrupado)</option>
+        <option value="todos" {% if grupo == "todos" %}selected{% endif %}>Lista corrida</option>
+        <option value="por_entregar" {% if grupo == "por_entregar" %}selected{% endif %}>Por entregar</option>
+        <option value="entregados" {% if grupo == "entregados" %}selected{% endif %}>Entregados</option>
+      </select>
+
       <label for="selector-columnas">Columnas:</label>
       <select id="selector-columnas" name="columnas">
         <option value="esencial" {% if columnas != "completo" %}selected{% endif %}>Esenciales</option>
@@ -109,6 +117,12 @@
         <span>Soportes en este reporte</span>
         <strong>{{ total_fotos_reporte }}</strong>
       </div>
+      {% if grupo_filtrado %}
+      <div class="resumen-cifra resumen-cifra--grupo">
+        <span>Ítems en este grupo</span>
+        <strong>{{ total_grupo }}</strong>
+      </div>
+      {% endif %}
     </section>
 
     {% if alcance %}
@@ -212,104 +226,155 @@
     {% endif %}
 
     <h2>{{ seccion_tabla_numero }}. Detalle de elementos</h2>
-    <div class="tabla-contenedor">
-      <table class="tabla-detalle">
-        <caption>
-          Elementos del contrato con la cantidad contratada, lo acumulado y el saldo pendiente.
-          La verificación, el canal del registro y las notas acompañan a cada elemento.
-        </caption>
-        <colgroup>
-          <col class="col-indice">
-          <col class="col-elemento">
-          <col class="col-unidad">
-          {% if mostrar_desglose %}
-          <col class="col-cifra">
-          <col class="col-cifra">
-          {% endif %}
-          <col class="col-cifra">
-          {% if recibida_actual %}
-          <col class="col-cifra">
-          {% endif %}
-          <col class="col-cifra">
-          <col class="col-cifra">
-          <col class="col-estado">
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">#</th>
-            <th scope="col">Elemento</th>
-            <th scope="col">Unidad</th>
-            {% if mostrar_desglose %}
-            <th scope="col" class="num">Contrato inicial</th>
-            <th scope="col" class="num">Adiciones</th>
-            {% endif %}
-            <th scope="col" class="num">Total contratado</th>
-            {% if recibida_actual %}
-            <th scope="col" class="num">En esta recibida</th>
-            {% endif %}
-            <th scope="col" class="num">Acumulado</th>
-            <th scope="col" class="num">Pendiente</th>
-            <th scope="col">Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for fila in filas %}
-          <tr>
-            <th scope="row">{{ fila.numero }}</th>
-            <td>
-              {{ fila.descripcion }}
-              {% if fila.solo_adicion %}<span class="etiqueta-adicion">Ítem nuevo de adición</span>{% endif %}
-              <small class="celda-notas">{{ fila.detalle }}</small>
-              {% if fila.aportes_texto %}<small class="celda-notas">{{ fila.aportes_texto }}</small>{% endif %}
-            </td>
-            <td>{{ fila.unidad }}</td>
-            {% if mostrar_desglose %}
-            <td class="num">{{ fila.base }}</td>
-            <td class="num">{% if fila.tiene_adicion %}+{% endif %}{{ fila.adicionado }}</td>
-            {% endif %}
-            <td class="num">
-              <strong>{{ fila.contratado }}</strong>
-              {% if fila.tiene_adicion and not mostrar_desglose %}
-              <small class="celda-notas">{{ fila.base }} + {{ fila.adicionado }}</small>
+    {% if not grupos_filas %}
+      <p>No hay elementos registrados para el grupo y alcance seleccionados.</p>
+    {% else %}
+      {% for grupo_sec in grupos_filas %}
+      <section class="grupo-elementos" aria-label="{{ grupo_sec.titulo }}">
+        {% if grupo != "todos" %}
+        <h3 class="grupo-elementos__titulo">
+          {{ grupo_sec.titulo }}
+          <span class="grupo-elementos__conteo">({{ grupo_sec.filas | length }})</span>
+        </h3>
+        {% if grupo_sec.descripcion %}
+        <p class="grupo-elementos__meta">{{ grupo_sec.descripcion }}</p>
+        {% endif %}
+        {% endif %}
+        {% set con_evidencia = incluir_fotos and grupo_sec.tiene_soportes %}
+        <div class="tabla-contenedor">
+          <table class="tabla-detalle">
+            <caption>
+              {{ grupo_sec.titulo }}: elementos del contrato con la cantidad contratada, lo acumulado y el saldo pendiente.
+              La unidad, la verificación y las notas acompañan a cada elemento.
+            </caption>
+            <colgroup>
+              <col class="col-indice">
+              <col class="col-elemento">
+              {% if mostrar_desglose %}
+              <col class="col-cifra">
+              <col class="col-cifra">
               {% endif %}
-            </td>
-            {% if recibida_actual %}
-            <td class="num"><strong>{{ fila.en_esta_recibida }}</strong></td>
-            {% endif %}
-            <td class="num">{{ fila.acumulado }}</td>
-            <td class="num">{{ fila.pendiente }}</td>
-            <td>
-              <span class="insignia insignia--{{ fila.estado_clave }}">
-                <span class="insignia__marca" aria-hidden="true">{{ fila.marca_estado }}</span>{{ fila.estado }}
-              </span>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+              <col class="col-cifra">
+              {% if recibida_actual %}
+              <col class="col-cifra">
+              {% endif %}
+              <col class="col-cifra">
+              <col class="col-cifra">
+              <col class="col-estado">
+              {% if con_evidencia %}
+              <col class="col-evidencia">
+              {% endif %}
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Elemento</th>
+                {% if mostrar_desglose %}
+                <th scope="col" class="num">Contrato inicial</th>
+                <th scope="col" class="num">Adiciones</th>
+                {% endif %}
+                <th scope="col" class="num">Total contratado</th>
+                {% if recibida_actual %}
+                <th scope="col" class="num">En esta recibida</th>
+                {% endif %}
+                <th scope="col" class="num">Acumulado</th>
+                <th scope="col" class="num">Pendiente</th>
+                <th scope="col">Estado</th>
+                {% if con_evidencia %}
+                <th scope="col">Evidencia</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for fila in grupo_sec.filas %}
+              <tr>
+                <th scope="row">{{ fila.numero }}</th>
+                <td>
+                  {{ fila.descripcion }}
+                  {% if fila.solo_adicion %}<span class="etiqueta-adicion">Ítem nuevo de adición</span>{% endif %}
+                  <small class="celda-notas">Unidad: {{ fila.unidad }}{% if fila.detalle and fila.detalle != "—" %} · {{ fila.detalle }}{% endif %}</small>
+                  {% if fila.aportes_texto %}<small class="celda-notas">{{ fila.aportes_texto }}</small>{% endif %}
+                </td>
+                {% if mostrar_desglose %}
+                <td class="num">{{ fila.base }}</td>
+                <td class="num">{% if fila.tiene_adicion %}+{% endif %}{{ fila.adicionado }}</td>
+                {% endif %}
+                <td class="num">
+                  <strong>{{ fila.contratado }}</strong>
+                  {% if fila.tiene_adicion and not mostrar_desglose %}
+                  <small class="celda-notas">{{ fila.base }} + {{ fila.adicionado }}</small>
+                  {% endif %}
+                </td>
+                {% if recibida_actual %}
+                <td class="num"><strong>{{ fila.en_esta_recibida }}</strong></td>
+                {% endif %}
+                <td class="num">{{ fila.acumulado }}</td>
+                <td class="num">{{ fila.pendiente }}</td>
+                <td>
+                  <span class="insignia insignia--{{ fila.estado_clave }}">
+                    <span class="insignia__marca" aria-hidden="true">{{ fila.marca_estado }}</span>{{ fila.estado }}
+                  </span>
+                </td>
+                {% if con_evidencia %}
+                <td class="evidencia-celda">
+                  {% if fila.soportes_fila %}
+                    <div class="evidencia-tira{% if fila.soportes_fila | length == 1 %} evidencia-tira--unica{% endif %}">
+                      {% for sop in fila.soportes_fila %}
+                      <a class="evidencia-miniatura" href="#soporte-{{ sop.codigo }}" title="Ver trazabilidad de {{ sop.codigo }}">
+                        {% if sop.es_imagen %}
+                        <img src="{{ sop.url }}"
+                             alt="Evidencia {{ sop.codigo }} del elemento {{ fila.numero }}, {{ fila.descripcion }}">
+                        {% else %}
+                        <span class="evidencia-archivo">PDF</span>
+                        {% endif %}
+                        <span class="evidencia-codigo">{{ sop.codigo }}</span>
+                      </a>
+                      {% endfor %}
+                    </div>
+                    {% if fila.soportes_excedentes > 0 %}
+                    <a class="evidencia-mas" href="#anexo-elemento-{{ fila.numero }}">+{{ fila.soportes_excedentes }} en anexo</a>
+                    {% endif %}
+                  {% else %}
+                    <span class="evidencia-vacia">Sin foto</span>
+                  {% endif %}
+                </td>
+                {% endif %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {% endfor %}
+    {% endif %}
 
     <section id="seccion-fotos-reporte" class="reporte-fotos">
-      <h2>{{ seccion_fotos_numero }}. Registro fotográfico y soportes</h2>
+      <h2>{{ seccion_fotos_numero }}. Anexo de soportes y trazabilidad</h2>
       {% if not incluir_fotos %}
         <p>
           El registro fotográfico se excluyó de este reporte. Elija «Incluido» en
           «Registro fotográfico» y pulse «Aplicar» para verlo.
         </p>
-      {% elif bloques_fotos %}
-        {% for bloque in bloques_fotos %}
-        <article class="bloque-foto-elemento">
+      {% elif indice_soportes %}
+        {% if bloques_excedentes %}
+        <h3>Fotos adicionales</h3>
+        <p class="grupo-elementos__meta">
+          Fotografías que exceden las dos miniaturas visibles en la tabla principal.
+        </p>
+        {% for bloque in bloques_excedentes %}
+        <article class="bloque-foto-elemento" id="anexo-elemento-{{ bloque.numero }}">
           <h3>Elemento {{ bloque.numero }}: {{ bloque.descripcion }}</h3>
           <div class="rejilla-fotos">
             {% for foto in bloque.fotos %}
-            <figure class="tarjeta-foto">
+            <figure class="tarjeta-foto" id="soporte-{{ foto.codigo }}">
               {% if foto.es_imagen %}
               <img src="{{ foto.url }}"
-                   alt="Evidencia {{ loop.index }} de {{ bloque.fotos | length }} del elemento {{ bloque.numero }}, {{ bloque.descripcion }}{% if foto.nota %}. {{ foto.nota }}{% endif %}">
+                   alt="Evidencia {{ foto.codigo }} del elemento {{ bloque.numero }}, {{ bloque.descripcion }}{% if foto.nota %}. {{ foto.nota }}{% endif %}">
               {% else %}
               <p><a href="{{ foto.url }}" target="_blank" rel="noopener">{{ foto.nombre }}</a></p>
               {% endif %}
               <figcaption>
+                <span class="foto-dato"><strong>Código: {{ foto.codigo }}</strong></span>
                 <span class="foto-dato">Registró: {{ foto.autor }} ({{ foto.canal }})</span>
                 <span class="foto-dato">Fecha: {{ foto.fecha }}</span>
                 <span class="foto-dato">{{ foto.etiqueta_recibida }}</span>
@@ -321,11 +386,47 @@
           </div>
         </article>
         {% endfor %}
+        {% endif %}
+
+        <h3>Índice y trazabilidad de soportes</h3>
+        <div class="tabla-contenedor">
+          <table class="tabla-soportes">
+            <caption>Listado completo de fotografías y soportes incluidos en este reporte con su código de referencia y huella SHA-256.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Código</th>
+                <th scope="col">Elemento</th>
+                <th scope="col">Registro</th>
+                <th scope="col">Fecha</th>
+                <th scope="col">Recibida</th>
+                <th scope="col">Huella SHA-256 / Nota</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for sop in indice_soportes %}
+              <tr{% if sop.codigo not in codigos_en_excedentes %} id="soporte-{{ sop.codigo }}"{% endif %}>
+                <th scope="row">
+                  <a href="{{ sop.url }}" target="_blank" rel="noopener">{{ sop.codigo }}</a>
+                </th>
+                <td>#{{ sop.elemento_numero }} {{ sop.elemento_descripcion }}</td>
+                <td>Registró: {{ sop.autor }} ({{ sop.canal }})</td>
+                <td>Fecha: {{ sop.fecha }}</td>
+                <td>{{ sop.etiqueta_recibida }}</td>
+                <td>
+                  <span class="foto-dato">Huella: {{ sop.huella }}</span>
+                  {% if sop.nota %}<span class="foto-dato">Nota: {{ sop.nota }}</span>{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       {% else %}
         <p>No hay fotografías registradas para el alcance seleccionado.</p>
       {% endif %}
     </section>
 
+    {% if mostrar_firmas %}
     <section class="firmas" aria-label="Firmas de recepción">
       <div class="firma-caja">
         {% if url_firma_entrega %}
@@ -359,6 +460,11 @@
         </div>
       </div>
     </section>
+    {% else %}
+    <p class="nota-sin-firmas">
+      Listado de saldo pendiente por entregar: no constituye acta de recibo ni requiere firmas.
+    </p>
+    {% endif %}
   </main>
 
   <footer class="pie-impresion">

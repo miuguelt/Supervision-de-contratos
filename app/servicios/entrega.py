@@ -23,9 +23,12 @@ from markupsafe import Markup
 from PIL import Image, ImageOps
 
 from app.dominio.entrega_acta import (
+    GrupoActa,
+    MAX_FOTOS_EN_FILA,
     LineaActa,
     ProyeccionActa,
     RecibidaResumen,
+    normalizar_grupo_acta,
     proyectar_acta,
 )
 from app.dominio.entrega_elementos import lotes_de_adicion, resumen_entrega
@@ -584,6 +587,50 @@ def _agregar_fila_docx(tabla, valores: tuple[str, ...]) -> None:
                 corrida.font.size = Pt(9)
 
 
+def _agregar_soportes_a_celda_docx(
+    celda,
+    *,
+    fila: dict[str, object],
+    expedientes: Expedientes,
+    carpeta: str,
+) -> None:
+    """Pone hasta dos miniaturas compactas con código corto dentro de la fila en Word."""
+    soportes_fila = fila["soportes_fila"]
+    excedentes = int(fila["soportes_excedentes"])
+    parrafo = celda.paragraphs[0]
+    parrafo.paragraph_format.space_before = Pt(2)
+    parrafo.paragraph_format.space_after = Pt(2)
+    if not soportes_fila:
+        r_vacio = parrafo.add_run("—")
+        r_vacio.font.size = Pt(8)
+        return
+
+    ancho_in = Inches(1.25) if len(soportes_fila) == 1 else Inches(0.68)
+    for idx, soporte in enumerate(soportes_fila):
+        if idx > 0:
+            parrafo.add_run(" ")
+        ruta = ruta_archivo_evidencia(expedientes, carpeta, str(soporte["archivo"]))
+        if soporte["es_imagen"] and os.path.isfile(ruta):
+            parrafo.add_run().add_picture(ruta, width=ancho_in)
+        else:
+            r_pdf = parrafo.add_run(f"[PDF]")
+            r_pdf.font.size = Pt(7)
+
+    codigos = " · ".join(str(s["codigo"]) for s in soportes_fila)
+    texto_pie = f"\n{codigos}" + (f" (+{excedentes})" if excedentes > 0 else "")
+    r_pie = parrafo.add_run(texto_pie)
+    r_pie.font.size = Pt(7)
+
+
+def _ajustar_anchos_tabla_detalle_docx(tabla, anchos_in: tuple[float, ...]) -> None:
+    """Fija anchos de columna en Word para que la foto no comprima la descripción."""
+    tabla.autofit = False
+    for indice, ancho in enumerate(anchos_in):
+        tabla.columns[indice].width = Inches(ancho)
+        for fila in tabla.rows:
+            fila.cells[indice].width = Inches(ancho)
+
+
 def generar_acta_entrega_docx(
     analisis: AnalisisGuardado,
     expedientes: Expedientes,
@@ -591,6 +638,7 @@ def generar_acta_entrega_docx(
     *,
     recibida_id: str | None = None,
     incluir_fotos: bool = True,
+    grupo: str = "agrupado",
     generado_en: datetime,
 ) -> bytes:
     """Genera el acta de entrega en Word (acumulada o de una recibida específica).
@@ -599,24 +647,35 @@ def generar_acta_entrega_docx(
     las fechas, el canal de registro y la huella de cada evidencia se calculan una sola vez,
     así que los dos documentos del mismo contrato no pueden volver a contradecirse.
     """
-    vista = _vista_acta(analisis, recibida_id=recibida_id)
+    vista = _vista_acta(analisis, recibida_id=recibida_id, grupo=grupo)
     alcance_rec = vista.proyeccion.recibida_alcance
     por_recibida = alcance_rec is not None
     resumen = vista.resumen
 
     doc = Document()
+    seccion = doc.sections[0]
+    seccion.left_margin = Inches(0.65)
+    seccion.right_margin = Inches(0.65)
     _agregar_pie_con_numeracion_docx(
-        doc.sections[0],
+        seccion,
         contrato=vista.contrato,
         generado_en_texto=_texto_fecha_hora(generado_en),
     )
 
     if por_recibida:
-        doc.add_heading(
-            f"Acta de recibida #{alcance_rec.numero} — Verificación de entrega", level=1
-        )
+        if vista.grupo == GrupoActa.POR_ENTREGAR.value:
+            titulo_docx = f"Acta de recibida #{alcance_rec.numero} — Elementos por entregar"
+        elif vista.grupo == GrupoActa.ENTREGADOS.value:
+            titulo_docx = f"Acta de recibida #{alcance_rec.numero} — Elementos entregados"
+        else:
+            titulo_docx = f"Acta de recibida #{alcance_rec.numero} — Verificación de entrega"
+    elif vista.grupo == GrupoActa.POR_ENTREGAR.value:
+        titulo_docx = "Listado de elementos por entregar"
+    elif vista.grupo == GrupoActa.ENTREGADOS.value:
+        titulo_docx = "Acta de verificación de entrega — Elementos entregados"
     else:
-        doc.add_heading("Acta de verificación de entrega de elementos del contrato", level=1)
+        titulo_docx = "Acta de verificación de entrega de elementos del contrato"
+    doc.add_heading(titulo_docx, level=1)
 
     intro = doc.add_paragraph()
     intro.add_run("Entidad: ").bold = True
@@ -646,6 +705,9 @@ def generar_acta_entrega_docx(
         f"{resumen['pendientes']} pendientes de {resumen['total']} elementos "
         f"({resumen['porcentaje']} %). Total de evidencias: {resumen['total_evidencias']}."
     )
+    if vista.grupo in (GrupoActa.POR_ENTREGAR.value, GrupoActa.ENTREGADOS.value):
+        intro.add_run("\nÍtems en este grupo: ").bold = True
+        intro.add_run(f"{len(vista.filas)}.")
 
     # El alcance faltaba en el acta y sí estaba en el reporte: el mismo contrato se describía
     # con dos alcances distintos según el documento que se abriera.
@@ -713,50 +775,116 @@ def generar_acta_entrega_docx(
             )
 
     doc.add_heading(f"{vista.numeracion['tabla']}. Detalle de elementos verificados", level=2)
-    columnas = (
-        ("#", "Elemento", "Unidad", "Contratado")
-        + (("En esta recibida",) if por_recibida else ())
-        + ("Acumulado", "Pendiente", "Estado", "Verificación y notas")
-    )
-    tabla = doc.add_table(rows=1, cols=len(columnas))
-    tabla.style = "Table Grid"
-    _encabezar_tabla_docx(tabla, columnas)
-    for fila in vista.filas:
-        valores = (
-            (str(fila["numero"]), str(fila["descripcion"]), str(fila["unidad"]), str(fila["contratado"]))
-            + ((str(fila["en_esta_recibida"]),) if por_recibida else ())
-            + (
-                str(fila["acumulado"]),
-                str(fila["pendiente"]),
-                str(fila["estado"]),
-                str(fila["detalle"]),
+    if not vista.grupos_filas:
+        doc.add_paragraph("No hay elementos para el grupo y alcance seleccionados.")
+    for grupo_sec in vista.grupos_filas:
+        if vista.grupo != GrupoActa.TODOS.value:
+            doc.add_heading(
+                f"{grupo_sec['titulo']} ({len(grupo_sec['filas'])})", level=3
             )
+            if grupo_sec["descripcion"]:
+                doc.add_paragraph(str(grupo_sec["descripcion"]))
+        con_evidencia = incluir_fotos and bool(grupo_sec["tiene_soportes"])
+        columnas = (
+            ("#", "Elemento", "Total contratado")
+            + (("En esta recibida",) if por_recibida else ())
+            + ("Acumulado", "Pendiente", "Estado")
+            + (("Evidencia",) if con_evidencia else ())
         )
-        _agregar_fila_docx(tabla, valores)
+        anchos = (
+            (0.35, 2.45 if con_evidencia else 3.55, 0.65)
+            + ((0.62,) if por_recibida else ())
+            + (0.62, 0.62, 0.85)
+            + ((1.65,) if con_evidencia else ())
+        )
+        tabla = doc.add_table(rows=1, cols=len(columnas))
+        tabla.style = "Table Grid"
+        _encabezar_tabla_docx(tabla, columnas)
+        for fila in grupo_sec["filas"]:
+            desc_con_meta = f"{fila['descripcion']}\nUnidad: {fila['unidad']}"
+            if fila["detalle"] and fila["detalle"] != "—":
+                desc_con_meta += f" · {fila['detalle']}"
+            valores = (
+                (str(fila["numero"]), desc_con_meta, str(fila["contratado"]))
+                + ((str(fila["en_esta_recibida"]),) if por_recibida else ())
+                + (
+                    str(fila["acumulado"]),
+                    str(fila["pendiente"]),
+                    str(fila["estado"]),
+                )
+            )
+            celdas = tabla.add_row().cells
+            for indice, valor in enumerate(valores):
+                celdas[indice].text = valor
+            for celda in celdas:
+                for parrafo in celda.paragraphs:
+                    for corrida in parrafo.runs:
+                        corrida.font.size = Pt(8.5)
+            if con_evidencia:
+                _agregar_soportes_a_celda_docx(
+                    celdas[-1],
+                    fila=fila,
+                    expedientes=expedientes,
+                    carpeta=carpeta,
+                )
+        _ajustar_anchos_tabla_detalle_docx(tabla, anchos)
 
     if incluir_fotos:
         doc.add_heading(
-            f"{vista.numeracion['fotos']}. Registro fotográfico y soportes de entrega", level=2
+            f"{vista.numeracion['fotos']}. Anexo de soportes y trazabilidad", level=2
         )
-        if not vista.bloques_soportes:
+        if not vista.indice_soportes:
             doc.add_paragraph("No se adjuntaron evidencias fotográficas o documentales.")
-        for bloque in vista.bloques_soportes:
-            doc.add_heading(f"Elemento {bloque['numero']}: {bloque['descripcion']}", level=3)
-            for foto in bloque["fotos"]:
-                parrafo = doc.add_paragraph()
-                parrafo.add_run(
-                    f"Archivo: {foto['nombre']} · "
-                    f"Registrado por: {foto['autor']} ({foto['canal']}) el {foto['fecha']} · "
-                    f"{foto['etiqueta_recibida']} · "
-                    f"Huella SHA-256: {foto['huella']}..."
+        else:
+            if vista.bloques_excedentes:
+                doc.add_paragraph(
+                    "Fotos adicionales que superan las miniaturas mostradas en la tabla:"
                 )
-                if foto["nota"]:
-                    parrafo.add_run(f"\nNota: {foto['nota']}")
-                ruta = ruta_archivo_evidencia(expedientes, carpeta, str(foto["archivo"]))
-                if foto["es_imagen"] and os.path.isfile(ruta):
-                    doc.add_paragraph().add_run().add_picture(ruta, width=Inches(3.2))
+                for bloque in vista.bloques_excedentes:
+                    doc.add_heading(
+                        f"Elemento {bloque['numero']}: {bloque['descripcion']}", level=3
+                    )
+                    for foto in bloque["fotos"]:
+                        parrafo = doc.add_paragraph()
+                        parrafo.add_run(f"{foto['codigo']} · ").bold = True
+                        parrafo.add_run(
+                            f"Archivo: {foto['nombre']} · "
+                            f"Registrado por: {foto['autor']} ({foto['canal']}) el {foto['fecha']} · "
+                            f"{foto['etiqueta_recibida']} · "
+                            f"Huella SHA-256: {foto['huella']}..."
+                        )
+                        if foto["nota"]:
+                            parrafo.add_run(f"\nNota: {foto['nota']}")
+                        ruta = ruta_archivo_evidencia(
+                            expedientes, carpeta, str(foto["archivo"])
+                        )
+                        if foto["es_imagen"] and os.path.isfile(ruta):
+                            doc.add_paragraph().add_run().add_picture(ruta, width=Inches(2.8))
 
-    if vista.historial_recibidas or por_recibida:
+            doc.add_heading("Índice y trazabilidad de soportes", level=3)
+            tabla_sop = doc.add_table(rows=1, cols=6)
+            tabla_sop.style = "Table Grid"
+            _encabezar_tabla_docx(
+                tabla_sop,
+                ("Código", "Elemento", "Registró", "Fecha", "Recibida", "Huella SHA-256 / Nota"),
+            )
+            for sop in vista.indice_soportes:
+                huella_y_nota = str(sop["huella"])
+                if sop["nota"]:
+                    huella_y_nota += f" · {sop['nota']}"
+                _agregar_fila_docx(
+                    tabla_sop,
+                    (
+                        str(sop["codigo"]),
+                        f"#{sop['elemento_numero']} {sop['elemento_descripcion']}",
+                        f"{sop['autor']} ({sop['canal']})",
+                        str(sop["fecha"]),
+                        str(sop["etiqueta_recibida"]),
+                        huella_y_nota,
+                    ),
+                )
+
+    if vista.mostrar_firmas and (vista.historial_recibidas or por_recibida):
         doc.add_heading("Firmas de constancia", level=2)
         tabla_firmas = doc.add_table(rows=1, cols=3)
         tabla_firmas.style = "Table Grid"
@@ -868,8 +996,13 @@ class VistaActa:
     recibidas_disponibles: tuple[dict[str, object], ...]
     historial_recibidas: tuple[dict[str, object], ...]
     filas: tuple[dict[str, object], ...]
+    grupos_filas: tuple[dict[str, object], ...]
     bloques_soportes: tuple[dict[str, object], ...]
+    bloques_excedentes: tuple[dict[str, object], ...]
+    indice_soportes: tuple[dict[str, object], ...]
     total_soportes: int
+    grupo: str
+    mostrar_firmas: bool
     nombre_firma_entrega: str
     nombre_firma_recibe: str
     firma_entrega_archivo: str
@@ -924,8 +1057,34 @@ def _detalle_de_linea(linea: LineaActa, *, por_recibida: bool) -> str:
     return " · ".join(partes) or "—"
 
 
+def _vista_soporte(soporte, *, elemento_numero: int, elemento_descripcion: str) -> dict[str, object]:
+    """Serializa un soporte con su código corto y sus metadatos verificables."""
+    return {
+        "codigo": soporte.codigo,
+        "elemento_numero": elemento_numero,
+        "elemento_descripcion": elemento_descripcion,
+        "archivo": soporte.evidencia.archivo,
+        "es_imagen": soporte.evidencia.tipo_mime.startswith("image/"),
+        "nombre": soporte.evidencia.nombre_original or soporte.evidencia.archivo,
+        "autor": soporte.evidencia.subido_por or "Sin nombre",
+        "canal": _texto_canal(soporte.evidencia.via_publica),
+        "fecha": _texto_fecha_hora(soporte.evidencia.subido_en),
+        "huella": _huella_visible(soporte.evidencia.sha256),
+        "nota": soporte.evidencia.nota,
+        "etiqueta_recibida": soporte.etiqueta_recibida,
+    }
+
+
 def _vista_fila(linea: LineaActa, *, por_recibida: bool) -> dict[str, object]:
     """Escribe en texto la fila de un elemento del contrato."""
+    soportes = tuple(
+        _vista_soporte(
+            soporte,
+            elemento_numero=linea.numero,
+            elemento_descripcion=linea.descripcion,
+        )
+        for soporte in linea.soportes
+    )
     return {
         "numero": linea.numero,
         "descripcion": linea.descripcion,
@@ -949,6 +1108,9 @@ def _vista_fila(linea: LineaActa, *, por_recibida: bool) -> dict[str, object]:
         "estado_clave": linea.estado.value,
         "marca_estado": _marca_estado(linea.estado),
         "detalle": _detalle_de_linea(linea, por_recibida=por_recibida),
+        "soportes": soportes,
+        "soportes_fila": soportes[:MAX_FOTOS_EN_FILA],
+        "soportes_excedentes": max(0, len(soportes) - MAX_FOTOS_EN_FILA),
     }
 
 
@@ -963,17 +1125,11 @@ def _vista_soportes(proyeccion: ProyeccionActa) -> tuple[dict[str, object], ...]
                 "numero": linea.numero,
                 "descripcion": linea.descripcion,
                 "fotos": tuple(
-                    {
-                        "archivo": soporte.evidencia.archivo,
-                        "es_imagen": soporte.evidencia.tipo_mime.startswith("image/"),
-                        "nombre": soporte.evidencia.nombre_original or soporte.evidencia.archivo,
-                        "autor": soporte.evidencia.subido_por or "Sin nombre",
-                        "canal": _texto_canal(soporte.evidencia.via_publica),
-                        "fecha": _texto_fecha_hora(soporte.evidencia.subido_en),
-                        "huella": _huella_visible(soporte.evidencia.sha256),
-                        "nota": soporte.evidencia.nota,
-                        "etiqueta_recibida": soporte.etiqueta_recibida,
-                    }
+                    _vista_soporte(
+                        soporte,
+                        elemento_numero=linea.numero,
+                        elemento_descripcion=linea.descripcion,
+                    )
                     for soporte in linea.soportes
                 ),
             }
@@ -981,14 +1137,68 @@ def _vista_soportes(proyeccion: ProyeccionActa) -> tuple[dict[str, object], ...]
     return tuple(bloques)
 
 
+def _vista_excedentes(bloques_soportes: tuple[dict[str, object], ...]) -> tuple[dict[str, object], ...]:
+    """Conserva únicamente las fotos que exceden el límite de miniaturas por fila."""
+    excedentes = []
+    for bloque in bloques_soportes:
+        extras = bloque["fotos"][MAX_FOTOS_EN_FILA:]
+        if extras:
+            excedentes.append({**bloque, "fotos": extras})
+    return tuple(excedentes)
+
+
+def _titulo_y_subtitulo_acta(
+    alcance_rec: RecibidaResumen | None, grupo: GrupoActa
+) -> tuple[str, str]:
+    """Determina el título y subtítulo coherentes entre HTML y Word."""
+    if grupo is GrupoActa.POR_ENTREGAR:
+        titulo = (
+            f"Elementos por entregar — Recibida #{alcance_rec.numero}"
+            if alcance_rec is not None
+            else "Reporte de elementos por entregar"
+        )
+        subtitulo = (
+            "Listado de ítems pendientes y parciales con saldo por recibir "
+            "(no constituye acta de recibo)."
+        )
+        return titulo, subtitulo
+    if grupo is GrupoActa.ENTREGADOS:
+        titulo = (
+            f"Elementos entregados — Recibida #{alcance_rec.numero}"
+            if alcance_rec is not None
+            else "Reporte de elementos entregados"
+        )
+        subtitulo = "Constancia de elementos recibidos por completo en el contrato."
+        return titulo, subtitulo
+    if alcance_rec is not None:
+        return (
+            f"Reporte de recibida #{alcance_rec.numero}",
+            "Constancia parcial o total de elementos recibidos en jornada de entrega física.",
+        )
+    return (
+        "Reporte acumulado de verificación de entrega",
+        "Consolidado general de todas las recibidas y saldos pendientes del contrato.",
+    )
+
+
 def _vista_acta(
-    analisis: AnalisisGuardado, *, recibida_id: str | None = None
+    analisis: AnalisisGuardado,
+    *,
+    recibida_id: str | None = None,
+    grupo: GrupoActa | str | None = None,
 ) -> VistaActa:
     """Traduce la proyección del dominio a los textos que el acta y el reporte imprimen.
 
     Levanta ``RecibidaInexistente`` —que es un ``KeyError``— si el alcance no existe.
     """
-    proyeccion = proyectar_acta(analisis.verificacion_entrega, recibida_id=recibida_id)
+    grupo_efectivo = (
+        grupo if isinstance(grupo, GrupoActa) else normalizar_grupo_acta(grupo)
+    )
+    proyeccion = proyectar_acta(
+        analisis.verificacion_entrega,
+        recibida_id=recibida_id,
+        grupo=grupo_efectivo,
+    )
     contrato, contratista, supervisor = _metadatos_contrato_reporte(analisis)
     alcance_rec = proyeccion.recibida_alcance
     por_recibida = alcance_rec is not None
@@ -1008,23 +1218,32 @@ def _vista_acta(
     numero_historial = numero_alcance + (1 if alcance else 0)
     numero_tabla = numero_historial + (1 if mostrar_historial else 0)
 
-    # `proyeccion.cierre` y `proyeccion.firma_es_del_alcance` ya vienen calculados y todavía
-    # no se escriben en ningún documento: el sello de recepción cerrada y el aviso de cuál
-    # jornada respalda las firmas del consolidado son el siguiente paso de este módulo.
     referencia = proyeccion.firma_referencia
+    filas_por_id = {
+        linea.identificador: _vista_fila(linea, por_recibida=por_recibida)
+        for linea in proyeccion.lineas
+    }
+    grupos_filas = tuple(
+        {
+            "clave": seccion.clave,
+            "titulo": seccion.titulo,
+            "descripcion": seccion.descripcion,
+            "filas": tuple(filas_por_id[linea.identificador] for linea in seccion.lineas),
+            "tiene_soportes": any(linea.soportes for linea in seccion.lineas),
+        }
+        for seccion in proyeccion.grupos
+    )
+    bloques_soportes = _vista_soportes(proyeccion)
+    bloques_excedentes = _vista_excedentes(bloques_soportes)
+    indice_soportes = tuple(
+        foto for bloque in bloques_soportes for foto in bloque["fotos"]
+    )
+    titulo, subtitulo = _titulo_y_subtitulo_acta(alcance_rec, grupo_efectivo)
 
     return VistaActa(
         proyeccion=proyeccion,
-        titulo=(
-            f"Reporte de recibida #{alcance_rec.numero}"
-            if alcance_rec is not None
-            else "Reporte acumulado de verificación de entrega"
-        ),
-        subtitulo=(
-            "Constancia parcial o total de elementos recibidos en jornada de entrega física."
-            if por_recibida
-            else "Consolidado general de todas las recibidas y saldos pendientes del contrato."
-        ),
+        titulo=titulo,
+        subtitulo=subtitulo,
         contrato=contrato,
         numero_proceso=analisis.numero_proceso or "Sin proceso",
         contratista=contratista,
@@ -1035,14 +1254,17 @@ def _vista_acta(
         recibida_actual=_vista_recibida(alcance_rec) if alcance_rec is not None else None,
         recibidas_disponibles=disponibles,
         historial_recibidas=historial if mostrar_historial else (),
-        filas=tuple(_vista_fila(linea, por_recibida=por_recibida) for linea in proyeccion.lineas),
-        bloques_soportes=_vista_soportes(proyeccion),
+        filas=tuple(filas_por_id[linea.identificador] for linea in proyeccion.lineas),
+        grupos_filas=grupos_filas,
+        bloques_soportes=bloques_soportes,
+        bloques_excedentes=bloques_excedentes,
+        indice_soportes=indice_soportes,
         total_soportes=proyeccion.total_soportes_alcance,
+        grupo=grupo_efectivo.value,
+        mostrar_firmas=proyeccion.mostrar_firmas,
         nombre_firma_entrega=(
             (referencia.entregado_por if referencia else "") or contratista
         ),
-        # Sin firma de respaldo el nombre queda en blanco, y repetir ahí el rol dejaba en el
-        # acta una casilla que decía «Quien recibe en sitio» dos veces.
         nombre_firma_recibe=(
             (referencia.recibido_por if referencia else "") or "Almacén / Receptor"
         ),
@@ -1065,6 +1287,10 @@ sección de alcance y como tres columnas más volvía ilegible el detalle en pap
 """
 
 
+def _con_url_soporte(soporte: dict[str, object], base_ev: str) -> dict[str, object]:
+    return {**soporte, "url": f"{base_ev}/{quote(str(soporte['archivo']))}"}
+
+
 def generar_reporte_html_entrega(
     analisis: AnalisisGuardado,
     *,
@@ -1074,6 +1300,7 @@ def generar_reporte_html_entrega(
     url_retorno: str,
     incluir_fotos: bool = True,
     columnas: str = "esencial",
+    grupo: str = "agrupado",
     generado_en: datetime,
     huella_recursos: str = "",
     commit: str = "",
@@ -1083,19 +1310,37 @@ def generar_reporte_html_entrega(
     ``generado_en`` no tiene valor por omisión a propósito: el servicio no consulta el reloj y
     una ruta nueva no puede olvidarse de sellar el documento con su fecha de emisión.
     """
-    vista = _vista_acta(analisis, recibida_id=recibida_id)
+    vista = _vista_acta(analisis, recibida_id=recibida_id, grupo=grupo)
     base_ev = url_base_evidencias.rstrip("/")
 
-    bloques_fotos = tuple(
+    grupos_html = tuple(
         {
-            **bloque,
-            "fotos": tuple(
-                {**foto, "url": f"{base_ev}/{quote(str(foto['archivo']))}"}
-                for foto in bloque["fotos"]
+            **seccion,
+            "filas": tuple(
+                {
+                    **fila,
+                    "soportes_fila": tuple(
+                        _con_url_soporte(s, base_ev) for s in fila["soportes_fila"]
+                    ),
+                }
+                for fila in seccion["filas"]
             ),
         }
-        for bloque in vista.bloques_soportes
+        for seccion in vista.grupos_filas
     )
+    bloques_excedentes = tuple(
+        {
+            **bloque,
+            "fotos": tuple(_con_url_soporte(foto, base_ev) for foto in bloque["fotos"]),
+        }
+        for bloque in vista.bloques_excedentes
+    )
+    indice_soportes = tuple(
+        _con_url_soporte(sop, base_ev) for sop in vista.indice_soportes
+    )
+    codigos_en_excedentes = {
+        str(foto["codigo"]) for bloque in bloques_excedentes for foto in bloque["fotos"]
+    }
 
     plantilla = _ENTORNO_PLANTILLAS.get_template("reporte_entrega.html")
     return plantilla.render(
@@ -1123,7 +1368,14 @@ def generar_reporte_html_entrega(
         seccion_tabla_numero=vista.numeracion["tabla"],
         seccion_fotos_numero=vista.numeracion["fotos"],
         filas=vista.filas,
-        bloques_fotos=bloques_fotos,
+        grupos_filas=grupos_html,
+        grupo=vista.grupo,
+        grupo_filtrado=vista.grupo in (GrupoActa.POR_ENTREGAR.value, GrupoActa.ENTREGADOS.value),
+        total_grupo=len(vista.filas),
+        mostrar_firmas=vista.mostrar_firmas,
+        bloques_excedentes=bloques_excedentes,
+        indice_soportes=indice_soportes,
+        codigos_en_excedentes=codigos_en_excedentes,
         total_fotos_reporte=vista.total_soportes,
         incluir_fotos=incluir_fotos,
         columnas=columnas,

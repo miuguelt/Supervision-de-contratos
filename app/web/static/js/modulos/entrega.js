@@ -545,6 +545,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
   const contenido = elemento("entrega-contenido");
   const btnSync = elemento("entrega-btn-sincronizar");
   const btnItemsXlsx = elemento("entrega-btn-items-xlsx");
+  const selectGrupoReporte = elemento("entrega-select-grupo-reporte");
   const btnReporte = elemento("entrega-btn-reporte");
   const btnZip = elemento("entrega-btn-zip");
   const btnActa = elemento("entrega-btn-acta");
@@ -554,6 +555,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
     if (contenido) contenido.hidden = true;
     if (btnSync) btnSync.disabled = true;
     if (btnItemsXlsx) btnItemsXlsx.disabled = true;
+    if (selectGrupoReporte) selectGrupoReporte.disabled = true;
     if (btnReporte) btnReporte.disabled = true;
     if (btnZip) btnZip.disabled = true;
     if (btnActa) btnActa.disabled = true;
@@ -566,6 +568,7 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
   if (contenido) contenido.hidden = false;
   if (btnSync) btnSync.disabled = false;
   if (btnItemsXlsx) btnItemsXlsx.disabled = false;
+  if (selectGrupoReporte) selectGrupoReporte.disabled = false;
   if (btnReporte) btnReporte.disabled = false;
   if (btnZip) btnZip.disabled = false;
   if (btnActa) btnActa.disabled = false;
@@ -1072,8 +1075,10 @@ export function conectarEventosEntrega() {
     btnReporte.addEventListener("click", () => {
       const clave = claveContratoEntrega();
       if (clave) {
+        const grupo = elemento("entrega-select-grupo-reporte")?.value || "agrupado";
+        const qs = grupo && grupo !== "agrupado" ? `?grupo=${encodeURIComponent(grupo)}` : "";
         window.open(
-          `/api/analisis/${encodeURIComponent(clave)}/entrega/reporte`,
+          `/api/analisis/${encodeURIComponent(clave)}/entrega/reporte${qs}`,
           "_blank",
           "noopener"
         );
@@ -1096,7 +1101,9 @@ export function conectarEventosEntrega() {
     btnActa.addEventListener("click", () => {
       const clave = claveContratoEntrega();
       if (clave) {
-        window.location.href = `/api/analisis/${encodeURIComponent(clave)}/entrega/acta.docx`;
+        const grupo = elemento("entrega-select-grupo-reporte")?.value || "agrupado";
+        const qs = grupo && grupo !== "agrupado" ? `?grupo=${encodeURIComponent(grupo)}` : "";
+        window.location.href = `/api/analisis/${encodeURIComponent(clave)}/entrega/acta.docx${qs}`;
       }
     });
   }

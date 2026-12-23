@@ -821,26 +821,33 @@ def _celdas(fragmento: str) -> list[str]:
 
 
 def _tabla_detalle_html(pagina: str) -> tuple[list[str], list[list[str]]]:
-    """Encabezados y filas de la tabla de detalle del reporte imprimible."""
-    tabla = re.search(r'<table class="tabla-detalle">(.*?)</table>', pagina, re.S)
-    assert tabla is not None, "el reporte no trae la tabla de detalle"
-    cuerpo = tabla.group(1)
-    encabezados = _celdas(re.search(r"<thead>(.*?)</thead>", cuerpo, re.S).group(1))
-    filas = [
-        _celdas(fila)
-        for fila in re.findall(
-            r"<tr>(.*?)</tr>", re.search(r"<tbody>(.*?)</tbody>", cuerpo, re.S).group(1), re.S
+    """Encabezados y filas de todas las tablas de detalle del reporte imprimible."""
+    tablas = re.findall(r'<table class="tabla-detalle">(.*?)</table>', pagina, re.S)
+    assert tablas, "el reporte no trae la tabla de detalle"
+    encabezados = _celdas(re.search(r"<thead>(.*?)</thead>", tablas[0], re.S).group(1))
+    filas: list[list[str]] = []
+    for cuerpo in tablas:
+        filas.extend(
+            _celdas(fila)
+            for fila in re.findall(
+                r"<tr>(.*?)</tr>", re.search(r"<tbody>(.*?)</tbody>", cuerpo, re.S).group(1), re.S
+            )
         )
-    ]
     return encabezados, filas
 
 
 def _tabla_detalle_docx(contenido: bytes) -> tuple[list[str], list[list[str]]]:
-    """Encabezados y filas de la tabla de detalle del acta Word."""
+    """Encabezados y filas de todas las tablas de detalle del acta Word."""
     doc = Document(io.BytesIO(contenido))
-    tabla = next(t for t in doc.tables if t.rows[0].cells[0].text.strip() == "#")
-    filas = [[celda.text.strip() for celda in fila.cells] for fila in tabla.rows]
-    return filas[0], filas[1:]
+    tablas = [t for t in doc.tables if t.rows[0].cells[0].text.strip() == "#"]
+    assert tablas, "el acta Word no trae la tabla de detalle"
+    encabezados = [celda.text.strip() for celda in tablas[0].rows[0].cells]
+    filas: list[list[str]] = []
+    for tabla in tablas:
+        filas.extend(
+            [celda.text.strip() for celda in fila.cells] for fila in tabla.rows[1:]
+        )
+    return encabezados, filas
 
 
 def _columna(encabezados: list[str], titulo: str) -> int:
@@ -925,7 +932,10 @@ def test_el_reporte_y_el_acta_muestran_la_misma_huella_de_dieciseis_caracteres(
 
     pagina = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
     acta = Document(io.BytesIO(cliente.get(f"/api/analisis/{clave}/entrega/acta.docx").content))
-    texto_acta = "\n".join(p.text for p in acta.paragraphs)
+    texto_acta = "\n".join(
+        [p.text for p in acta.paragraphs]
+        + [c.text for t in acta.tables for r in t.rows for c in r.cells]
+    )
 
     assert huella[:16] in pagina
     assert huella[:16] in texto_acta
@@ -1063,3 +1073,145 @@ def test_el_enlace_de_volver_del_reporte_apunta_a_una_direccion_real(entorno_api
 
     publico = cliente.get(f"/verificar/{token}/reporte").text
     assert f'href="/verificar/{token}"' in publico
+
+
+def _sembrar_contrato_tres_estados_y_multifoto(cliente, main_mod) -> tuple[str, str]:
+    """Siembra 3 ítems (entregado, parcial con 3 fotos, pendiente) para probar grupos y fotos."""
+    ahora = datetime.now(timezone.utc)
+    exp = Expediente(
+        numero_proceso="MC-RS-CGAO-300-2026",
+        numero_contrato="CO1.PCCNTR.300300",
+        objeto="Dotación de laboratorio con entregas por grupo",
+        adjudicatario="Dotaciones CGAO S.A.S.",
+        items=(
+            ItemPrecio(numero=1, descripcion="Silla ergonómica", unidad="UND", cantidad=Decimal("2")),
+            ItemPrecio(numero=2, descripcion="Escritorio modular", unidad="UND", cantidad=Decimal("4")),
+            ItemPrecio(numero=3, descripcion="Estantería metálica", unidad="UND", cantidad=Decimal("3")),
+        ),
+    )
+    analisis = AnalisisGuardado(
+        identificador="",
+        numero_proceso=exp.numero_proceso,
+        objeto=exp.objeto,
+        creado=ahora,
+        actualizado=ahora,
+        expediente=exp,
+        informe=InformeSupervision(),
+        metadatos={"carpeta": main_mod.expedientes.crear(), "estado": "analizado"},
+    )
+    repo, _ = main_mod._repositorio()
+    clave = repo.guardar(analisis)
+
+    elementos = cliente.get(f"/api/analisis/{clave}/entrega").json()["verificacion"]["elementos"]
+    silla_id, escritorio_id, _estanteria_id = [e["identificador"] for e in elementos]
+
+    # Silla: recibido completo (2/2)
+    assert cliente.patch(
+        f"/api/analisis/{clave}/entrega/recibidas/partida",
+        json={"elemento_id": silla_id, "cantidad": "2", "verificado_por": "Ana"},
+    ).status_code == 200
+    # Escritorio: parcial (1/4) con 3 fotos (2 en fila + 1 excedente en anexo)
+    assert cliente.patch(
+        f"/api/analisis/{clave}/entrega/recibidas/partida",
+        json={"elemento_id": escritorio_id, "cantidad": "1", "verificado_por": "Ana"},
+    ).status_code == 200
+    assert cliente.post(
+        f"/api/analisis/{clave}/entrega/elementos/{escritorio_id}/evidencias",
+        files=[
+            ("archivos", ("f1.png", _imagen_png_bytes(600, 400, "RGB"), "image/png")),
+            ("archivos", ("f2.png", _imagen_png_bytes(600, 400, "RGB"), "image/png")),
+            ("archivos", ("f3.png", _imagen_png_bytes(600, 400, "RGB"), "image/png")),
+        ],
+    ).status_code == 200
+    assert cliente.post(
+        f"/api/analisis/{clave}/entrega/recibidas/finalizar",
+        json={"recibido_por": "Beto", "entregado_por": "Dotaciones CGAO S.A.S."},
+    ).status_code == 200
+
+    token = cliente.post(
+        f"/api/analisis/{clave}/entrega/enlace", json={"activo": True}
+    ).json()["verificacion"]["token_publico"]
+    return clave, token
+
+
+def test_reporte_html_agrupa_por_defecto_filtra_grupos_y_pone_fotos_en_la_fila(entorno_api) -> None:
+    cliente, main_mod = entorno_api
+    clave, token = _sembrar_contrato_tres_estados_y_multifoto(cliente, main_mod)
+
+    # Por defecto: agrupado en orden Por entregar -> Parciales -> Entregados
+    html_def = cliente.get(f"/api/analisis/{clave}/entrega/reporte").text
+    assert 'name="grupo"' in html_def
+    pos_pend = html_def.index("Estantería metálica")
+    pos_parc = html_def.index("Escritorio modular")
+    pos_entr = html_def.index("Silla ergonómica")
+    assert pos_pend < pos_parc < pos_entr
+
+    # La fila de Escritorio tiene 2 miniaturas en fila + insignia +1 y el excedente E2-3 va al anexo
+    assert "evidencia-celda" in html_def
+    assert "E2-1" in html_def and "E2-2" in html_def and "E2-3" in html_def
+    assert "+1" in html_def
+    assert "Firmas de recepción" in html_def or 'class="firmas"' in html_def
+
+    # Filtro por_entregar: incluye pendiente y parcial, excluye entregado y oculta firmas
+    html_pend = cliente.get(f"/api/analisis/{clave}/entrega/reporte?grupo=por_entregar").text
+    assert "Estantería metálica" in html_pend
+    assert "Escritorio modular" in html_pend
+    assert "Silla ergonómica" not in html_pend
+    assert 'class="firmas"' not in html_pend
+    assert "Ítems en este grupo" in html_pend
+
+    # Filtro entregados: solo silla y conserva firmas
+    html_entr = cliente.get(f"/api/analisis/{clave}/entrega/reporte?grupo=entregados").text
+    assert "Silla ergonómica" in html_entr
+    assert "Escritorio modular" not in html_entr
+    assert "Estantería metálica" not in html_entr
+    assert 'class="firmas"' in html_entr
+
+    # Enlace público respeta el mismo filtro
+    html_pub = cliente.get(f"/verificar/{token}/reporte?grupo=por_entregar").text
+    assert "Estantería metálica" in html_pub
+    assert "Silla ergonómica" not in html_pub
+    assert 'class="firmas"' not in html_pub
+
+
+def test_acta_docx_filtra_grupos_oculta_firmas_en_por_entregar_y_pone_fotos_en_fila(
+    entorno_api,
+) -> None:
+    cliente, main_mod = entorno_api
+    clave, _ = _sembrar_contrato_tres_estados_y_multifoto(cliente, main_mod)
+
+    # Por entregar: sufijo en nombre, incluye pendiente y parcial, sin silla ni firmas
+    resp_pend = cliente.get(f"/api/analisis/{clave}/entrega/acta.docx?grupo=por_entregar")
+    assert resp_pend.status_code == 200
+    assert "por_entregar" in resp_pend.headers["content-disposition"]
+    doc_pend = Document(io.BytesIO(resp_pend.content))
+    texto_pend = "\n".join(p.text for p in doc_pend.paragraphs)
+    assert "Estantería metálica" in "\n".join(
+        c.text for t in doc_pend.tables for r in t.rows for c in r.cells
+    )
+    assert "Silla ergonómica" not in "\n".join(
+        c.text for t in doc_pend.tables for r in t.rows for c in r.cells
+    )
+    assert "Firmas de constancia" not in texto_pend
+    # 2 miniaturas incrustadas dentro de la fila del escritorio + 1 foto excedente en anexo = 3
+    assert len(doc_pend.inline_shapes) == 3
+
+    # Verifica que al menos una tabla de detalle contiene inline shapes en la columna Evidencia
+    tablas_detalle = [t for t in doc_pend.tables if t.rows[0].cells[0].text.strip() == "#"]
+    assert tablas_detalle
+    xml_celda_fotos = tablas_detalle[0].rows[1].cells[-1]._tc.xml
+    assert "w:drawing" in xml_celda_fotos or "E2-1" in tablas_detalle[0].rows[1].cells[-1].text
+
+    # Entregados: solo silla y conserva firmas
+    resp_entr = cliente.get(f"/api/analisis/{clave}/entrega/acta.docx?grupo=entregados")
+    assert resp_entr.status_code == 200
+    assert "entregados" in resp_entr.headers["content-disposition"]
+    doc_entr = Document(io.BytesIO(resp_entr.content))
+    texto_entr = "\n".join(p.text for p in doc_entr.paragraphs)
+    assert "Silla ergonómica" in "\n".join(
+        c.text for t in doc_entr.tables for r in t.rows for c in r.cells
+    )
+    assert "Estantería metálica" not in "\n".join(
+        c.text for t in doc_entr.tables for r in t.rows for c in r.cells
+    )
+    assert "Firmas de constancia" in texto_entr
