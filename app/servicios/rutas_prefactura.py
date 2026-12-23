@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import tempfile
-import threading
 import uuid
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -31,9 +30,10 @@ from app.servicios.generador_excel_items import (
     generar_excel_items_contrato,
     generar_excel_validacion_prefactura,
 )
+from app.servicios.descargas import disposicion
 from app.servicios.rutas_pagos import _serializar_gestion
+from app.servicios.sincronia import CANDADO_ANALISIS
 
-_CANDADO_PREFACTURAS = threading.RLock()
 _MEDIA_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -74,15 +74,13 @@ def crear_router_prefactura(
             guardado.expediente, guardado.informe, guardado.bitacora
         )
         contenido = generar_excel_items_contrato(resumen)
-        etiqueta = nombre_seguro(
-            resumen.numero_contrato or guardado.numero_proceso or clave
-        )
+        etiqueta = resumen.numero_contrato or guardado.numero_proceso or clave
         nombre_archivo = f"Items_contrato_{etiqueta}.xlsx"
         return Response(
             content=contenido,
             media_type=_MEDIA_XLSX,
             headers={
-                "Content-Disposition": f'attachment; filename="{nombre_archivo}"',
+                "Content-Disposition": disposicion(nombre_archivo),
                 "X-Total-Items": str(len(resumen.filas)),
                 "X-Items-Sin-Precio": str(resumen.items_sin_precio),
             },
@@ -122,7 +120,7 @@ def crear_router_prefactura(
                     detail=f"No se pudo leer el PDF de la prefactura: {error}",
                 ) from error
 
-        with _CANDADO_PREFACTURAS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             validacion_id = f"pf-{uuid.uuid4().hex[:8]}"
             resultado = validar_prefactura(
@@ -155,7 +153,7 @@ def crear_router_prefactura(
         cuerpo: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         payload = cuerpo or {}
-        with _CANDADO_PREFACTURAS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             previas = guardado.gestion_pagos.validaciones_prefactura
             indice = next(
@@ -212,7 +210,7 @@ def crear_router_prefactura(
 
     @router.delete("/api/analisis/{clave}/prefacturas/{validacion_id}")
     def eliminar_validacion_prefactura(clave: str, validacion_id: str) -> dict[str, Any]:
-        with _CANDADO_PREFACTURAS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             previas = guardado.gestion_pagos.validaciones_prefactura
             nuevas = tuple(v for v in previas if v.identificador != validacion_id)
@@ -248,14 +246,12 @@ def crear_router_prefactura(
                 detail="No se encontró la validación de prefactura indicada.",
             )
         contenido = generar_excel_validacion_prefactura(resultado, guardado.expediente)
-        etiqueta = nombre_seguro(
-            resultado.datos.numero_prefactura or validacion_id
-        )
+        etiqueta = resultado.datos.numero_prefactura or validacion_id
         nombre_archivo = f"Comparativo_prefactura_{etiqueta}.xlsx"
         return Response(
             content=contenido,
             media_type=_MEDIA_XLSX,
-            headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+            headers={"Content-Disposition": disposicion(nombre_archivo)},
         )
 
     @router.post("/api/analisis/{clave}/prefacturas/{validacion_id}/aplicar-a-pago")
@@ -266,7 +262,7 @@ def crear_router_prefactura(
     ) -> dict[str, Any]:
         payload = cuerpo or {}
         pago_id_solicitado = str(payload.get("pago_id") or "").strip()
-        with _CANDADO_PREFACTURAS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             resultado = next(
                 (

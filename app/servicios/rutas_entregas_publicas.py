@@ -24,6 +24,7 @@ from app.servicios.entrega import (
     guardar_archivo_evidencia,
     ruta_archivo_evidencia,
 )
+from app.servicios.peticiones import leer_cuerpo_json
 from app.servicios.rutas_entregas_recibidas import (
     aplicar_finalizacion_recibida,
     aplicar_partida_recibida,
@@ -83,7 +84,7 @@ def crear_router_entregas_publicas(
 
     @router.post("/api/publico/entregas/{token}/recibidas")
     async def asegurar_o_actualizar_recibida_publica(token: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         recibido_por = colapsar_espacios(str(datos.get("recibido_por") or ""))
         if not recibido_por:
             raise HTTPException(status_code=400, detail="Escribe tu nombre antes de iniciar o actualizar la recibida.")
@@ -106,7 +107,7 @@ def crear_router_entregas_publicas(
 
     @router.patch("/api/publico/entregas/{token}/recibidas/partida")
     async def registrar_partida_publica(token: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         verificador = colapsar_espacios(str(datos.get("verificado_por") or ""))
         if not verificador:
             raise HTTPException(status_code=400, detail="Escribe tu nombre antes de registrar la entrega.")
@@ -118,7 +119,7 @@ def crear_router_entregas_publicas(
 
     @router.post("/api/publico/entregas/{token}/recibidas/finalizar")
     async def finalizar_recibida_publica(token: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         recibido_por = colapsar_espacios(str(datos.get("recibido_por") or ""))
         if not recibido_por:
             raise HTTPException(status_code=400, detail="Escribe el nombre de quien recibe antes de finalizar.")
@@ -133,7 +134,7 @@ def crear_router_entregas_publicas(
 
     @router.patch("/api/publico/entregas/{token}/elementos/{elemento_id}/verificar")
     async def verificar_elemento_publico(token: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         verificador = colapsar_espacios(str(datos.get("verificado_por") or ""))
         if not verificador:
             raise HTTPException(status_code=400, detail="Escribe tu nombre antes de registrar la verificación.")

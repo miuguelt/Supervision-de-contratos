@@ -242,6 +242,7 @@ class RepositorioMemoria:
                 origen="google",
             )
             self._usuarios[vinculado.identificador] = vinculado
+            self._claves_usuarios.pop(vinculado.identificador, None)
             return vinculado
 
         nuevo = Usuario(

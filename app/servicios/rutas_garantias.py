@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from dataclasses import replace
@@ -23,6 +24,8 @@ from app.dominio.verificacion_polizas import (
 from app.puertos.precios import FuenteNoDisponible
 from app.puertos.repositorio import RepositorioNoDisponible
 from app.servicios.extraccion_campos import enriquecer_con_secop
+from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.sincronia import CANDADO_ANALISIS
 
 
 def crear_router_garantias(
@@ -107,28 +110,30 @@ def crear_router_garantias(
         except FuenteNoDisponible as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
 
-        expediente = enriquecer_con_secop(expediente, datos)
-        informe = guardado.informe
-        if datos.garantias:
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            expediente = enriquecer_con_secop(guardado.expediente, datos)
+            informe = guardado.informe
+            if datos.garantias:
+                informe = replace(
+                    informe, garantias=fusionar_garantias(informe.garantias, datos.garantias)
+                )
+            expediente_enriquecido = expediente_enriquecido_desde_informe(expediente, informe)
             informe = replace(
-                informe, garantias=fusionar_garantias(informe.garantias, datos.garantias)
+                informe,
+                obligaciones=enriquecer_obligaciones(expediente_enriquecido, informe.obligaciones),
             )
-        expediente_enriquecido = expediente_enriquecido_desde_informe(expediente, informe)
-        informe = replace(
-            informe,
-            obligaciones=enriquecer_obligaciones(expediente_enriquecido, informe.obligaciones),
-        )
-        hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe))
-        guardado.expediente = expediente_enriquecido
-        guardado.informe = informe
-        guardado.hallazgos = hallazgos
-        repositorio, aviso = obtener_repositorio()
-        try:
-            repositorio.guardar(guardado)
-            sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
-        except RepositorioNoDisponible as error:
-            obtener_memoria().guardar(guardado)
-            aviso = str(error)
+            hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe))
+            guardado.expediente = expediente_enriquecido
+            guardado.informe = informe
+            guardado.hallazgos = hallazgos
+            repositorio, aviso = obtener_repositorio()
+            try:
+                repositorio.guardar(guardado)
+                sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+            except RepositorioNoDisponible as error:
+                obtener_memoria().guardar(guardado)
+                aviso = str(error)
         return {
             "analisis": guardado.identificador,
             "aviso_persistencia": aviso,
@@ -147,20 +152,19 @@ def crear_router_garantias(
         clave: str, indice: int, peticion: Request
     ) -> dict[str, Any]:
         """Aplica el resultado verificado en el portal de la aseguradora y re-evalúa el informe."""
-        guardado = buscar_analisis(clave)
-        datos = await peticion.json()
-        if not isinstance(datos, dict):
-            raise HTTPException(status_code=400, detail="La solicitud recibida no es válida.")
-        informe, garantia = resolver_garantia_edicion(guardado, indice, datos)
-        texto_portal = str(datos.get("texto_portal") or "")
-        try:
-            resultado = parsear_resultado_portal_poliza(
-                texto_portal, aseguradora_referencia=garantia.aseguradora
-            )
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
-        actualizada = aplicar_verificacion_poliza(garantia, resultado)
-        return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
+        datos = await leer_cuerpo_json(peticion)
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            informe, garantia = resolver_garantia_edicion(guardado, indice, datos)
+            texto_portal = str(datos.get("texto_portal") or "")
+            try:
+                resultado = parsear_resultado_portal_poliza(
+                    texto_portal, aseguradora_referencia=garantia.aseguradora
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+            actualizada = aplicar_verificacion_poliza(garantia, resultado)
+            return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
 
     @router.post("/api/analisis/{clave}/garantias/{indice}/releer-caratula")
     async def releer_caratula_garantia(
@@ -174,6 +178,11 @@ def crear_router_garantias(
             datos = {}
         if not isinstance(datos, dict):
             datos = {}
+        # Leer la carátula tarda: en un hilo aparte no detiene las demás peticiones.
+        return await asyncio.to_thread(_releer_caratula, clave, indice, datos)
+
+    def _releer_caratula(clave: str, indice: int, datos: dict[str, Any]) -> dict[str, Any]:
+        guardado = buscar_analisis(clave)
         informe, garantia = resolver_garantia_edicion(guardado, indice, datos)
         usar_ia = bool(datos.get("usar_ia"))
         if not archivos_poliza_del_analisis(guardado):
@@ -189,14 +198,17 @@ def crear_router_garantias(
                 status_code=422,
                 detail="No fue posible extraer datos legibles de la carátula de la póliza.",
             )
-        fusionada = fusionar_garantias((garantia,), (candidata,))[0]
-        actualizada = validar_extraccion_poliza(
-            fusionada,
-            valor_contrato=guardado.expediente.valor_adjudicado,
-            garantias_exigidas=guardado.expediente.garantias_exigidas,
-            total_declarado=total_declarado,
-        )
-        return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            informe, garantia = resolver_garantia_edicion(guardado, indice, datos)
+            fusionada = fusionar_garantias((garantia,), (candidata,))[0]
+            actualizada = validar_extraccion_poliza(
+                fusionada,
+                valor_contrato=guardado.expediente.valor_adjudicado,
+                garantias_exigidas=guardado.expediente.garantias_exigidas,
+                total_declarado=total_declarado,
+            )
+            return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
 
     @router.post("/api/analisis/{clave}/garantias/{indice}/importar-verificacion")
     async def importar_verificacion_garantia(
@@ -204,7 +216,7 @@ def crear_router_garantias(
     ) -> dict[str, Any]:
         """Importa un PDF o captura descargada del portal de la aseguradora y aplica la verificación."""
         guardado = buscar_analisis(clave)
-        informe, garantia = resolver_garantia_edicion(guardado, indice, {})
+        _, garantia = resolver_garantia_edicion(guardado, indice, {})
         nombre_limpio = nombre_seguro(archivo.filename or "verificacion.pdf")
         if not nombre_limpio.lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
             raise HTTPException(
@@ -214,6 +226,13 @@ def crear_router_garantias(
         contenido = await archivo.read()
         if not contenido:
             raise HTTPException(status_code=400, detail="El archivo de verificación está vacío.")
+        return await asyncio.to_thread(
+            _importar_verificacion, clave, indice, nombre_limpio, contenido, garantia
+        )
+
+    def _importar_verificacion(
+        clave: str, indice: int, nombre_limpio: str, contenido: bytes, garantia: Any
+    ) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="cgao_verif_") as carpeta_tmp:
             ruta_tmp = os.path.join(carpeta_tmp, nombre_limpio)
             with open(ruta_tmp, "wb") as salida:
@@ -244,7 +263,10 @@ def crear_router_garantias(
             raise HTTPException(status_code=400, detail=str(error)) from error
         if url_qr and not resultado.url_qr:
             resultado = replace(resultado, url_qr=url_qr)
-        actualizada = aplicar_verificacion_poliza(garantia, resultado)
-        return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            informe, garantia = resolver_garantia_edicion(guardado, indice, {})
+            actualizada = aplicar_verificacion_poliza(garantia, resultado)
+            return respuesta_garantia_actualizada(guardado, informe, indice, actualizada)
 
     return router

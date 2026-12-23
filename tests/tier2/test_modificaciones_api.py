@@ -87,6 +87,22 @@ def cliente(tmp_path_factory):
     importlib.reload(main)
 
 
+def _ejemplo_analizado_aparte(cliente) -> dict:
+    """Analiza el ejemplo en un contrato propio de la prueba.
+
+    La aplicación reutiliza el contrato del mismo proceso, y aquí las pruebas comparten la base:
+    sin ocultar los anteriores, una vería la modificación que dejó otra.
+    """
+    from app import main
+
+    with pytest.MonkeyPatch.context() as parche:
+        parche.setattr(main, "_contratos_que_pueden_recibir", lambda _propietario: [])
+        carga = cliente.post("/api/expedientes/ejemplo").json()
+        analisis = cliente.post(f"/api/expedientes/{carga['expediente']}/analizar", json={})
+    assert analisis.status_code == 200, analisis.text
+    return analisis.json()
+
+
 def test_flujo_completo_modificacion_ejemplo_real_y_word(cliente, tmp_path) -> None:
     if not os.path.isdir(CARPETA_MUESTRA):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
@@ -95,8 +111,7 @@ def test_flujo_completo_modificacion_ejemplo_real_y_word(cliente, tmp_path) -> N
     assert len(cat["modificaciones"]) == 6
     assert len(cat["reglas"]) == 52
 
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    analisis = cliente.post(f"/api/expedientes/{carga['expediente']}/analizar", json={}).json()
+    analisis = _ejemplo_analizado_aparte(cliente)
     clave = analisis["analisis"]
     semaforo_inicial = analisis["cobertura"]["plan_accion"]["semaforo_juridico"]
     assert len(semaforo_inicial) == 5
@@ -183,8 +198,7 @@ def test_extraer_excel_exportar_y_aplicar_solo_con_materiales(cliente, tmp_path)
     import io
     from openpyxl import Workbook, load_workbook
 
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    analisis = cliente.post(f"/api/expedientes/{carga['expediente']}/analizar", json={}).json()
+    analisis = _ejemplo_analizado_aparte(cliente)
     clave = analisis["analisis"]
 
     # Construir un libro Excel real multi-hoja con membrete, celdas combinadas y valores faltantes
@@ -386,10 +400,7 @@ def contrato_con_modificacion(cliente):
     """Contrato de muestra con una adición ya cargada y aplicada a su informe."""
     if not os.path.isdir(CARPETA_MUESTRA):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    analisis = cliente.post(
-        f"/api/expedientes/{carga['expediente']}/analizar", json={}
-    ).json()
+    analisis = _ejemplo_analizado_aparte(cliente)
     clave = analisis["analisis"]
 
     parseo = cliente.post(
@@ -756,10 +767,7 @@ def test_un_soporte_de_formato_no_admitido_se_informa_sin_guardarlo(
 def test_la_modificacion_formalizada_queda_contando_para_la_siguiente(cliente) -> None:
     if not os.path.isdir(CARPETA_MUESTRA):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    analisis = cliente.post(
-        f"/api/expedientes/{carga['expediente']}/analizar", json={}
-    ).json()
+    analisis = _ejemplo_analizado_aparte(cliente)
     clave = analisis["analisis"]
 
     formalizada = dict(DETALLE_UN_ITEM, estado_tramite="formalizada")
@@ -795,11 +803,8 @@ def test_la_modificacion_formalizada_queda_contando_para_la_siguiente(cliente) -
 def test_volver_a_analizar_el_expediente_no_borra_la_memoria(cliente) -> None:
     if not os.path.isdir(CARPETA_MUESTRA):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    expediente = carga["expediente"]
-    analisis = cliente.post(
-        f"/api/expedientes/{expediente}/analizar", json={}
-    ).json()
+    analisis = _ejemplo_analizado_aparte(cliente)
+    expediente = analisis["carpeta"]
     clave = analisis["analisis"]
 
     cliente.post(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import uuid
 import time
 
 import pytest
@@ -126,6 +127,14 @@ def test_cargar_un_archivo_con_formato_no_admitido_devuelve_mensaje_claro(client
 def test_analizar_un_expediente_inexistente_devuelve_404(cliente) -> None:
     respuesta = cliente.post("/api/expedientes/inexistente/analizar", json={})
     assert respuesta.status_code == 404
+
+
+@pytest.fixture
+def contrato_aparte(monkeypatch) -> None:
+    """Oculta los contratos de otras pruebas del módulo, que la carga reutilizaría."""
+    from app import main
+
+    monkeypatch.setattr(main, "_contratos_que_pueden_recibir", lambda _propietario: [])
 
 
 def test_obtener_un_analisis_inexistente_devuelve_404(cliente) -> None:
@@ -280,7 +289,7 @@ def test_el_ejemplo_no_esta_disponible_fuera_del_proyecto(cliente, monkeypatch, 
     assert cliente.post("/api/expedientes/ejemplo").status_code == 404
 
 
-def test_eliminar_el_analisis_borra_tambien_los_documentos(cliente) -> None:
+def test_eliminar_el_analisis_borra_tambien_los_documentos(cliente, contrato_aparte) -> None:
     if not os.path.isdir(CARPETA_MUESTRA):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
     carga = cliente.post("/api/expedientes/ejemplo").json()
@@ -300,7 +309,7 @@ def test_eliminar_el_analisis_borra_tambien_los_documentos(cliente) -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_cargar_un_documento_real_lo_clasifica(cliente) -> None:
+def test_cargar_un_documento_real_lo_clasifica(cliente, contrato_aparte) -> None:
     ruta = os.path.join(CARPETA_MUESTRA, "10. CDP_8526.pdf")
     if not os.path.exists(ruta):
         pytest.skip("No está el expediente de muestra.")
@@ -408,20 +417,17 @@ def test_si_la_base_cae_al_guardar_el_informe_se_conserva_en_memoria(
 
 def test_un_analisis_sin_carpeta_registrada_se_elimina_igual(cliente) -> None:
     """Un análisis recuperado de una versión anterior puede no tener carpeta asociada."""
-    if not os.path.isdir(CARPETA_MUESTRA):
-        pytest.skip("No está el expediente de muestra.")
-    carga = cliente.post("/api/expedientes/ejemplo").json()
-    analisis = cliente.post(f"/api/expedientes/{carga['expediente']}/analizar", json={}).json()
-
     from app import main
 
+    # Contrato propio: el ejemplo se reutiliza y borrarlo dejaría sin datos a las demás pruebas.
+    _, clave = _expediente_con_un_xml(cliente, "sin-carpeta.xml")
     repositorio, _ = main._repositorio()
-    guardado = repositorio.obtener(analisis["analisis"])
+    guardado = repositorio.obtener(clave)
     assert guardado is not None
     guardado.metadatos.pop("carpeta", None)
     repositorio.guardar(guardado)
 
-    respuesta = cliente.delete(f"/api/analisis/{analisis['analisis']}")
+    respuesta = cliente.delete(f"/api/analisis/{clave}")
 
     assert respuesta.status_code == 200
     assert respuesta.json()["eliminado"] is True
@@ -773,7 +779,7 @@ def test_el_analisis_trae_el_plan_de_accion(analisis_del_ejemplo) -> None:
     assert len(reglas) == len(set(reglas))  # una recomendación por regla
 
 
-def test_descargar_informe_y_anexo_no_contamina_reanalisis(cliente) -> None:
+def test_descargar_informe_y_anexo_no_contamina_reanalisis(cliente, contrato_aparte) -> None:
     ruta_cdp = os.path.join(CARPETA_MUESTRA, "10. CDP_8526.pdf")
     if not os.path.exists(ruta_cdp):
         pytest.skip("No está el expediente de muestra.")
@@ -810,7 +816,7 @@ def test_descargar_informe_y_anexo_no_contamina_reanalisis(cliente) -> None:
     assert nombres == ["10. CDP_8526.pdf"]
 
 
-def test_guardar_informe_enriquece_obligaciones_y_respeta_edicion_manual(cliente) -> None:
+def test_guardar_informe_enriquece_obligaciones_y_respeta_edicion_manual(cliente, contrato_aparte) -> None:
     ruta_ep = os.path.join(CARPETA_MUESTRA, "3.E.P MC- RS -CGAO -032- 2026.pdf")
     ruta_cto = os.path.join(CARPETA_MUESTRA, "CO1_PCCNTR_10147763_En ejecución.pdf")
     if not (os.path.exists(ruta_ep) and os.path.exists(ruta_cto)):
@@ -949,7 +955,7 @@ def test_guardar_informe_enriquece_obligaciones_y_respeta_edicion_manual(cliente
     assert guardado.expediente.aportes_seguridad_social == aportes_originales
 
 
-def test_borrador_completo_endpoint_y_precarga_automatica(cliente) -> None:
+def test_borrador_completo_endpoint_y_precarga_automatica(cliente, contrato_aparte) -> None:
     ruta_ep = os.path.join(CARPETA_MUESTRA, "3.E.P MC- RS -CGAO -032- 2026.pdf")
     ruta_cto = os.path.join(CARPETA_MUESTRA, "CO1_PCCNTR_10147763_En ejecución.pdf")
     if not (os.path.exists(ruta_ep) and os.path.exists(ruta_cto)):
@@ -981,7 +987,7 @@ def test_borrador_completo_endpoint_y_precarga_automatica(cliente) -> None:
     assert "eliminar_ejemplo" in datos["informe"]["resaltado_siga"]
 
 
-def test_agregar_documentos_a_contrato_guardado_y_eliminar_archivo(cliente) -> None:
+def test_agregar_documentos_a_contrato_guardado_y_eliminar_archivo(cliente, contrato_aparte) -> None:
     ruta_cdp = os.path.join(CARPETA_MUESTRA, "10. CDP_8526.pdf")
     if not os.path.exists(ruta_cdp):
         pytest.skip("No está la carpeta doc con el expediente de muestra.")
@@ -1523,7 +1529,8 @@ def _expediente_con_un_xml(cliente, nombre: str = "factura.xml"):
     Se usa XML y no PDF a propósito: su lectura no pasa por el reconocimiento óptico, así que
     la prueba mide la reutilización del inventario y no la velocidad de un motor de OCR.
     """
-    contenido = b"<Invoice><ID>FE-1</ID></Invoice>"
+    # Contenido propio en cada llamada: uno repetido abriría el contrato de la prueba anterior.
+    contenido = f"<Invoice><ID>FE-{uuid.uuid4().hex}</ID></Invoice>".encode()
     carga = cliente.post(
         "/api/expedientes",
         files=[("archivos", (nombre, contenido, "application/xml"))],

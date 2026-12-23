@@ -8,9 +8,9 @@ todo el proyecto sin pérdida de información.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -31,32 +31,33 @@ from app.dominio.modelos import (
     InformeSupervision,
     VerificacionEntrega,
 )
+from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.repositorio import AnalisisGuardado
+from app.servicios.huellas import sha256_archivo, sha256_bytes
 from app.servicios.ingesta import (
     CARPETA_ENTREGAS,
     CARPETA_FUENTES,
     CARPETA_MODIFICACION,
     CARPETA_SALIDAS,
     Expedientes,
+    _limite_entero_entorno,
     nombre_seguro,
 )
 
-MAX_ARCHIVOS_RESPALDO = 2000
-MAX_BYTES_RESPALDO = 250 * 1024 * 1024  # 250 MB
+# Lo que la restauración acepta. Si el proyecto crece más, ``estado()`` lo avisa: una copia que
+# no se puede restaurar no sirve. Se amplían por entorno según la memoria del servidor.
+MAX_ARCHIVOS_RESPALDO = _limite_entero_entorno("SUPERVISION_MAX_ARCHIVOS_RESPALDO", 5000)
+MAX_BYTES_RESPALDO = _limite_entero_entorno(
+    "SUPERVISION_MAX_BYTES_RESPALDO", 500 * 1024 * 1024
+)  # 500 MB
+# El reloj del disco puede ir un poco por delante del reloj del proceso.
+TOLERANCIA_RELOJ_SEG = 60.0
 
+_MENSAJE_LIMITE = (
+    f"El paquete de respaldo supera los {MAX_BYTES_RESPALDO // (1024 * 1024)} MB permitidos."
+)
 
-def sha256_bytes(datos: bytes) -> str:
-    """Devuelve la huella SHA-256 en hexadecimal."""
-    return hashlib.sha256(datos).hexdigest()
-
-
-def sha256_archivo(ruta: str) -> str:
-    """Calcula la huella SHA-256 de un archivo leyendo en bloques."""
-    resumen = hashlib.sha256()
-    with open(ruta, "rb") as archivo:
-        while bloque := archivo.read(65536):
-            resumen.update(bloque)
-    return resumen.hexdigest()
+_REGISTRO = logging.getLogger("supervision.respaldos")
 
 
 def _validar_entrada_zip(nombre_entrada: str) -> tuple[str, ...]:
@@ -67,6 +68,14 @@ def _validar_entrada_zip(nombre_entrada: str) -> tuple[str, ...]:
     if not partes or any(p == ".." for p in partes):
         raise ValueError(f"Ruta transversal no permitida dentro del respaldo: {nombre_entrada}")
     return partes
+
+
+def _escribir_json(ruta: str, datos: Any) -> None:
+    """Escribe el archivo completo o ninguno: un corte no deja un JSON a medias."""
+    provisional = f"{ruta}.tmp"
+    with open(provisional, "w", encoding="utf-8") as archivo:
+        json.dump(datos, archivo, ensure_ascii=False, indent=2)
+    os.replace(provisional, ruta)
 
 
 def _copiar_si_cambia(origen: str, destino: str) -> None:
@@ -101,6 +110,8 @@ class ServicioRespaldos:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _turno: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _instantanea_reservada: float | None = field(default=None, init=False, repr=False)
+    _ultimo_error: str = field(default="", init=False, repr=False)
+    _ultimo_error_utc: str = field(default="", init=False, repr=False)
 
     @property
     def carpeta_actual(self) -> str:
@@ -118,62 +129,95 @@ class ServicioRespaldos:
         ruta_ipc: str = "",
         crear_instantanea_zip: bool = False,
     ) -> dict[str, Any]:
-        """Sincroniza ``respaldos/actual/`` y opcionalmente guarda un ``.zip`` rotado."""
+        """Sincroniza ``respaldos/actual/`` y opcionalmente guarda un ``.zip`` rotado.
+
+        Si falla, el motivo queda en el registro y en ``estado()`` hasta que una copia salga
+        bien: un respaldo que falla callado se descubre el día que hace falta.
+        """
         with self._lock:
-            actual = self.carpeta_actual
-            os.makedirs(actual, exist_ok=True)
-
-            # 1. Base de datos consistente
-            ruta_db_respaldo = os.path.join(actual, "supervision.db")
-            if hasattr(repositorio, "copia_seguridad_en"):
-                repositorio.copia_seguridad_en(ruta_db_respaldo)
-            else:
-                resumenes = repositorio.listar(limite=500)
-                registros = []
-                for item in resumenes:
-                    completo = repositorio.obtener(item.identificador)
-                    if completo is not None:
-                        registros.append(self._serializar_analisis(completo))
-                with open(os.path.join(actual, "analisis.json"), "w", encoding="utf-8") as f:
-                    json.dump(registros, f, ensure_ascii=False, indent=2)
-
-            # 2. Expedientes en almacén
-            destino_exp = os.path.join(actual, "expedientes")
-            os.makedirs(destino_exp, exist_ok=True)
-            carpetas_activas = set(expedientes.listar_carpetas())
-
-            for existente in list(os.listdir(destino_exp)):
-                if existente not in carpetas_activas:
-                    ruta_obsoleta = os.path.join(destino_exp, existente)
-                    if os.path.isdir(ruta_obsoleta):
-                        shutil.rmtree(ruta_obsoleta)
-
-            for carpeta in sorted(carpetas_activas):
-                origen_carpeta = expedientes.ruta(carpeta)
-                dest_carpeta = os.path.join(destino_exp, carpeta)
-                self._sincronizar_arbol(origen_carpeta, dest_carpeta)
-
-            # 3. Activos de construcción esenciales (plantilla e IPC si existen)
-            if ruta_plantilla and os.path.isfile(ruta_plantilla):
-                _copiar_si_cambia(
-                    ruta_plantilla,
-                    os.path.join(actual, "plantillas", os.path.basename(ruta_plantilla)),
+            try:
+                self._sincronizar_sin_lock(
+                    repositorio, expedientes, ruta_plantilla, ruta_ipc, crear_instantanea_zip
                 )
-            if ruta_ipc and os.path.isfile(ruta_ipc):
-                _copiar_si_cambia(
-                    ruta_ipc,
-                    os.path.join(actual, "datos", os.path.basename(ruta_ipc)),
-                )
-
-            # 4. Manifiesto con huellas SHA-256
-            manifiesto = self._generar_manifiesto(actual, repositorio)
-            with open(os.path.join(actual, "manifiesto.json"), "w", encoding="utf-8") as archivo:
-                json.dump(manifiesto, archivo, ensure_ascii=False, indent=2)
-
-            if crear_instantanea_zip:
-                self._crear_instantanea_zip(actual)
-
+            except Exception as error:
+                self._ultimo_error = getattr(error, "strerror", None) or str(error) or type(error).__name__
+                self._ultimo_error_utc = datetime.now(timezone.utc).isoformat()
+                _REGISTRO.exception("No se pudo sincronizar la copia de seguridad.")
+                raise
+            self._ultimo_error = self._ultimo_error_utc = ""
             return self._estado_sin_lock()
+
+    def _sincronizar_sin_lock(
+        self,
+        repositorio: Any,
+        expedientes: Expedientes,
+        ruta_plantilla: str,
+        ruta_ipc: str,
+        crear_instantanea_zip: bool,
+    ) -> None:
+        inicio = datetime.now(timezone.utc).isoformat()
+        actual = self.carpeta_actual
+        os.makedirs(actual, exist_ok=True)
+
+        # 1. Base de datos consistente
+        ruta_db_respaldo = os.path.join(actual, "supervision.db")
+        if hasattr(repositorio, "copia_seguridad_en"):
+            repositorio.copia_seguridad_en(ruta_db_respaldo)
+        else:
+            if hasattr(repositorio, "obtener_todos"):
+                completos = repositorio.obtener_todos()
+            else:
+                completos = tuple(
+                    repositorio.obtener(item.identificador)
+                    for item in repositorio.listar(limite=0)
+                )
+            registros = [
+                self._serializar_analisis(completo)
+                for completo in completos
+                if completo is not None
+            ]
+            _escribir_json(os.path.join(actual, "analisis.json"), registros)
+            if hasattr(repositorio, "exportar_cuentas"):
+                _escribir_json(
+                    os.path.join(actual, "cuentas.json"), repositorio.exportar_cuentas()
+                )
+
+        # 2. Expedientes en almacén
+        destino_exp = os.path.join(actual, "expedientes")
+        os.makedirs(destino_exp, exist_ok=True)
+        carpetas_activas = set(expedientes.listar_carpetas())
+
+        for existente in list(os.listdir(destino_exp)):
+            if existente not in carpetas_activas:
+                ruta_obsoleta = os.path.join(destino_exp, existente)
+                if os.path.isdir(ruta_obsoleta):
+                    shutil.rmtree(ruta_obsoleta)
+
+        for carpeta in sorted(carpetas_activas):
+            origen_carpeta = expedientes.ruta(carpeta)
+            dest_carpeta = os.path.join(destino_exp, carpeta)
+            self._sincronizar_arbol(origen_carpeta, dest_carpeta)
+
+        # 3. Activos de construcción esenciales (plantilla e IPC si existen)
+        if ruta_plantilla and os.path.isfile(ruta_plantilla):
+            _copiar_si_cambia(
+                ruta_plantilla,
+                os.path.join(actual, "plantillas", os.path.basename(ruta_plantilla)),
+            )
+        if ruta_ipc and os.path.isfile(ruta_ipc):
+            _copiar_si_cambia(
+                ruta_ipc,
+                os.path.join(actual, "datos", os.path.basename(ruta_ipc)),
+            )
+
+        # 4. Manifiesto con huellas SHA-256
+        manifiesto = self._generar_manifiesto(actual, repositorio)
+        # La fecha es la del inicio: lo que cambió mientras se copiaba no quedó respaldado.
+        manifiesto["fecha_utc"] = inicio
+        _escribir_json(os.path.join(actual, "manifiesto.json"), manifiesto)
+
+        if crear_instantanea_zip:
+            self._crear_instantanea_zip(actual)
 
     def instantanea_vencida(self, intervalo_segundos: float) -> bool:
         """Dice si toca una instantánea ``.zip`` automática y, cuando toca, reserva el turno.
@@ -197,7 +241,7 @@ class ServicioRespaldos:
             ultima = self._instantanea_reservada
             if ultima is None:
                 ultima = self._momento_ultima_instantanea()
-            if ultima is not None and 0 <= ahora - ultima < intervalo_segundos:
+            if ultima is not None and -TOLERANCIA_RELOJ_SEG <= ahora - ultima < intervalo_segundos:
                 return False
             self._instantanea_reservada = ahora
             return True
@@ -298,7 +342,7 @@ class ServicioRespaldos:
         total_contratos = (
             repositorio.contar()
             if hasattr(repositorio, "contar")
-            else len(repositorio.listar(limite=500))
+            else len(repositorio.listar(limite=0))
         )
         return {
             "version": 1,
@@ -461,12 +505,12 @@ class ServicioRespaldos:
             for info in infos:
                 partes = _validar_entrada_zip(info.filename)
                 if info.file_size < 0 or total_bytes + info.file_size > MAX_BYTES_RESPALDO:
-                    raise ValueError("El paquete de respaldo supera los 250 MB permitidos.")
+                    raise ValueError(_MENSAJE_LIMITE)
                 with zf.open(info, "r") as origen:
                     datos = origen.read(MAX_BYTES_RESPALDO - total_bytes + 1)
                 total_bytes += len(datos)
                 if total_bytes > MAX_BYTES_RESPALDO:
-                    raise ValueError("El paquete de respaldo supera los 250 MB permitidos.")
+                    raise ValueError(_MENSAJE_LIMITE)
                 archivos_zip["/".join(partes)] = datos
 
         if "manifiesto.json" in archivos_zip:
@@ -509,8 +553,15 @@ class ServicioRespaldos:
                 repositorio.restaurar_desde(ruta_tmp_db)
             elif "analisis.json" in archivos_zip:
                 registros = json.loads(archivos_zip["analisis.json"].decode("utf-8"))
+                propietarios: dict[str, str] = {}
+                if "cuentas.json" in archivos_zip and hasattr(repositorio, "importar_cuentas"):
+                    propietarios = repositorio.importar_cuentas(
+                        json.loads(archivos_zip["cuentas.json"].decode("utf-8"))
+                    )
                 for item in registros:
-                    repositorio.guardar(self._deserializar_analisis(item))
+                    analisis = self._analisis_para_restaurar(item, repositorio)
+                    analisis.usuario_id = propietarios.get(analisis.usuario_id, analisis.usuario_id)
+                    repositorio.guardar(analisis)
 
             for rel, datos in archivos_zip.items():
                 if not rel.startswith("expedientes/"):
@@ -527,7 +578,7 @@ class ServicioRespaldos:
                     archivo.write(datos)
                 archivos_restaurados += 1
 
-        contratos = len(repositorio.listar(limite=500))
+        contratos = len(repositorio.listar(limite=0))
         return {
             "tipo": "proyecto",
             "contratos_restaurados": contratos,
@@ -542,7 +593,7 @@ class ServicioRespaldos:
     ) -> dict[str, Any]:
         try:
             bruto = json.loads(archivos_zip["contrato.json"].decode("utf-8"))
-            analisis = self._deserializar_analisis(bruto)
+            analisis = self._analisis_para_restaurar(bruto, repositorio)
         except Exception as error:
             raise ValueError("El archivo contrato.json del respaldo es inválido.") from error
 
@@ -618,7 +669,41 @@ class ServicioRespaldos:
             "total_archivos": manifiesto.get("total_archivos", 0),
             "total_bytes": manifiesto.get("total_bytes", 0),
             "instantaneas": instantaneas,
+            "excede_limite_restauracion": (
+                int(manifiesto.get("total_archivos") or 0) >= MAX_ARCHIVOS_RESPALDO
+                or int(manifiesto.get("total_bytes") or 0) > MAX_BYTES_RESPALDO
+            ),
+            "ultimo_error": self._ultimo_error,
+            "ultimo_error_utc": self._ultimo_error_utc,
         }
+
+    def atrasado(self, resumenes: Any) -> bool:
+        """Dice si la copia viva es anterior a algún cambio de los contratos dados."""
+        estado = self.estado()
+        if not estado["disponible"] or estado["total_contratos"] != len(resumenes):
+            return True
+        try:
+            fecha = datetime.fromisoformat(estado["fecha_utc"])
+        except ValueError:
+            return True
+        return any(item.actualizado > fecha for item in resumenes)
+
+    def _analisis_para_restaurar(self, datos: dict[str, Any], repositorio: Any) -> AnalisisGuardado:
+        """Reconstruye el análisis sin borrar lo que un paquete antiguo no traía.
+
+        Los paquetes anteriores al 23 de diciembre de 2026 no incluyen los pagos ni el
+        propietario. Restaurarlos tal cual vaciaría los del contrato que ya existe.
+        """
+        analisis = self._deserializar_analisis(datos)
+        if "gestion_pagos" in datos and "usuario_id" in datos:
+            return analisis
+        previo = repositorio.obtener(analisis.identificador) if analisis.identificador else None
+        if previo is not None:
+            if "gestion_pagos" not in datos:
+                analisis.gestion_pagos = previo.gestion_pagos
+            if "usuario_id" not in datos:
+                analisis.usuario_id = previo.usuario_id
+        return analisis
 
     @staticmethod
     def _serializar_analisis(analisis: AnalisisGuardado) -> dict[str, Any]:
@@ -635,6 +720,8 @@ class ServicioRespaldos:
             "metadatos": analisis.metadatos,
             "bitacora": a_dict(analisis.bitacora),
             "verificacion_entrega": a_dict(analisis.verificacion_entrega),
+            "gestion_pagos": a_dict(analisis.gestion_pagos),
+            "usuario_id": analisis.usuario_id,
         }
 
     @staticmethod
@@ -656,4 +743,6 @@ class ServicioRespaldos:
             verificacion_entrega=desde_dict(
                 VerificacionEntrega, datos.get("verificacion_entrega") or {}
             ),
+            gestion_pagos=desde_dict(GestionPagosContrato, datos.get("gestion_pagos") or {}),
+            usuario_id=str(datos.get("usuario_id") or ""),
         )

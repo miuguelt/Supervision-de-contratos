@@ -110,6 +110,16 @@ def _activar_bloque_informe(pagina, id_bloque: str) -> None:
     pagina.wait_for_selector(f"#{id_bloque}:not([hidden])", timeout=10000)
 
 
+def _cargar_como_contrato_nuevo(pagina, archivo) -> None:
+    pagina.click("#boton-nuevo-contrato")
+    pagina.set_input_files("#archivos-modal", str(archivo))
+    pagina.click("#boton-cargar-modal")
+    pagina.wait_for_function(
+        "() => document.querySelector('#aviso-carga').textContent.includes('Se agregó 1 documento.')",
+        timeout=30000,
+    )
+
+
 def _analizar_el_ejemplo(pagina) -> None:
     exigir_expediente_de_muestra()
     _ir_a_vista(pagina, "vista-cargar")
@@ -685,7 +695,7 @@ def test_area_mis_contratos_muestra_archivos_filtra_y_agrega_documentos(pagina, 
     selector.value.set_files(str(factura))
 
     pagina.wait_for_function(
-        "() => document.querySelector('#aviso-contratos').textContent.includes('Se agregaron 1 documentos')",
+        "() => document.querySelector('#aviso-contratos').textContent.includes('Se agregó 1 documento.')",
         timeout=120000,
     )
     assert pagina.locator("#documentos-tarjetas .doc-tarjeta").count() == docs_antes + 1
@@ -728,12 +738,7 @@ def test_eliminacion_individual_y_en_lote_con_dialogo_modal_y_filtros(
     for indice in range(3):
         archivo = tmp_path / f"soporte_borrar_{indice}.xml"
         archivo.write_text(f"<Invoice><ID>DEL-{indice}</ID></Invoice>", encoding="utf-8")
-        pagina.set_input_files("#archivos", str(archivo))
-        pagina.click("#boton-cargar")
-        pagina.wait_for_function(
-            "() => document.querySelector('#aviso-analisis').textContent.includes('listos y respaldados')",
-            timeout=30000,
-        )
+        _cargar_como_contrato_nuevo(pagina, archivo)
 
     _ir_a_vista(pagina, "vista-dashboard")
     pagina.wait_for_selector("#historico tr", timeout=15000)

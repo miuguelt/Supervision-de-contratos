@@ -219,7 +219,7 @@ function conectarEventos() {
         mostrarAviso("aviso-modal-nuevo", "Selecciona al menos un archivo para crear el contrato.", true);
         return;
       }
-      await iniciarNuevoContrato();
+      if (!(await iniciarNuevoContrato())) return;
       if (inputPrincipal) {
         if (typeof DataTransfer === "function") {
           const transferencia = new DataTransfer();
@@ -243,7 +243,7 @@ function conectarEventos() {
   const btnIrCargarVacio = elemento("boton-ir-cargar-vacio");
   if (btnIrCargarVacio) {
     btnIrCargarVacio.addEventListener("click", async () => {
-      await iniciarNuevoContrato();
+      if (!(await iniciarNuevoContrato())) return;
       cerrarModalApp("modal-nuevo-contrato");
       mostrarVista("vista-cargar");
     });

@@ -115,16 +115,23 @@ export async function comprobarFuentes() {
 function pintarEstadoRespaldo(info) {
   const nodo = elemento("resumen-respaldo");
   if (!nodo || !info) return;
+  const fallo =
+    (info.ultimo_error
+      ? ` El último intento falló el ${fechaYHora(info.ultimo_error_utc)}: ${info.ultimo_error}`
+      : "") +
+    (info.excede_limite_restauracion
+      ? " La copia supera el tamaño que la aplicación puede restaurar: pide ampliar SUPERVISION_MAX_BYTES_RESPALDO."
+      : "");
   if (!info.disponible) {
     nodo.textContent =
-      "Aún no hay archivos respaldados. Cada carga o análisis genera copia automática con SHA-256.";
+      "Aún no hay archivos respaldados. Cada carga o análisis genera copia automática con SHA-256." + fallo;
     return;
   }
   const fecha = (info.fecha_utc || "").slice(0, 16).replace("T", " ");
   const totalInst = (info.instantaneas || []).length;
   nodo.textContent =
     `Última copia: ${fecha} UTC · ${info.total_contratos} contratos · ` +
-    `${info.total_archivos} archivos verificados · ${totalInst} instantáneas (.zip).`;
+    `${info.total_archivos} archivos verificados · ${totalInst} instantáneas (.zip).` + fallo;
 }
 
 export async function cargarCatalogo() {

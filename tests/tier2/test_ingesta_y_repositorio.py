@@ -8,7 +8,9 @@ persistencia contra un objeto en memoria no prueba la persistencia.
 
 from __future__ import annotations
 
+import json
 import os
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -256,8 +258,10 @@ def test_agregar_archivos_a_expediente_existente_evita_colisiones(tmp_path) -> N
         identificador,
         [("soporte.xml", b"<Invoice>2</Invoice>"), ("vacio.xml", b""), ("raro.txt", b"hola")],
     )
-    assert len(agregados) == 1
-    assert agregados[0].endswith("soporte (2).xml")
+    assert len(agregados.guardados) == 1
+    assert agregados.guardados[0].endswith("soporte (2).xml")
+    assert [(v.nombre, v.existente) for v in agregados.versiones] == [("soporte.xml", "soporte (2).xml")]
+    assert agregados.rechazados == ("vacio.xml", "raro.txt")
     assert len(expedientes.archivos(identificador)) == 2
 
     with pytest.raises(FileNotFoundError):
@@ -353,13 +357,15 @@ def analisis_de_prueba(expediente, identificador: str = "") -> AnalisisGuardado:
 def repositorio(request, tmp_path):
     """Ejecuta las mismas pruebas contra los tres repositorios."""
     if request.param == "memoria":
-        return RepositorioMemoria()
+        yield RepositorioMemoria()
+        return
     if request.param == "sqlite":
         from app.adaptadores.repositorio_sqlite import RepositorioSqlite
 
         repo = RepositorioSqlite(str(tmp_path / "pruebas.db"))
         repo.preparar()
-        return repo
+        yield repo
+        return
     postgres = RepositorioPostgres(ConfiguracionPostgres(base="supervision_contratos_pruebas"))
     try:
         postgres.preparar()
@@ -368,12 +374,95 @@ def repositorio(request, tmp_path):
             raise
         pytest.skip(f"PostgreSQL 127.0.0.1:5434 no disponible: {error}")
     _limpiar(postgres)
-    return postgres
+    yield postgres
+    _limpiar(postgres)
 
 
 def _limpiar(postgres: RepositorioPostgres) -> None:
-    for resumen in postgres.listar(limite=200):
-        postgres.eliminar(resumen.identificador)
+    with postgres._conectar() as conexion:
+        conexion.execute(
+            "TRUNCATE analisis, item_precio, usuarios, perfiles_supervisor, registro_auditoria"
+        )
+        conexion.commit()
+
+
+def test_un_identificador_desconocido_no_existe_y_no_es_un_error(repositorio) -> None:
+    """PostgreSQL rechaza lo que no es un UUID: un enlace mal copiado respondía 500."""
+    assert repositorio.obtener("enlace-mal-copiado") is None
+    assert repositorio.eliminar("enlace-mal-copiado") is False
+    assert repositorio.obtener_usuario("enlace-mal-copiado") is None
+
+
+@pytest.mark.parametrize("repositorio", ["postgres"], indirect=True)
+def test_el_respaldo_de_postgres_trae_todos_los_contratos_y_las_cuentas(
+    repositorio, expediente_minimo, tmp_path
+) -> None:
+    from app.dominio.tramite_pago import PerfilSupervisor
+    from app.puertos.autenticacion import EventoAuditoria
+    from app.servicios.respaldos import ServicioRespaldos
+
+    ana = repositorio.crear_usuario_local(correo="ana@x.co", nombre="Ana", clave_hash="huella-ana")
+    luis = repositorio.crear_usuario_local(correo="luis@x.co", nombre="Luis", clave_hash="huella-luis")
+    repositorio.guardar_perfil_supervisor(ana.identificador, PerfilSupervisor(nombre="Ana Ruiz"))
+    repositorio.registrar_auditoria(
+        EventoAuditoria(
+            identificador=str(uuid.uuid4()), usuario_id=ana.identificador, accion="eliminar",
+            recurso_tipo="analisis", recurso_id="x", propietario_id="", detalle="",
+            creado=datetime.now(timezone.utc),
+        )
+    )
+    de_luis = analisis_de_prueba(expediente_minimo)
+    de_luis.usuario_id = luis.identificador
+    clave = repositorio.guardar(de_luis)
+    with repositorio._conectar() as conexion:
+        conexion.execute(
+            """
+            INSERT INTO analisis (id, usuario_id, numero_proceso, expediente, informe)
+            SELECT gen_random_uuid(), usuario_id, 'CARGA-' || n, expediente, informe
+              FROM analisis, generate_series(1, 510) AS n
+            """
+        )
+        conexion.commit()
+
+    expedientes = Expedientes(raiz=str(tmp_path / "almacen"))
+    servicio = ServicioRespaldos(raiz=str(tmp_path / "respaldos"))
+    assert servicio.sincronizar(repositorio, expedientes)["total_contratos"] == 511
+    copiados = json.loads((tmp_path / "respaldos" / "actual" / "analisis.json").read_bytes())
+    assert len(copiados) == 511
+
+    with repositorio._conectar() as conexion:
+        conexion.execute("DELETE FROM analisis WHERE numero_proceso LIKE 'CARGA-%'")
+        conexion.commit()
+    servicio.sincronizar(repositorio, expedientes, crear_instantanea_zip=True)
+    paquete = next((tmp_path / "respaldos" / "instantaneas").glob("*.zip")).read_bytes()
+
+    _limpiar(repositorio)
+    # Luis volvió a registrarse antes de restaurar: sus contratos quedan en la cuenta que usa hoy.
+    luis_nuevo = repositorio.crear_usuario_local(
+        correo="Luis@x.co", nombre="Luis", clave_hash="huella-nueva"
+    )
+    assert servicio.restaurar_zip(paquete, repositorio, expedientes)["contratos_restaurados"] == 1
+
+    assert repositorio.obtener(clave).usuario_id == luis_nuevo.identificador
+    assert repositorio.obtener_clave_hash_usuario(luis_nuevo.identificador) == "huella-nueva"
+    assert repositorio.obtener_usuario(ana.identificador).correo == "ana@x.co"
+    assert repositorio.obtener_clave_hash_usuario(ana.identificador) == "huella-ana"
+    assert repositorio.obtener_perfil_supervisor(ana.identificador).nombre == "Ana Ruiz"
+    assert [e.accion for e in repositorio.listar_auditoria()] == ["eliminar"]
+
+
+def test_avisa_si_la_copia_supera_lo_que_se_puede_restaurar(
+    expediente_minimo, tmp_path, monkeypatch
+) -> None:
+    from app.servicios import respaldos as modulo
+
+    memoria = RepositorioMemoria()
+    memoria.guardar(analisis_de_prueba(expediente_minimo))
+    servicio = modulo.ServicioRespaldos(raiz=str(tmp_path / "respaldos"))
+    expedientes = Expedientes(raiz=str(tmp_path / "almacen"))
+    assert servicio.sincronizar(memoria, expedientes)["excede_limite_restauracion"] is False
+    monkeypatch.setattr(modulo, "MAX_BYTES_RESPALDO", 10)
+    assert servicio.estado()["excede_limite_restauracion"] is True
 
 
 def test_guardar_y_recuperar_un_analisis(repositorio, expediente_minimo) -> None:

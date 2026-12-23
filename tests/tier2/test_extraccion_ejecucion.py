@@ -714,7 +714,7 @@ def test_api_carga_zip_agrega_documentos_y_consulta_secop(
 
     agregado = cliente.post(
         f"/api/expedientes/{exp_id}/documentos",
-        files=[("archivos", ("factura_extra.xml", XML_FACTURA_DIAN.encode("utf-8"), "application/xml"))],
+        files=[("archivos", ("factura_extra.xml", XML_FACTURA_DIAN.encode("utf-8") + b"<!-- otra -->", "application/xml"))],
     )
     assert agregado.status_code == 200
     assert agregado.json()["agregados"] == 1

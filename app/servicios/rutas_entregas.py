@@ -34,7 +34,8 @@ from app.servicios.entrega import (
     guardar_archivo_evidencia,
     ruta_archivo_evidencia,
 )
-from app.servicios.ingesta import nombre_seguro
+from app.servicios.descargas import disposicion
+from app.servicios.peticiones import leer_cuerpo_json
 from app.servicios.rutas_entregas_recibidas import aplicar_verificacion_datos
 
 
@@ -78,7 +79,7 @@ def crear_router_entregas(
 
     @router.post("/api/analisis/{clave}/entrega/elementos")
     async def crear_elemento_entrega(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         cantidad_raw = datos.get("cantidad_contratada")
         cantidad = a_decimal(cantidad_raw) if cantidad_raw not in (None, "") else Decimal(1)
         if cantidad is None:
@@ -103,7 +104,7 @@ def crear_router_entregas(
 
     @router.put("/api/analisis/{clave}/entrega/elementos/{elemento_id}")
     async def actualizar_elemento_entrega(clave: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         descripcion = str(datos.get("descripcion") or "")
         unidad = str(datos.get("unidad") or "")
         cantidad_raw = datos.get("cantidad_contratada")
@@ -179,7 +180,7 @@ def crear_router_entregas(
 
     @router.patch("/api/analisis/{clave}/entrega/elementos/{elemento_id}/verificar")
     async def verificar_elemento_supervisor(clave: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         with candado_entregas:
             guardado = buscar_analisis(clave)
             verificador = str(datos.get("verificado_por") or "").strip() or nombre_supervisor_defecto(guardado)
@@ -282,7 +283,7 @@ def crear_router_entregas(
 
     @router.post("/api/analisis/{clave}/entrega/enlace")
     async def gestionar_enlace_entrega(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         activo = datos.get("activo")
         regenerar = bool(datos.get("regenerar"))
         cerrada = datos.get("cerrada")
@@ -319,10 +320,10 @@ def crear_router_entregas(
     def descargar_zip_entrega(clave: str) -> Response:
         guardado = buscar_analisis(clave)
         contenido = generar_zip_evidencias(guardado, obtener_expedientes(), carpeta_del_analisis(guardado))
-        nombre_base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
+        nombre_base = guardado.numero_proceso or guardado.identificador
         return Response(
             content=contenido, media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="evidencias_{nombre_base}.zip"'},
+            headers={"Content-Disposition": disposicion(f"evidencias_{nombre_base}.zip")},
         )
 
     @router.get("/api/analisis/{clave}/entrega/acta.docx")
@@ -335,12 +336,12 @@ def crear_router_entregas(
             )
         except KeyError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        nombre_base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
-        sufijo = f"_{nombre_seguro(recibida_id)}" if recibida_id.strip() else ""
+        nombre_base = guardado.numero_proceso or guardado.identificador
+        sufijo = f"_{recibida_id}" if recibida_id.strip() else ""
         return Response(
             content=contenido,
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={"Content-Disposition": f'attachment; filename="acta_entrega_{nombre_base}{sufijo}.docx"'},
+            headers={"Content-Disposition": disposicion(f"acta_entrega_{nombre_base}{sufijo}.docx")},
         )
 
     @router.get("/api/analisis/{clave}/entrega/reporte", response_class=HTMLResponse)

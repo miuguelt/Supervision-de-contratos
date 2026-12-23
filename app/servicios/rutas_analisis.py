@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections import Counter
 from dataclasses import replace
@@ -18,8 +19,16 @@ from app.dominio.modificaciones import analizar_viabilidad_modificacion, aplicar
 from app.dominio.modelos import AccionBitacora, EstadoResaltado, InformeSupervision, nombre_modalidad
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
-from app.servicios.ingesta import clasificar_documentos
+from app.servicios.carga_documentos import respuesta_de_carga
+from app.servicios.ingesta import ResultadoCarga, clasificar_documentos
 from app.servicios.inventario_documentos import eliminar_inventario, resumen_con_inventario
+from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.sincronia import CANDADO_ANALISIS
+
+
+def _leer(ruta: str) -> bytes:
+    with open(ruta, "rb") as archivo:
+        return archivo.read()
 
 
 def crear_router_analisis(
@@ -161,28 +170,62 @@ def crear_router_analisis(
     async def agregar_documentos_contrato(
         clave: str, archivos: list[UploadFile], reanalizar: bool = True
     ) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
+        buscar_analisis(clave)
+        pares = [(archivo.filename or "documento", await archivo.read()) for archivo in archivos]
+        if not any(contenido for _, contenido in pares):
+            raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+        # Leer y analizar los PDF tarda: en un hilo aparte no detiene las demás peticiones.
+        return await asyncio.to_thread(_agregar_y_analizar, clave, pares, reanalizar)
+
+    def _agregar_y_analizar(
+        clave: str, pares: list[tuple[str, bytes]], reanalizar: bool
+    ) -> dict[str, Any]:
         expedientes = obtener_expedientes()
-        carpeta = guardado.metadatos.get("carpeta", "")
-        if not carpeta or not expedientes.existe(carpeta):
-            carpeta = expedientes.crear()
-            guardado.metadatos["carpeta"] = carpeta
-        pares = []
-        for archivo in archivos:
-            contenido = await archivo.read()
-            if contenido:
-                pares.append((archivo.filename or "documento", contenido))
-        try:
-            agregados = expedientes.agregar_archivos(carpeta, pares)
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
-        if not agregados:
-            raise HTTPException(status_code=400, detail="No se recibieron documentos admitidos o están vacíos.")
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            carpeta = guardado.metadatos.get("carpeta", "")
+            estrena_carpeta = not carpeta or not expedientes.existe(carpeta)
+            if estrena_carpeta:
+                carpeta = expedientes.crear()
+                guardado.metadatos["carpeta"] = carpeta
+            try:
+                carga = expedientes.agregar_archivos(carpeta, pares)
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+            if not carga.guardados and not carga.ya_cargados:
+                raise HTTPException(status_code=400, detail="No se recibieron documentos admitidos o están vacíos.")
+            if estrena_carpeta:
+                persistir(guardado)
+            if not carga.guardados:
+                # Todo estaba ya: no hay nada que leer, analizar ni registrar en la bitácora.
+                documentos, visuales, pendiente = documentos_guardados(guardado, carpeta)
+                return {
+                    "analisis": guardado.identificador, "carpeta": carpeta,
+                    "documentos": documentos, "documentos_visuales": visuales,
+                    "inventario_pendiente": pendiente, **respuesta_de_carga(carga),
+                }
+            fuentes = fuentes_de_documentos(
+                [(os.path.basename(ruta), _leer(ruta)) for ruta in carga.guardados], ahora_utc()
+            )
         rutas = expedientes.archivos(carpeta)
         clasificados = clasificar_docs(rutas)
+        resultado = (
+            obtener_servicio().analizar(clasificados, fecha_analisis=date.today()) if reanalizar else None
+        )
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            carpeta = guardado.metadatos.get("carpeta", "") or carpeta
+            return _registrar_documentos(guardado, carpeta, fuentes, carga, clasificados, resultado)
+
+    def _registrar_documentos(
+        guardado: AnalisisGuardado, carpeta: str, fuentes_documentos: Any,
+        carga: ResultadoCarga, clasificados: Any, resultado: Any,
+    ) -> dict[str, Any]:
+        """Aplica los documentos nuevos al análisis recién leído. Se llama con el candado tomado."""
+        expedientes = obtener_expedientes()
         ahora = ahora_utc()
-        fuentes_documentos = fuentes_de_documentos(pares, ahora)
-        if not reanalizar:
+        agregados = carga.guardados
+        if resultado is None:
             guardado.bitacora = registrar(
                 guardado.bitacora, AccionBitacora.DOCUMENTO_AGREGADO, ahora,
                 resumen=f"Se agregaron {len(agregados)} " + ("documento" if len(agregados) == 1 else "documentos") + " al expediente, sin reanalizar.",
@@ -191,11 +234,10 @@ def crear_router_analisis(
             aviso = persistir(guardado)
             guardar_inventario(carpeta, clasificados)
             return {
-                "analisis": guardado.identificador, "carpeta": carpeta, "agregados": len(agregados),
+                "analisis": guardado.identificador, "carpeta": carpeta, **respuesta_de_carga(carga),
                 "documentos": resumen_clasificados(clasificados), "aviso_persistencia": aviso,
                 **respuesta_bitacora(guardado),
             }
-        resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
         numero_proceso = resultado.expediente.numero_proceso or guardado.numero_proceso
         repositorio, aviso = obtener_repositorio()
         if numero_proceso:
@@ -254,7 +296,7 @@ def crear_router_analisis(
             aviso = str(error)
         guardar_inventario(carpeta, clasificados)
         return {
-            "analisis": clave_final, "carpeta": carpeta, "agregados": len(agregados),
+            "analisis": clave_final, "carpeta": carpeta, **respuesta_de_carga(carga),
             "documentos": resumen_clasificados(clasificados),
             "documentos_visuales": documentos_visuales(clasificados),
             "aviso_persistencia": aviso, "asistente_disponible": resultado.asistente_disponible,
@@ -274,11 +316,16 @@ def crear_router_analisis(
 
     @router.put("/api/analisis/{clave}/informe")
     async def guardar_informe(clave: str, peticion: Request) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         informe = desde_dict(InformeSupervision, datos.get("informe") or {})
         if informe is None:
             raise HTTPException(status_code=400, detail="El informe recibido no es interpretable.")
+        with CANDADO_ANALISIS:
+            return _guardar_informe_recibido(buscar_analisis(clave), informe)
+
+    def _guardar_informe_recibido(
+        guardado: AnalisisGuardado, informe: InformeSupervision
+    ) -> dict[str, Any]:
         expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, informe)
         previas = {(o.numero, o.texto): o for o in guardado.informe.obligaciones}
         obligaciones_normalizadas = []

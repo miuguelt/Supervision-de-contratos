@@ -18,6 +18,7 @@ from app.adaptadores.contrasenas import (
 )
 from app.puertos.autenticacion import ErrorAutenticacion, RolUsuario
 from app.puertos.repositorio import RepositorioNoDisponible
+from app.servicios.peticiones import leer_cuerpo_json
 
 
 def crear_router_auth(
@@ -72,9 +73,7 @@ def crear_router_auth(
         cfg = obtener_configuracion()
         if not cfg.dev_auth or not es_peticion_loopback(peticion):
             raise HTTPException(status_code=404, detail="No encontrado.")
-        cuerpo = await peticion.json()
-        if not isinstance(cuerpo, dict):
-            raise HTTPException(status_code=400, detail="Solicitud inválida.")
+        cuerpo = await leer_cuerpo_json(peticion)
         clave_perfil = str(cuerpo.get("perfil") or "").strip().lower()
         perfil = next((p for p in perfiles_dev_local if p["clave"] == clave_perfil), None)
         if perfil is None:
@@ -125,9 +124,7 @@ def crear_router_auth(
 
     @router.post("/api/auth/registro")
     async def registrar_usuario_local(peticion: Request) -> JSONResponse:
-        cuerpo = await peticion.json()
-        if not isinstance(cuerpo, dict):
-            raise HTTPException(status_code=400, detail="Solicitud inválida.")
+        cuerpo = await leer_cuerpo_json(peticion)
         nombre = str(cuerpo.get("nombre") or "").strip()
         if len(nombre) < 3:
             raise HTTPException(
@@ -145,9 +142,9 @@ def crear_router_auth(
             )
         cfg = obtener_configuracion()
         clave_hash = cifrar_contrasena(clave)
-        rol_asignado: RolUsuario = (
-            "coordinacion" if correo in cfg.correos_coordinacion else "supervisor"
-        )
+        # Nadie comprobó que el correo sea de quien se registra: la lista de coordinación solo
+        # otorga el rol al entrar con Google, que sí lo verifica.
+        rol_asignado: RolUsuario = "supervisor"
         ahora = datetime.now(timezone.utc)
         repositorio, _ = obtener_repositorio()
         memoria = obtener_memoria()
@@ -182,14 +179,11 @@ def crear_router_auth(
 
     @router.post("/api/auth/ingresar")
     async def ingresar_usuario_local(peticion: Request) -> JSONResponse:
-        cuerpo = await peticion.json()
-        if not isinstance(cuerpo, dict):
-            raise HTTPException(status_code=400, detail="Solicitud inválida.")
+        cuerpo = await leer_cuerpo_json(peticion)
         correo = validar_correo_basico(str(cuerpo.get("correo") or ""))
         clave = str(cuerpo.get("clave") or "")
         if not clave:
             raise HTTPException(status_code=400, detail="Ingrese su contraseña.")
-        cfg = obtener_configuracion()
         repositorio, _ = obtener_repositorio()
         memoria = obtener_memoria()
         try:
@@ -209,12 +203,8 @@ def crear_router_auth(
         ahora = datetime.now(timezone.utc)
         try:
             actualizado = repositorio.registrar_ultimo_acceso(usuario.identificador, ahora) or usuario
-            if actualizado.correo.lower() in cfg.correos_coordinacion and actualizado.rol != "coordinacion":
-                actualizado = repositorio.actualizar_rol_usuario(actualizado.identificador, "coordinacion") or actualizado
         except RepositorioNoDisponible:
             actualizado = memoria.registrar_ultimo_acceso(usuario.identificador, ahora) or usuario
-            if actualizado.correo.lower() in cfg.correos_coordinacion and actualizado.rol != "coordinacion":
-                actualizado = memoria.actualizar_rol_usuario(actualizado.identificador, "coordinacion") or actualizado
         registrar_evento_auditoria(
             usuario_id=actualizado.identificador,
             accion="inicio_sesion_local",

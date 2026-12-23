@@ -22,6 +22,7 @@ from app.dominio.entrega_elementos import (
 from app.dominio.modelos import EstadoElementoEntrega
 from app.dominio.normalizacion import a_decimal
 from app.servicios.entrega import guardar_firma_data_url
+from app.servicios.peticiones import leer_cuerpo_json
 
 
 def aplicar_verificacion_datos(
@@ -154,7 +155,7 @@ def crear_router_entregas_recibidas(
 
     @router.post("/api/analisis/{clave}/entrega/recibidas")
     async def asegurar_o_actualizar_recibida_supervisor(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         with candado_entregas:
             guardado = buscar_analisis(clave)
             recibido_por = str(datos.get("recibido_por") or "").strip() or nombre_supervisor_defecto(guardado)
@@ -177,7 +178,7 @@ def crear_router_entregas_recibidas(
 
     @router.patch("/api/analisis/{clave}/entrega/recibidas/partida")
     async def registrar_partida_supervisor(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         with candado_entregas:
             guardado = buscar_analisis(clave)
             verificador = str(datos.get("verificado_por") or "").strip() or nombre_supervisor_defecto(guardado)
@@ -187,7 +188,7 @@ def crear_router_entregas_recibidas(
 
     @router.post("/api/analisis/{clave}/entrega/recibidas/finalizar")
     async def finalizar_recibida_supervisor(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         with candado_entregas:
             guardado = buscar_analisis(clave)
             aplicar_finalizacion_recibida(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import zipfile
@@ -28,6 +29,8 @@ from app.dominio.modelos import (
 )
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.servicios.ingesta import clasificar_documentos, nombre_carpeta_proyecto
+from app.servicios.descargas import disposicion
+from app.servicios.sincronia import CANDADO_ANALISIS
 from app.servicios.vista_previa import generar_vista_previa
 
 
@@ -110,26 +113,35 @@ def crear_router_modificaciones_archivos(
 
     @router.post("/api/analisis/{clave}/modificacion/soportes")
     async def agregar_soportes_modificacion(clave: str, archivos: list[UploadFile]) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
+        buscar_analisis(clave)
         if not archivos:
             raise HTTPException(status_code=400, detail="Adjunta al menos una factura o soporte de la modificación.")
+        leidos = [(archivo.filename or "soporte", await archivo.read()) for archivo in archivos]
+        # Clasificar los PDF tarda: en un hilo aparte no detiene las demás peticiones.
+        return await asyncio.to_thread(_agregar_soportes, clave, leidos)
+
+    def _agregar_soportes(clave: str, leidos: list[tuple[str, bytes]]) -> dict[str, Any]:
         ahora = ahora_utc()
         fuentes: list[FuenteModificacion] = []
         rutas: list[str] = []
         rechazados: list[str] = []
-        raiz = obtener_expedientes().ruta(carpeta_del_analisis(guardado))
-        for archivo in archivos:
-            nombre = archivo.filename or "soporte"
-            contenido = await archivo.read()
-            if not contenido:
-                rechazados.append(f"{nombre}: el archivo está vacío.")
-                continue
-            fuente = guardar_soporte_modificacion(guardado, nombre, contenido, TipoFuenteModificacion.SOPORTE, ahora)
-            if not fuente.ruta_relativa:
-                rechazados.append(f"{nombre}: formato no admitido. Usa .pdf, .xml, .xlsx, .csv, .txt, .png o .jpg.")
-                continue
-            fuentes.append(fuente)
-            rutas.append(os.path.join(raiz, fuente.ruta_relativa))
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            carpeta_previa = guardado.metadatos.get("carpeta", "")
+            carpeta = carpeta_del_analisis(guardado)
+            raiz = obtener_expedientes().ruta(carpeta)
+            for nombre, contenido in leidos:
+                if not contenido:
+                    rechazados.append(f"{nombre}: el archivo está vacío.")
+                    continue
+                fuente = guardar_soporte_modificacion(guardado, nombre, contenido, TipoFuenteModificacion.SOPORTE, ahora)
+                if not fuente.ruta_relativa:
+                    rechazados.append(f"{nombre}: formato no admitido. Usa .pdf, .xml, .xlsx, .csv, .txt, .png o .jpg.")
+                    continue
+                fuentes.append(fuente)
+                rutas.append(os.path.join(raiz, fuente.ruta_relativa))
+            if fuentes and carpeta != carpeta_previa:
+                persistir(guardado)
         if not fuentes:
             raise HTTPException(status_code=400, detail=" ".join(rechazados) or "No se recibió ningún soporte legible.")
         clasificados = clasificar_documentos(tuple(rutas))
@@ -140,33 +152,35 @@ def crear_router_modificaciones_archivos(
             fuentes_finales.append(fuente_clasificada)
             if factura is not None:
                 facturas_nuevas.append(factura)
-        guardado.expediente = replace(
-            guardado.expediente, facturas=fusionar_facturas(guardado.expediente.facturas, facturas_nuevas)
-        )
-        expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, guardado.informe)
-        detalle = guardado.informe.detalle_modificacion
-        diagnostico = analizar_viabilidad_modificacion(
-            expediente_enriquecido, guardado.informe, detalle,
-            obtener_configuracion().umbrales().tope_adiciones_porcentaje,
-        )
-        advertencias = advertencias_de_la_modificacion(
-            guardado, expediente_enriquecido, guardado.informe, detalle, diagnostico, ahora
-        )
-        hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, guardado.informe))
-        guardado.hallazgos = hallazgos
-        guardado.bitacora = registrar(
-            guardado.bitacora, AccionBitacora.SOPORTE_AGREGADO, ahora,
-            resumen=(
-                f"Se registraron {len(fuentes_finales)} "
-                + ("soporte" if len(fuentes_finales) == 1 else "soportes")
-                + f" y {len(facturas_nuevas)} "
-                + ("factura" if len(facturas_nuevas) == 1 else "facturas")
-                + " de la modificación."
-            ),
-            tipo=detalle.tipo, estado_tramite=detalle.estado_tramite,
-            advertencias=advertencias, fuentes=tuple(fuentes_finales), facturas=tuple(facturas_nuevas),
-        )
-        aviso = persistir(guardado)
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            guardado.expediente = replace(
+                guardado.expediente, facturas=fusionar_facturas(guardado.expediente.facturas, facturas_nuevas)
+            )
+            expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, guardado.informe)
+            detalle = guardado.informe.detalle_modificacion
+            diagnostico = analizar_viabilidad_modificacion(
+                expediente_enriquecido, guardado.informe, detalle,
+                obtener_configuracion().umbrales().tope_adiciones_porcentaje,
+            )
+            advertencias = advertencias_de_la_modificacion(
+                guardado, expediente_enriquecido, guardado.informe, detalle, diagnostico, ahora
+            )
+            hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, guardado.informe))
+            guardado.hallazgos = hallazgos
+            guardado.bitacora = registrar(
+                guardado.bitacora, AccionBitacora.SOPORTE_AGREGADO, ahora,
+                resumen=(
+                    f"Se registraron {len(fuentes_finales)} "
+                    + ("soporte" if len(fuentes_finales) == 1 else "soportes")
+                    + f" y {len(facturas_nuevas)} "
+                    + ("factura" if len(facturas_nuevas) == 1 else "facturas")
+                    + " de la modificación."
+                ),
+                tipo=detalle.tipo, estado_tramite=detalle.estado_tramite,
+                advertencias=advertencias, fuentes=tuple(fuentes_finales), facturas=tuple(facturas_nuevas),
+            )
+            aviso = persistir(guardado)
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso, "rechazados": rechazados,
             "facturas": a_dict(guardado.expediente.facturas), "hallazgos": a_dict(hallazgos),
@@ -245,44 +259,46 @@ def crear_router_modificaciones_archivos(
         nombre_descarga = f"Soportes_modificacion_{proceso or guardado.identificador}.zip"
         return Response(
             content=buffer.getvalue(), media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{nombre_descarga}"'},
+            headers={"Content-Disposition": disposicion(nombre_descarga)},
         )
 
     @router.delete("/api/analisis/{clave}/modificacion/archivos/{nombre}")
     def eliminar_archivo_modificacion(clave: str, nombre: str) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
-        expedientes = obtener_expedientes()
-        carpeta = carpeta_del_analisis(guardado)
-        eliminado_disco = expedientes.eliminar_fuente_modificacion(carpeta, nombre) if carpeta and expedientes.existe(carpeta) else ""
-        fuentes_previas = guardado.bitacora.fuentes
-        objetivos = tuple(n for n in (eliminado_disco, nombre) if n)
-        hubo_en_bitacora = len(retirar_fuentes_por_archivo(fuentes_previas, objetivos)) < len(fuentes_previas)
-        if not eliminado_disco and not hubo_en_bitacora:
-            raise HTTPException(status_code=404, detail="No se encontró ese archivo en la modificación.")
-        archivo_reportado = eliminado_disco or nombre
-        respuesta = _aplicar_retiro(guardado, objetivos, f"Se eliminó el soporte «{archivo_reportado}» de la modificación.")
-        return {**respuesta, "eliminado": True, "archivo": archivo_reportado}
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            expedientes = obtener_expedientes()
+            carpeta = carpeta_del_analisis(guardado)
+            eliminado_disco = expedientes.eliminar_fuente_modificacion(carpeta, nombre) if carpeta and expedientes.existe(carpeta) else ""
+            fuentes_previas = guardado.bitacora.fuentes
+            objetivos = tuple(n for n in (eliminado_disco, nombre) if n)
+            hubo_en_bitacora = len(retirar_fuentes_por_archivo(fuentes_previas, objetivos)) < len(fuentes_previas)
+            if not eliminado_disco and not hubo_en_bitacora:
+                raise HTTPException(status_code=404, detail="No se encontró ese archivo en la modificación.")
+            archivo_reportado = eliminado_disco or nombre
+            respuesta = _aplicar_retiro(guardado, objetivos, f"Se eliminó el soporte «{archivo_reportado}» de la modificación.")
+            return {**respuesta, "eliminado": True, "archivo": archivo_reportado}
 
     @router.delete("/api/analisis/{clave}/modificacion/soportes")
     def limpiar_soportes_modificacion(clave: str, reiniciar_detalle: bool = False) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
-        expedientes = obtener_expedientes()
-        carpeta = carpeta_del_analisis(guardado)
-        eliminados_disco = expedientes.limpiar_fuentes_modificacion(carpeta) if carpeta and expedientes.existe(carpeta) else ()
-        nombres_bitacora = tuple(
-            os.path.basename(f.ruta_relativa or f.nombre)
-            for f in guardado.bitacora.fuentes
-            if f.tipo is not TipoFuenteModificacion.DOCUMENTO and (f.ruta_relativa or f.nombre)
-        )
-        todos_objetivos = tuple(dict.fromkeys((*eliminados_disco, *nombres_bitacora)))
-        resumen_accion = (
-            "Se limpiaron los soportes y se reinició el borrador de la modificación."
-            if reiniciar_detalle
-            else f"Se eliminaron {len(todos_objetivos)} soportes de la modificación."
-        )
-        respuesta = _aplicar_retiro(
-            guardado, todos_objetivos, resumen_accion, limpiar_todas=True, reiniciar_detalle=reiniciar_detalle
-        )
-        return {**respuesta, "eliminados": list(todos_objetivos), "reiniciado": reiniciar_detalle}
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            expedientes = obtener_expedientes()
+            carpeta = carpeta_del_analisis(guardado)
+            eliminados_disco = expedientes.limpiar_fuentes_modificacion(carpeta) if carpeta and expedientes.existe(carpeta) else ()
+            nombres_bitacora = tuple(
+                os.path.basename(f.ruta_relativa or f.nombre)
+                for f in guardado.bitacora.fuentes
+                if f.tipo is not TipoFuenteModificacion.DOCUMENTO and (f.ruta_relativa or f.nombre)
+            )
+            todos_objetivos = tuple(dict.fromkeys((*eliminados_disco, *nombres_bitacora)))
+            resumen_accion = (
+                "Se limpiaron los soportes y se reinició el borrador de la modificación."
+                if reiniciar_detalle
+                else f"Se eliminaron {len(todos_objetivos)} soportes de la modificación."
+            )
+            respuesta = _aplicar_retiro(
+                guardado, todos_objetivos, resumen_accion, limpiar_todas=True, reiniciar_detalle=reiniciar_detalle
+            )
+            return {**respuesta, "eliminados": list(todos_objetivos), "reiniciado": reiniciar_detalle}
 
     return router

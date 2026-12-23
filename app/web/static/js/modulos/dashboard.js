@@ -2,6 +2,7 @@
 
 import { abrirAnalisis, analizar, aplicarResultado, contarSeveridad } from "./analizar.js";
 import { cargarSalud } from "./api.js";
+import { actualizarDestinoCarga } from "./cargar.js";
 import { ROTULOS_GENERALES, agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, fechaYHora, formatearBytes, formatearPesos, mostrarAviso, pedir, plural, texto, urlArchivoExpediente, urlArchivoModificacion } from "./estado.js";
 import { eliminarSoporteModificacion } from "./informe.js";
 import { MAPA_SECCION_A_VISTA, confirmarAccion, iniciarNuevoContrato, irABloqueInforme } from "./navegacion.js";
@@ -687,6 +688,7 @@ export function actualizarRevisionPrevia() {
 }
 
 export function actualizarResumenMenu() {
+  actualizarDestinoCarga();
   const totalContratos = estado.totalContratos || estado.contratos.length;
   const totalDocs = estado.documentos.length;
   const conteo = contarSeveridad(estado.hallazgos || []);
@@ -1325,13 +1327,18 @@ export async function agregarDocumentosAContrato(evento) {
           body: cuerpo,
         })
     );
+    if (!datos.agregados) {
+      // Todo estaba ya en el contrato: no hay un análisis nuevo que mostrar.
+      mostrarAviso("aviso-contratos", datos.mensaje);
+      return;
+    }
     estado.expediente = datos.carpeta || estado.expediente;
     aplicarResultado(datos);
     estado.contratosExpandidos.add(datos.analisis);
     await cargarHistorico();
     mostrarAviso(
       "aviso-contratos",
-      `Se agregaron ${datos.agregados} documentos al contrato. Total actual: ${(datos.documentos || []).length}.`
+      `${datos.mensaje} Total actual: ${(datos.documentos || []).length}.`
     );
   } catch (error) {
     mostrarAviso("aviso-contratos", error.message, true);

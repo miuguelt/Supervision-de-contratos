@@ -146,6 +146,17 @@ CREATE INDEX IF NOT EXISTS item_precio_descripcion
 """
 
 
+def _uuid_o_nulo(texto: str) -> uuid.UUID | None:
+    """PostgreSQL falla al comparar una columna ``uuid`` con un texto que no lo es.
+
+    Con ``NULL`` la consulta no encuentra ninguna fila, que es la respuesta correcta.
+    """
+    try:
+        return uuid.UUID(texto)
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 @dataclass
 class ConfiguracionPostgres:
     """Datos de conexión al PostgreSQL."""
@@ -339,7 +350,7 @@ class RepositorioPostgres:
                             analisis.usuario_id,
                             analisis.numero_proceso,
                             analisis.objeto,
-                            ahora,
+                            analisis.creado or ahora,
                             ahora,
                             analisis.expediente.valor_adjudicado,
                             json.dumps(a_dict(analisis.expediente)),
@@ -400,7 +411,7 @@ class RepositorioPostgres:
     def eliminar(self, identificador: str) -> bool:
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
-                cursor.execute("DELETE FROM analisis WHERE id = %s", (identificador,))
+                cursor.execute("DELETE FROM analisis WHERE id = %s", (_uuid_o_nulo(identificador),))
                 borrados = cursor.rowcount
             conexion.commit()
         return borrados > 0
@@ -410,11 +421,17 @@ class RepositorioPostgres:
     def obtener(self, identificador: str) -> AnalisisGuardado | None:
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
-                cursor.execute("SELECT * FROM analisis WHERE id = %s", (identificador,))
+                cursor.execute("SELECT * FROM analisis WHERE id = %s", (_uuid_o_nulo(identificador),))
                 fila = cursor.fetchone()
         if fila is None:
             return None
         return self._a_analisis(fila)
+
+    def obtener_todos(self) -> tuple[AnalisisGuardado, ...]:
+        """Todos los análisis en una sola consulta, para la copia de seguridad."""
+        with self._conectar() as conexion, conexion.cursor() as cursor:
+            cursor.execute("SELECT * FROM analisis ORDER BY actualizado DESC")
+            return tuple(self._a_analisis(fila) for fila in cursor.fetchall())
 
     def obtener_por_carpeta(self, carpeta: str) -> AnalisisGuardado | None:
         if not carpeta:
@@ -668,6 +685,7 @@ class RepositorioPostgres:
                                nombre = %s,
                                rol = %s,
                                origen = 'google',
+                               clave_hash = '',
                                ultimo_acceso = %s
                          WHERE id = %s
                      RETURNING *
@@ -697,7 +715,7 @@ class RepositorioPostgres:
     def obtener_usuario(self, usuario_id: str) -> Usuario | None:
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
-                cursor.execute("SELECT * FROM usuarios WHERE id = %s", (usuario_id,))
+                cursor.execute("SELECT * FROM usuarios WHERE id = %s", (_uuid_o_nulo(usuario_id),))
                 fila = cursor.fetchone()
         return self._a_usuario(fila) if fila is not None else None
 
@@ -764,7 +782,7 @@ class RepositorioPostgres:
             with conexion.cursor() as cursor:
                 cursor.execute(
                     "SELECT clave_hash FROM usuarios WHERE id = %s",
-                    (usuario_id,),
+                    (_uuid_o_nulo(usuario_id),),
                 )
                 fila = cursor.fetchone()
         if fila is None:
@@ -776,7 +794,7 @@ class RepositorioPostgres:
             with conexion.cursor() as cursor:
                 cursor.execute(
                     "UPDATE usuarios SET ultimo_acceso = %s WHERE id = %s RETURNING *",
-                    (fecha, usuario_id),
+                    (fecha, _uuid_o_nulo(usuario_id)),
                 )
                 fila = cursor.fetchone()
             conexion.commit()
@@ -799,7 +817,7 @@ class RepositorioPostgres:
             with conexion.cursor() as cursor:
                 cursor.execute(
                     "UPDATE usuarios SET rol = %s WHERE id = %s RETURNING *",
-                    (rol, usuario_id),
+                    (rol, _uuid_o_nulo(usuario_id)),
                 )
                 fila = cursor.fetchone()
             conexion.commit()
@@ -873,6 +891,78 @@ class RepositorioPostgres:
                 creado=fila["creado"],
             )
             for fila in filas
+        )
+
+    # ---------------------------------------------------------------- respaldo de cuentas
+
+    _TABLAS_CUENTAS = {
+        "usuarios": (
+            "id", "google_sub", "correo", "nombre", "rol", "acepto_datos_en", "version_politica",
+            "clave_hash", "origen", "creado", "ultimo_acceso",
+        ),
+        "perfiles_supervisor": ("usuario_id", "datos_json", "actualizado"),
+        "registro_auditoria": (
+            "id", "usuario_id", "accion", "recurso_tipo", "recurso_id", "propietario_id",
+            "detalle", "creado",
+        ),
+    }
+
+    def exportar_cuentas(self) -> dict[str, list[dict]]:
+        """Usuarios, perfiles y auditoría para la copia de seguridad.
+
+        Incluye las huellas de las contraseñas, igual que la copia de SQLite: sin ellas nadie
+        podría volver a entrar con su cuenta local después de restaurar.
+        """
+        cuentas: dict[str, list[dict]] = {}
+        with self._conectar() as conexion, conexion.cursor() as cursor:
+            for tabla, columnas in self._TABLAS_CUENTAS.items():
+                cursor.execute(f"SELECT {', '.join(columnas)} FROM {tabla}")
+                cuentas[tabla] = [
+                    {
+                        columna: valor if isinstance(valor, dict) else a_dict(valor)
+                        for columna, valor in fila.items()
+                    }
+                    for fila in cursor.fetchall()
+                ]
+        return cuentas
+
+    def importar_cuentas(self, cuentas: dict[str, list[dict]]) -> dict[str, str]:
+        """Agrega las cuentas que falten, sin pisar las vigentes.
+
+        Devuelve a qué cuenta actual corresponde cada una del respaldo: si alguien volvió a
+        registrarse con el mismo correo, sus contratos deben quedar en la cuenta que usa hoy.
+        """
+        equivalencias: dict[str, str] = {}
+        with self._conectar() as conexion, conexion.cursor() as cursor:
+            for fila in cuentas.get("usuarios") or []:
+                cursor.execute(
+                    "SELECT id FROM usuarios WHERE id::text = %s OR google_sub = %s "
+                    "OR lower(correo) = lower(%s) ORDER BY (id::text = %s) DESC LIMIT 1",
+                    (fila["id"], fila["google_sub"], fila["correo"], fila["id"]),
+                )
+                vigente = cursor.fetchone()
+                if vigente is None:
+                    self._insertar_cuenta(cursor, "usuarios", fila)
+                equivalencias[fila["id"]] = str(vigente["id"]) if vigente else fila["id"]
+            for fila in cuentas.get("perfiles_supervisor") or []:
+                dueno = equivalencias.get(fila["usuario_id"], fila["usuario_id"])
+                self._insertar_cuenta(
+                    cursor,
+                    "perfiles_supervisor",
+                    {**fila, "usuario_id": dueno, "datos_json": json.dumps(fila["datos_json"])},
+                )
+            for fila in cuentas.get("registro_auditoria") or []:
+                self._insertar_cuenta(cursor, "registro_auditoria", fila)
+            conexion.commit()
+        return equivalencias
+
+    @classmethod
+    def _insertar_cuenta(cls, cursor, tabla: str, fila: dict) -> None:
+        columnas = cls._TABLAS_CUENTAS[tabla]
+        cursor.execute(
+            f"INSERT INTO {tabla} ({', '.join(columnas)}) "
+            f"VALUES ({', '.join(['%s'] * len(columnas))}) ON CONFLICT DO NOTHING",
+            [fila.get(columna) for columna in columnas],
         )
 
     @staticmethod

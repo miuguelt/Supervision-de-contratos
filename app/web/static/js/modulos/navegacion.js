@@ -607,6 +607,7 @@ export function actualizarBuscadorNavegacion() {
   entrada.setAttribute("aria-expanded", "true");
 }
 
+/* Devuelve ``false`` si la persona prefirió conservar los cambios del contrato abierto. */
 export async function iniciarNuevoContrato() {
   if (estado.cambiosSinGuardar) {
     const continuar = await confirmarAccion({
@@ -614,7 +615,7 @@ export async function iniciarNuevoContrato() {
       mensaje: "Tienes cambios pendientes en el informe actual. ¿Deseas abrir un contrato nuevo?",
       textoConfirmar: "Abrir espacio nuevo",
     });
-    if (!continuar) return;
+    if (!continuar) return false;
   }
   cancelarAutoguardado();
   recordarContratoActivo("");
@@ -670,6 +671,7 @@ export async function iniciarNuevoContrato() {
   pintarContratos();
   actualizarResumenMenu();
   navegarASeccion("seccion-cargar");
+  return true;
 }
 
 export function confirmarAccion({

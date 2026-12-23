@@ -40,7 +40,8 @@ export async function analizar() {
     // el expediente equivocado hace que el alcance y las adiciones parezcan incompletos.
     mostrarAviso(
       "aviso-analisis",
-      datos.aviso_proceso_duplicado ||
+      datos.mensaje ||
+        datos.aviso_proceso_duplicado ||
         "Análisis terminado. Revisa abajo qué falta y qué hacer."
     );
     alternarSeccion("seccion-analizar", true);

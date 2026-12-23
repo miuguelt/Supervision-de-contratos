@@ -17,6 +17,7 @@ from app.dominio.tramite_modificacion import preparar_tramite
 from app.puertos.repositorio import RepositorioNoDisponible
 from app.servicios.anexo_analisis import generar_anexo
 from app.servicios.generador_informe import generar_informe
+from app.servicios.sincronia import CANDADO_ANALISIS
 
 
 def crear_router_informes(
@@ -39,41 +40,59 @@ def crear_router_informes(
     """Construye el router de exportación de informes Word y limpieza de análisis."""
     router = APIRouter()
 
-    def _eliminar_individual(clave: str, repositorio: Any) -> bool:
+    def _releer_con_poliza(clave: str, leido: Any, expediente_leido: Any, informe_leido: Any) -> Any:
+        """Vuelve a leer el análisis y le aplica las pólizas releídas fuera del candado.
+
+        Si alguien cambió las garantías mientras se leía la carátula, valen las suyas.
+        """
         guardado = buscar_analisis(clave)
-        expedientes = obtener_expedientes()
-        carpeta = guardado.metadatos.get("carpeta", "")
-        if carpeta and expedientes.existe(carpeta):
-            try:
-                expedientes.eliminar(carpeta)
-            except OSError as error:
-                raise HTTPException(
-                    status_code=409,
-                    detail="No se pudo eliminar la carpeta del contrato porque algún archivo está abierto en otro programa. Ciérralo e intenta de nuevo.",
-                ) from error
-        return repositorio.eliminar(clave) or obtener_memoria().eliminar(clave)
+        if a_dict(guardado.informe.garantias) == a_dict(leido):
+            guardado.expediente = replace(
+                guardado.expediente,
+                garantias_constituidas=expediente_leido.garantias_constituidas,
+            )
+            guardado.informe = replace(guardado.informe, garantias=informe_leido.garantias)
+        return guardado
+
+    def _eliminar_individual(clave: str, repositorio: Any) -> bool:
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            expedientes = obtener_expedientes()
+            carpeta = guardado.metadatos.get("carpeta", "")
+            if carpeta and expedientes.existe(carpeta):
+                try:
+                    expedientes.eliminar(carpeta)
+                except OSError as error:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="No se pudo eliminar la carpeta del contrato porque algún archivo está abierto en otro programa. Ciérralo e intenta de nuevo.",
+                    ) from error
+            return repositorio.eliminar(clave) or obtener_memoria().eliminar(clave)
 
     @router.post("/api/analisis/{clave}/borrador-completo")
     def regenerar_borrador_completo(clave: str) -> dict[str, Any]:
         guardado = buscar_analisis(clave)
-        expediente_base, informe_base, _ = sincronizar_polizas_si_faltantes(guardado, guardado.informe)
-        guardado.expediente = expediente_base
-        expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_base)
-        enriquecido = informe_base
-        enriquecido.obligaciones = enriquecer_obligaciones(expediente_enriquecido, enriquecido.obligaciones)
-        informe = completar_borrador(expediente_enriquecido, enriquecido, date.today(), regenerar_borradores=True)
-        hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe))
-        guardado.expediente = expediente_enriquecido
-        guardado.informe = informe
-        guardado.hallazgos = hallazgos
-        guardado.metadatos["estado"] = "informe_guardado"
-        repositorio, aviso = obtener_repositorio()
-        try:
-            repositorio.guardar(guardado)
-            sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
-        except RepositorioNoDisponible as error:
-            obtener_memoria().guardar(guardado)
-            aviso = str(error)
+        leido = guardado.informe.garantias
+        expediente_poliza, informe_poliza, _ = sincronizar_polizas_si_faltantes(guardado, guardado.informe)
+        with CANDADO_ANALISIS:
+            guardado = _releer_con_poliza(clave, leido, expediente_poliza, informe_poliza)
+            expediente_base, informe_base = guardado.expediente, guardado.informe
+            expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_base)
+            enriquecido = informe_base
+            enriquecido.obligaciones = enriquecer_obligaciones(expediente_enriquecido, enriquecido.obligaciones)
+            informe = completar_borrador(expediente_enriquecido, enriquecido, date.today(), regenerar_borradores=True)
+            hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe))
+            guardado.expediente = expediente_enriquecido
+            guardado.informe = informe
+            guardado.hallazgos = hallazgos
+            guardado.metadatos["estado"] = "informe_guardado"
+            repositorio, aviso = obtener_repositorio()
+            try:
+                repositorio.guardar(guardado)
+                sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+            except RepositorioNoDisponible as error:
+                obtener_memoria().guardar(guardado)
+                aviso = str(error)
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso,
             "informe": a_dict(informe), "hallazgos": a_dict(hallazgos),
@@ -86,17 +105,21 @@ def crear_router_informes(
     @router.post("/api/analisis/{clave}/informe.docx")
     def descargar_informe(clave: str) -> FileResponse:
         guardado = buscar_analisis(clave)
-        expediente_base, informe_sincronizado, poliza_actualizada = sincronizar_polizas_si_faltantes(
+        leido = guardado.informe.garantias
+        expediente_poliza, informe_poliza, poliza_actualizada = sincronizar_polizas_si_faltantes(
             guardado, guardado.informe
         )
         if poliza_actualizada:
-            expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_sincronizado)
-            obligaciones_act = enriquecer_obligaciones(expediente_enriquecido, informe_sincronizado.obligaciones)
-            informe_final = replace(informe_sincronizado, obligaciones=obligaciones_act)
-            guardado.expediente = expediente_enriquecido
-            guardado.informe = informe_final
-            guardado.hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe_final))
-            persistir(guardado)
+            with CANDADO_ANALISIS:
+                guardado = _releer_con_poliza(clave, leido, expediente_poliza, informe_poliza)
+                expediente_base, informe_sincronizado = guardado.expediente, guardado.informe
+                expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_sincronizado)
+                obligaciones_act = enriquecer_obligaciones(expediente_enriquecido, informe_sincronizado.obligaciones)
+                informe_final = replace(informe_sincronizado, obligaciones=obligaciones_act)
+                guardado.expediente = expediente_enriquecido
+                guardado.informe = informe_final
+                guardado.hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe_final))
+                persistir(guardado)
         nombre = f"Informe de supervision {guardado.numero_proceso or clave}.docx".replace("/", "-")
         carpeta = guardado.metadatos.get("carpeta") or clave
         destino = obtener_expedientes().ruta_salida(carpeta, nombre)
@@ -183,23 +206,24 @@ def crear_router_informes(
     def limpiar_carpetas_huerfanas() -> dict[str, Any]:
         repositorio, _ = obtener_repositorio()
         expedientes = obtener_expedientes()
-        try:
-            filas = repositorio.listar(limite=0)
-        except RepositorioNoDisponible:
-            filas = ()
-        conocidas = carpetas_conocidas_repositorio(repositorio, filas)
-        huerfanas = expedientes.carpetas_huerfanas(conocidas)
-        eliminadas: list[str] = []
-        bytes_liberados = 0
-        errores: list[dict[str, str]] = []
-        for item in huerfanas:
-            nombre = str(item["carpeta"])
+        with CANDADO_ANALISIS:
             try:
-                if expedientes.eliminar(nombre):
-                    eliminadas.append(nombre)
-                    bytes_liberados += int(item["bytes"])
-            except OSError as error:
-                errores.append({"carpeta": nombre, "detalle": str(error)})
+                filas = repositorio.listar(limite=0)
+            except RepositorioNoDisponible:
+                filas = ()
+            conocidas = carpetas_conocidas_repositorio(repositorio, filas)
+            huerfanas = expedientes.carpetas_huerfanas(conocidas)
+            eliminadas: list[str] = []
+            bytes_liberados = 0
+            errores: list[dict[str, str]] = []
+            for item in huerfanas:
+                nombre = str(item["carpeta"])
+                try:
+                    if expedientes.eliminar(nombre):
+                        eliminadas.append(nombre)
+                        bytes_liberados += int(item["bytes"])
+                except OSError as error:
+                    errores.append({"carpeta": nombre, "detalle": str(error)})
         if eliminadas:
             sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
         return {

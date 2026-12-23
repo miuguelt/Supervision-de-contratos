@@ -217,6 +217,21 @@ def _abrir_y_esperar_estado(page, base: str, *, recargar: bool) -> None:
         )
 
 
+def _retirar_contratos(base: str) -> None:
+    """Deja el servidor sin contratos para que cada prueba parta de cero.
+
+    El ejemplo se reutiliza cuando ya está guardado: sin esto, una prueba abriría el contrato
+    con la modificación, la entrega o los pagos que dejó la anterior.
+    """
+    filas = httpx.get(f"{base}/api/analisis", timeout=60).json()["analisis"]
+    if filas:
+        claves = [fila["identificador"] for fila in filas]
+        respuesta = httpx.post(
+            f"{base}/api/analisis/eliminar-lote", json={"claves": claves}, timeout=120
+        )
+        assert respuesta.json()["total_eliminados"] == len(claves), respuesta.text
+
+
 @pytest.fixture
 def pagina(servidor, page):
     """Página abierta en la aplicación, con los errores de consola vigilados."""
@@ -225,6 +240,7 @@ def pagina(servidor, page):
     # El plazo rige toda la prueba y no solo las esperas del arnés: así una máquina cargada se
     # atiende subiendo una variable de entorno, sin editar prueba por prueba.
     page.set_default_timeout(PLAZO_INTERFAZ_MS)
+    _retirar_contratos(servidor)
     _abrir_y_esperar_estado(page, servidor, recargar=False)
     yield page
     assert not errores, f"La página lanzó errores de JavaScript: {errores}"

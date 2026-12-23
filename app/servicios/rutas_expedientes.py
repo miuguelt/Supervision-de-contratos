@@ -16,8 +16,9 @@ from app.dominio.modelos import BitacoraModificaciones, VerificacionEntrega, nom
 from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.precios import FuenteNoDisponible
 from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
-from app.servicios.ingesta import clasificar_documentos, nombre_seguro, rutas_admitidas
-from app.servicios.inventario_documentos import resumen_con_inventario
+from app.servicios.carga_documentos import buscar_destino
+from app.servicios.ingesta import clasificar_documentos, rutas_admitidas
+from app.servicios.sincronia import CANDADO_ANALISIS
 from app.servicios.vista_previa import generar_vista_previa
 
 
@@ -28,6 +29,7 @@ def crear_router_expedientes(
     obtener_memoria: Callable[[], Any],
     obtener_servicio: Callable[[], Any],
     verificar_expediente: Callable[[str], None],
+    verificar_acceso_analisis: Callable[[Any], None],
     procesar_carga_expediente: Callable[..., dict[str, Any]],
     procesar_documentos_adicionales: Callable[..., dict[str, Any]],
     fuente_secop_abierto: Callable[[], Any],
@@ -46,58 +48,33 @@ def crear_router_expedientes(
     toca_instantanea_automatica: Callable[[], bool],
     usuario_actual_id: Callable[[], str],
     aviso_proceso_duplicado: Callable[[str, str], Any],
+    contratos_que_pueden_recibir: Callable[[], list[Any]],
+    documentos_guardados: Callable[[Any, str], tuple[list[dict[str, Any]], list[dict[str, Any]], bool]],
+    integrar_borrador: Callable[..., tuple[str, str, dict[str, str]] | None],
     calcular_cobertura: Callable[[Any, Any, Any], Any],
     respuesta_bitacora: Callable[[Any], dict[str, Any]],
 ) -> APIRouter:
     """Construye el router de expedientes y ejecución del análisis."""
     router = APIRouter()
 
-    def _firma_nombres_y_tamanos(rutas: tuple[str, ...]) -> tuple[tuple[str, int], ...]:
-        firma: list[tuple[str, int]] = []
-        for ruta in rutas:
-            try:
-                tamano = os.path.getsize(ruta)
-            except OSError:
-                tamano = -1
-            firma.append((nombre_seguro(os.path.basename(ruta)), tamano))
-        return tuple(sorted(firma))
+    def _contrato_con_el_ejemplo(rutas_origen: tuple[str, ...]) -> Any:
+        """Contrato propio que ya tiene todos los documentos del ejemplo, si existe."""
+        filas = [
+            fila for fila in contratos_que_pueden_recibir()
+            if fila.carpeta and obtener_expedientes().existe(fila.carpeta)
+        ]
+        clave, completo = buscar_destino(obtener_expedientes(), filas, rutas_origen)
+        return obtener_repositorio()[0].obtener(clave) if completo else None
 
-    def _buscar_borrador_ejemplo_intacto(
-        rutas_origen: tuple[str, ...],
-    ) -> tuple[str, str, list[dict[str, Any]]] | None:
-        expedientes = obtener_expedientes()
-        repositorio, _ = obtener_repositorio()
-        try:
-            filas = repositorio.listar(limite=100)
-        except RepositorioNoDisponible:
-            return None
-        firma_origen = _firma_nombres_y_tamanos(rutas_origen)
-        for fila in filas:
-            if fila.estado != "cargado" or not fila.carpeta or not expedientes.existe(fila.carpeta):
-                continue
-            guardado = repositorio.obtener(fila.identificador)
-            if guardado is None or guardado.metadatos.get("origen") != "ejemplo":
-                continue
-            rutas_actuales = expedientes.archivos(fila.carpeta)
-            if _firma_nombres_y_tamanos(rutas_actuales) != firma_origen:
-                continue
-            documentos = resumen_con_inventario(
-                expedientes.ruta(fila.carpeta),
-                rutas_actuales,
-                lambda r=rutas_actuales: resumen_clasificados(clasificar_documentos(r)),
-            )
-            return fila.carpeta, guardado.identificador, documentos
-        return None
+    async def _leer_archivos(archivos: list[UploadFile]) -> list[tuple[str, bytes]]:
+        pares = [(archivo.filename or "documento", await archivo.read()) for archivo in archivos]
+        if not any(contenido for _, contenido in pares):
+            raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+        return pares
 
     @router.post("/api/expedientes")
     async def cargar_expediente(archivos: list[UploadFile]) -> dict[str, Any]:
-        pares: list[tuple[str, bytes]] = []
-        for archivo in archivos:
-            contenido = await archivo.read()
-            if contenido:
-                pares.append((archivo.filename or "documento", contenido))
-        if not pares:
-            raise HTTPException(status_code=400, detail="Los archivos recibidos están vacíos.")
+        pares = await _leer_archivos(archivos)
         return await asyncio.to_thread(procesar_carga_expediente, pares)
 
     @router.post("/api/expedientes/{identificador}/documentos")
@@ -105,13 +82,7 @@ def crear_router_expedientes(
         verificar_expediente(identificador)
         if not obtener_expedientes().existe(identificador):
             raise HTTPException(status_code=404, detail="No existe ese expediente.")
-        pares: list[tuple[str, bytes]] = []
-        for archivo in archivos:
-            contenido = await archivo.read()
-            if contenido:
-                pares.append((archivo.filename or "documento", contenido))
-        if not pares:
-            raise HTTPException(status_code=400, detail="No se recibieron documentos admitidos o están vacíos.")
+        pares = await _leer_archivos(archivos)
         return await asyncio.to_thread(procesar_documentos_adicionales, identificador, pares)
 
     @router.post("/api/secop/consultar")
@@ -142,11 +113,15 @@ def crear_router_expedientes(
         rutas_origen = rutas_admitidas(origen)
         if not rutas_origen:
             raise HTTPException(status_code=404, detail="La carpeta de ejemplo está vacía.")
-        reutilizado = _buscar_borrador_ejemplo_intacto(rutas_origen)
-        if reutilizado is not None:
-            carpeta_existente, borrador_id, documentos = reutilizado
-            return {"expediente": carpeta_existente, "analisis": borrador_id, "documentos": documentos, "reutilizado": True}
         expedientes = obtener_expedientes()
+        existente = _contrato_con_el_ejemplo(rutas_origen)
+        if existente is not None:
+            carpeta_existente = expedientes.resolver_identificador(existente.metadatos["carpeta"])
+            documentos, _, pendiente = documentos_guardados(existente, carpeta_existente)
+            return {
+                "expediente": carpeta_existente, "analisis": existente.identificador,
+                "documentos": documentos, "inventario_pendiente": pendiente, "reutilizado": True,
+            }
         identificador = expedientes.crear()
         guardados = expedientes.copiar_carpeta(identificador, origen)
         if not guardados:
@@ -190,6 +165,7 @@ def crear_router_expedientes(
 
     @router.delete("/api/expedientes/{identificador}/archivos/{nombre}")
     def eliminar_archivo_expediente(identificador: str, nombre: str) -> dict[str, Any]:
+        verificar_expediente(identificador)
         expedientes = obtener_expedientes()
         if not expedientes.existe(identificador):
             raise HTTPException(status_code=404, detail="No existe ese expediente.")
@@ -202,6 +178,17 @@ def crear_router_expedientes(
         registrar_borrador_expediente(carpeta_real, clasificados=clasificados)
         return {"expediente": carpeta_real, "eliminado": True, "documentos": resumen_clasificados(clasificados)}
 
+    def _verificar_dueno(analisis_id: str) -> None:
+        """El identificador llega en el cuerpo: puede ser de un contrato que no es suyo."""
+        repositorio, _ = obtener_repositorio()
+        try:
+            destino = repositorio.obtener(analisis_id)
+        except RepositorioNoDisponible:
+            destino = None
+        destino = destino or obtener_memoria().obtener(analisis_id)
+        if destino is not None:
+            verificar_acceso_analisis(destino)
+
     @router.post("/api/expedientes/{identificador}/analizar")
     def analizar(identificador: str, cuerpo: dict[str, Any] | None = None) -> dict[str, Any]:
         verificar_expediente(identificador)
@@ -213,68 +200,83 @@ def crear_router_expedientes(
         datos_cuerpo = cuerpo or {}
         tipos = datos_cuerpo.get("tipos") or {}
         analisis_id = str(datos_cuerpo.get("analisis_id") or "").strip()
-        clasificados = clasificar_documentos(rutas, tipos)
-        resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
         repositorio, aviso = obtener_repositorio()
-        memoria = obtener_memoria()
-        previo: AnalisisGuardado | None = None
         if not analisis_id and hasattr(repositorio, "obtener_por_carpeta"):
             try:
-                previo = repositorio.obtener_por_carpeta(carpeta_actual)
-                if previo is not None:
-                    analisis_id = previo.identificador
+                registrado = repositorio.obtener_por_carpeta(carpeta_actual)
             except RepositorioNoDisponible:
-                pass
-        elif analisis_id:
-            try:
-                previo = repositorio.obtener(analisis_id)
-            except RepositorioNoDisponible:
-                previo = None
-        if previo is None and analisis_id:
-            previo = memoria.obtener(analisis_id)
-        carpeta_final = carpeta_actual
-        if resultado.expediente.numero_proceso:
-            carpeta_final = expedientes.organizar_carpeta(carpeta_actual, resultado.expediente.numero_proceso)
-            if carpeta_final != carpeta_actual and hasattr(repositorio, "actualizar_carpeta"):
+                registrado = None
+            analisis_id = registrado.identificador if registrado is not None else ""
+        if analisis_id:
+            _verificar_dueno(analisis_id)
+        clasificados = clasificar_documentos(rutas, tipos)
+        resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
+        mensaje = ""
+        integrado = integrar_borrador(analisis_id, carpeta_actual, resultado.expediente.numero_proceso, tipos)
+        if integrado is not None:
+            analisis_id, carpeta_actual, tipos = integrado
+            clasificados = clasificar_documentos(expedientes.archivos(carpeta_actual), tipos)
+            resultado = obtener_servicio().analizar(clasificados, fecha_analisis=date.today())
+            mensaje = (
+                f"El proceso {resultado.expediente.numero_proceso} ya estaba en «Mis contratos». "
+                "Los documentos se agregaron a ese contrato, sin crear otro."
+            )
+        memoria = obtener_memoria()
+        with CANDADO_ANALISIS:
+            previo: AnalisisGuardado | None = None
+            if analisis_id:
                 try:
-                    repositorio.actualizar_carpeta(carpeta_actual, carpeta_final)
+                    previo = repositorio.obtener(analisis_id)
                 except RepositorioNoDisponible:
-                    pass
-        informe_final = resultado.informe
-        bitacora_previa = BitacoraModificaciones()
-        entrega_previa = VerificacionEntrega()
-        pagos_previos = GestionPagosContrato()
-        if previo is not None:
-            entrega_previa = previo.verificacion_entrega
-            pagos_previos = previo.gestion_pagos
-            informe_final = conservar_seccion_siete(previo.informe, resultado.informe)
-            bitacora_previa = previo.bitacora
-        guardado = AnalisisGuardado(
-            identificador=analisis_id, numero_proceso=resultado.expediente.numero_proceso,
-            objeto=resultado.expediente.objeto, creado=datetime.now(timezone.utc),
-            actualizado=datetime.now(timezone.utc), expediente=resultado.expediente,
-            informe=informe_final, hallazgos=resultado.hallazgos, sintesis=resultado.sintesis,
-            metadatos={
-                "carpeta": carpeta_final, "estado": "analizado",
-                "fuentes_sin_respuesta": "|".join(resultado.fuentes_sin_respuesta),
-                "consultas": consultas_a_texto(resultado.consultas),
-            },
-            bitacora=bitacora_previa,
-            verificacion_entrega=entrega_previa,
-            gestion_pagos=pagos_previos,
-            usuario_id=previo.usuario_id if previo is not None and previo.usuario_id else usuario_actual_id(),
-        )
-        try:
-            clave = repositorio.guardar(guardado)
-            sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
-        except RepositorioNoDisponible as error:
-            clave = memoria.guardar(guardado)
-            aviso = str(error)
+                    previo = None
+            if previo is None and analisis_id:
+                previo = memoria.obtener(analisis_id)
+            # Otra petición pudo renombrar la carpeta mientras se analizaba.
+            carpeta_actual = expedientes.resolver_identificador(carpeta_actual)
+            carpeta_final = carpeta_actual
+            if resultado.expediente.numero_proceso:
+                carpeta_final = expedientes.organizar_carpeta(carpeta_actual, resultado.expediente.numero_proceso)
+                if carpeta_final != carpeta_actual and hasattr(repositorio, "actualizar_carpeta"):
+                    try:
+                        repositorio.actualizar_carpeta(carpeta_actual, carpeta_final)
+                    except RepositorioNoDisponible:
+                        pass
+            informe_final = resultado.informe
+            bitacora_previa = BitacoraModificaciones()
+            entrega_previa = VerificacionEntrega()
+            pagos_previos = GestionPagosContrato()
+            if previo is not None:
+                entrega_previa = previo.verificacion_entrega
+                pagos_previos = previo.gestion_pagos
+                informe_final = conservar_seccion_siete(previo.informe, resultado.informe)
+                bitacora_previa = previo.bitacora
+            guardado = AnalisisGuardado(
+                identificador=analisis_id, numero_proceso=resultado.expediente.numero_proceso,
+                objeto=resultado.expediente.objeto, creado=datetime.now(timezone.utc),
+                actualizado=datetime.now(timezone.utc), expediente=resultado.expediente,
+                informe=informe_final, hallazgos=resultado.hallazgos, sintesis=resultado.sintesis,
+                metadatos={
+                    "carpeta": carpeta_final, "estado": "analizado",
+                    "fuentes_sin_respuesta": "|".join(resultado.fuentes_sin_respuesta),
+                    "consultas": consultas_a_texto(resultado.consultas),
+                },
+                bitacora=bitacora_previa,
+                verificacion_entrega=entrega_previa,
+                gestion_pagos=pagos_previos,
+                usuario_id=previo.usuario_id if previo is not None and previo.usuario_id else usuario_actual_id(),
+            )
+            try:
+                clave = repositorio.guardar(guardado)
+                sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
+            except RepositorioNoDisponible as error:
+                clave = memoria.guardar(guardado)
+                aviso = str(error)
         return {
             "analisis": clave, "carpeta": carpeta_final,
             "documentos": resumen_clasificados(clasificados),
             "documentos_visuales": documentos_visuales(clasificados),
             "aviso_persistencia": aviso,
+            "mensaje": mensaje,
             "aviso_proceso_duplicado": aviso_proceso_duplicado(clave, resultado.expediente.numero_proceso),
             "asistente_disponible": resultado.asistente_disponible,
             "fuentes_sin_respuesta": list(resultado.fuentes_sin_respuesta),

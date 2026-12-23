@@ -471,14 +471,18 @@
         antecedentes, actas e informes del contratista.
       </p>
       <div class="tarjeta__cuerpo" id="cuerpo-cargar">
-        <form id="formulario-carga" class="zona-carga" aria-describedby="ayuda-carga">
+        <form id="formulario-carga" class="zona-carga" aria-describedby="destino-carga ayuda-carga">
           <label class="zona-carga__etiqueta" for="archivos">
             <strong>Arrastra los archivos aquí</strong>
             <span>o selecciónalos desde tu equipo</span>
             <input type="file" id="archivos" name="archivos" multiple
                    accept=".pdf,.docx,.dotx,.xlsx,.xlsm,.xml,.zip,.rar,.png,.jpg,.jpeg">
           </label>
+          <p id="destino-carga" class="ayuda" aria-live="polite">
+            Los archivos abrirán un contrato. Si el proceso ya está guardado, se agregarán a ese contrato.
+          </p>
           <p id="ayuda-carga" class="ayuda">
+            Los documentos repetidos se reconocen por su contenido y no se guardan dos veces.
             Los archivos quedan en la carpeta local del expediente. Nada se envía a terceros,
             salvo las consultas públicas a los datos abiertos del Estado.
           </p>
@@ -1866,7 +1870,7 @@
     <div class="modal-app__cuerpo">
       <p class="prosa">
         Carga los documentos del proceso o del contrato (PDF, Word, Excel, XML DIAN, imágenes, ZIP o RAR del SECOP II).
-        El sistema creará el nuevo expediente automáticamente y lo abrirá en el flujo de trabajo.
+        Si el proceso ya está guardado, los archivos nuevos se agregan a ese contrato. Si no, se crea uno.
       </p>
       <form id="formulario-carga-modal" class="zona-carga zona-carga--modal">
         <label class="zona-carga__etiqueta" for="archivos-modal">
@@ -1878,7 +1882,7 @@
         <p class="aviso" id="aviso-modal-nuevo" role="status" aria-live="polite"></p>
         <div class="acciones">
           <button type="submit" class="boton boton--principal" id="boton-cargar-modal">
-            Crear y cargar documentos
+            Cargar documentos
           </button>
           <button type="button" class="boton" id="boton-ir-cargar-vacio">
             Ir al Paso 1 (Cargar) en blanco
@@ -2014,6 +2018,7 @@
     </div>
     <div class="modal-app__cuerpo">
       <div id="panel-guia-fuentes" role="tabpanel" aria-labelledby="tab-guia-btn">
+    {% if instructivos %}
     <section class="tarjeta tarjeta--en-modal region-prosa" aria-labelledby="titulo-instructivos-2026">
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">
@@ -2022,18 +2027,18 @@
         </div>
       </div>
       <p class="prosa">
-        Consulta directamente los dos instructivos institucionales en los que se basa el Paso 6
+        Consulta directamente los instructivos institucionales en los que se basa el Paso 6
         (Trámite de pago).
       </p>
       <div class="pago-instructivos-lista">
-        <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">
-          Registro como Supervisor SIIF Nación (PDF)
+        {% for instructivo in instructivos %}
+        <a class="boton boton--compacto" href="/api/instructivos/{{ instructivo.slug }}" target="_blank" rel="noopener">
+          {{ instructivo.titulo }} (PDF)
         </a>
-        <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">
-          Trámite de Pagos Bienes y Servicios 2026 (PDF)
-        </a>
+        {% endfor %}
       </div>
     </section>
+    {% endif %}
     <section class="tarjeta tarjeta--en-modal" aria-labelledby="titulo-fuentes" id="seccion-fuentes">
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">

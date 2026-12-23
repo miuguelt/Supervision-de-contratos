@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import Response
+
+from app.servicios.descargas import disposicion
+from app.servicios.sincronia import CANDADO_ANALISIS
 
 
 def crear_router_respaldos(
@@ -31,13 +35,19 @@ def crear_router_respaldos(
         """Sincroniza de inmediato la copia viva y genera una nueva instantánea ``.zip``."""
         repositorio, _ = obtener_repositorio()
         configuracion = obtener_configuracion()
-        return obtener_respaldos().sincronizar(
-            repositorio,
-            obtener_expedientes(),
-            ruta_plantilla=configuracion.ruta_plantilla,
-            ruta_ipc=configuracion.ruta_ipc,
-            crear_instantanea_zip=True,
-        )
+        try:
+            return obtener_respaldos().sincronizar(
+                repositorio,
+                obtener_expedientes(),
+                ruta_plantilla=configuracion.ruta_plantilla,
+                ruta_ipc=configuracion.ruta_ipc,
+                crear_instantanea_zip=True,
+            )
+        except Exception as error:
+            raise HTTPException(
+                status_code=500,
+                detail="No se pudo crear la copia de seguridad. Revisa el espacio en disco y el registro del servidor.",
+            ) from error
 
     @router.get("/api/respaldos/exportar")
     def exportar_respaldo_proyecto() -> Response:
@@ -55,7 +65,7 @@ def crear_router_respaldos(
         return Response(
             content=datos,
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+            headers={"Content-Disposition": disposicion(nombre)},
         )
 
     @router.get("/api/analisis/{clave}/respaldo.zip")
@@ -65,12 +75,11 @@ def crear_router_respaldos(
         carpeta = guardado.metadatos.get("carpeta", "")
         ruta_carpeta = obtener_expedientes().ruta(carpeta) if carpeta else ""
         datos = obtener_respaldos().exportar_zip_contrato(guardado, ruta_carpeta)
-        base_nombre = (guardado.numero_proceso or clave).replace("/", "-")
-        nombre = f"respaldo_{base_nombre}.zip"
+        nombre = f"respaldo_{guardado.numero_proceso or clave}.zip"
         return Response(
             content=datos,
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+            headers={"Content-Disposition": disposicion(nombre)},
         )
 
     @router.post("/api/respaldos/restaurar")
@@ -80,10 +89,15 @@ def crear_router_respaldos(
         if not contenido:
             raise HTTPException(status_code=400, detail="El archivo de respaldo está vacío.")
         repositorio, _ = obtener_repositorio()
+
+        def restaurar() -> dict[str, Any]:
+            with CANDADO_ANALISIS:
+                return obtener_respaldos().restaurar_zip(
+                    contenido, repositorio, obtener_expedientes()
+                )
+
         try:
-            resultado = obtener_respaldos().restaurar_zip(
-                contenido, repositorio, obtener_expedientes()
-            )
+            resultado = await asyncio.to_thread(restaurar)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         sincronizar_respaldos(repositorio, crear_instantanea_zip=False)

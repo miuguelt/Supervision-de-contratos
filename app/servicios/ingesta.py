@@ -14,11 +14,12 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import zipfile
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Container, Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any, IO
 
@@ -28,6 +29,7 @@ from app.adaptadores.clasificador import clasificar, clasificar_por_nombre, requ
 from app.adaptadores.extractores import leer_documento
 from app.dominio.modelos import TipoDocumento
 from app.servicios.extraccion_campos import DocumentoClasificado
+from app.servicios.huellas import sha256_archivo
 
 _RE_SEGURO = re.compile(r"[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ ._()\-]+")
 EXTENSIONES_ADMITIDAS = (
@@ -57,6 +59,8 @@ MAX_ARCHIVOS_COMPRIMIDO = _limite_entero_entorno("SUPERVISION_MAX_ARCHIVOS_COMPR
 MAX_BYTES_COMPRIMIDO = _limite_entero_entorno(
     "SUPERVISION_MAX_BYTES_COMPRIMIDO", 150 * 1024 * 1024
 )  # 150 MB
+INTENTOS_RENOMBRAR = 10
+PAUSA_RENOMBRAR_SEG = 0.1
 MAX_ARCHIVOS_ZIP = MAX_ARCHIVOS_COMPRIMIDO
 MAX_BYTES_ZIP = MAX_BYTES_COMPRIMIDO
 CARPETA_FUENTES = "fuentes"
@@ -183,6 +187,28 @@ def _destino_unico(carpeta: str, nombre: str) -> str:
     while f"{base} ({repeticion}){extension}".lower() in existentes:
         repeticion += 1
     return os.path.join(carpeta, f"{base} ({repeticion}){extension}")
+
+
+@dataclass(frozen=True)
+class ArchivoRelacionado:
+    """Archivo recibido y el nombre del archivo del expediente con el que se relaciona."""
+
+    nombre: str
+    existente: str
+
+
+@dataclass(frozen=True)
+class ResultadoCarga:
+    """Qué pasó con cada archivo recibido.
+
+    ``versiones`` son archivos guardados con otro nombre porque el suyo ya lo usaba un
+    documento de contenido distinto; también aparecen en ``guardados``.
+    """
+
+    guardados: tuple[str, ...] = ()
+    ya_cargados: tuple[ArchivoRelacionado, ...] = ()
+    versiones: tuple[ArchivoRelacionado, ...] = ()
+    rechazados: tuple[str, ...] = ()
 
 
 @dataclass
@@ -395,14 +421,58 @@ class Expedientes:
 
     def agregar_archivos(
         self, identificador: str, archivos: Iterable[tuple[str, bytes]]
-    ) -> tuple[str, ...]:
-        """Agrega documentos adicionales (incluyendo .zip, .rar y .xml) a un expediente existente."""
+    ) -> ResultadoCarga:
+        """Agrega documentos (también .zip y .rar) sin repetir los que ya tiene el expediente.
+
+        Todo se recibe primero en una carpeta temporal: si un paquete viene dañado, el
+        expediente queda como estaba.
+        """
         if not self.existe(identificador):
             raise FileNotFoundError(f"No existe el expediente {identificador}.")
+        with tempfile.TemporaryDirectory(prefix="supervision-carga-") as temporal:
+            rutas, rechazados = recibir_archivos(temporal, archivos)
+            resultado = self.incorporar(identificador, rutas)
+        return replace(resultado, rechazados=rechazados)
+
+    def huellas(self, identificador: str, tamanos: Container[int]) -> dict[str, str]:
+        """Huella y nombre de los archivos del expediente que miden uno de esos tamaños."""
+        encontradas: dict[str, str] = {}
+        for ruta in self.archivos(identificador):
+            try:
+                if os.path.getsize(ruta) in tamanos:
+                    encontradas.setdefault(sha256_archivo(ruta), os.path.basename(ruta))
+            except OSError:  # se quitó mientras se comparaba
+                continue
+        return encontradas
+
+    def incorporar(self, identificador: str, rutas: Sequence[str]) -> ResultadoCarga:
+        """Copia al expediente los archivos cuyo contenido todavía no tiene."""
+        carpeta = self._ruta_fuentes(identificador)
+        os.makedirs(carpeta, exist_ok=True)
+        presentes = self.huellas(identificador, {os.path.getsize(ruta) for ruta in rutas})
         guardados: list[str] = []
-        for nombre, contenido in archivos:
-            guardados.extend(self.guardar_carga(identificador, nombre, contenido))
-        return tuple(guardados)
+        ya_cargados: list[ArchivoRelacionado] = []
+        versiones: list[ArchivoRelacionado] = []
+        try:
+            for ruta in rutas:
+                nombre = os.path.basename(ruta)
+                huella = sha256_archivo(ruta)
+                if huella in presentes:
+                    ya_cargados.append(ArchivoRelacionado(nombre, presentes[huella]))
+                    continue
+                destino = _destino_unico(carpeta, nombre)
+                guardados.append(destino)
+                shutil.copyfile(ruta, destino)
+                final = os.path.basename(destino)
+                presentes[huella] = final
+                if final != nombre:
+                    versiones.append(ArchivoRelacionado(nombre, final))
+        except OSError:
+            for destino in guardados:
+                if os.path.exists(destino):
+                    os.remove(destino)
+            raise
+        return ResultadoCarga(tuple(guardados), tuple(ya_cargados), tuple(versiones))
 
     def copiar_carpeta(self, identificador: str, origen: str) -> tuple[str, ...]:
         """Copia al expediente los archivos admitidos de una carpeta local y sus subcarpetas.
@@ -435,8 +505,16 @@ class Expedientes:
         destino = os.path.join(self.raiz, nuevo)
         if os.path.exists(destino):
             return actual
-        os.replace(origen, destino)
-        return nuevo
+        for intento in range(INTENTOS_RENOMBRAR):
+            try:
+                os.replace(origen, destino)
+                return nuevo
+            except PermissionError:
+                # Windows no renombra una carpeta mientras el respaldo lee uno de sus archivos.
+                if intento + 1 < INTENTOS_RENOMBRAR:
+                    time.sleep(PAUSA_RENOMBRAR_SEG)
+        # El nombre legible es una comodidad: no vale perder por él un análisis terminado.
+        return actual
 
     def listar_carpetas(self) -> tuple[str, ...]:
         """Lista las carpetas reales de expedientes en el almacén (excluye ejemplos)."""
@@ -654,6 +732,22 @@ class Expedientes:
                 }
             )
         return tuple(encontradas)
+
+
+def recibir_archivos(
+    carpeta: str, archivos: Iterable[tuple[str, bytes]]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Deja en ``carpeta`` los archivos recibidos y devuelve sus rutas y los rechazados."""
+    recepcion = Expedientes(raiz=carpeta)
+    identificador = recepcion.crear()
+    rutas: list[str] = []
+    rechazados: list[str] = []
+    for nombre, contenido in archivos:
+        guardados = recepcion.guardar_carga(identificador, nombre, contenido)
+        rutas.extend(guardados)
+        if not guardados:
+            rechazados.append(nombre_seguro(nombre))
+    return tuple(rutas), tuple(rechazados)
 
 
 TIPOS_ALTA_PRECISION_OCR: frozenset[TipoDocumento] = frozenset(

@@ -126,10 +126,10 @@ def test_crud_pagos_descarga_formatos_ensamblado_e_instructivos(monkeypatch, tmp
     assert "GF_9001234567_79020_JUL_" in r.headers["content-disposition"]
 
     # 7. Instructivos seguros (solo 2 slugs permitidos)
-    for slug, (_, nombre) in list(rutas_pagos._INSTRUCTIVOS_PERMITIDOS.items()):
+    for slug, (_, nombre, titulo) in list(rutas_pagos._INSTRUCTIVOS_PERMITIDOS.items()):
         instructivo = tmp_path / nombre
         instructivo.write_bytes(pdf_bytes)
-        monkeypatch.setitem(rutas_pagos._INSTRUCTIVOS_PERMITIDOS, slug, (str(instructivo), nombre))
+        monkeypatch.setitem(rutas_pagos._INSTRUCTIVOS_PERMITIDOS, slug, (str(instructivo), nombre, titulo))
         respuesta = cliente.get(f"/api/instructivos/{slug}")
         assert respuesta.status_code == 200
         assert respuesta.content == pdf_bytes

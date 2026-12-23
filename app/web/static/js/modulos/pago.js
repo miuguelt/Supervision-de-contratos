@@ -783,7 +783,17 @@ function renderizarFuentesTramite(tramite, facturas, recibidas) {
     </div>`;
 }
 
-function renderizarAsistenteSiif(catalogos, registrado) {
+/** Enlaces a los instructivos que el servidor sí tiene; sin el PDF, el enlace daría error 404. */
+function enlacesInstructivos(instructivos) {
+  return (instructivos || [])
+    .map(
+      (i) => `
+        <a class="boton boton--compacto" href="/api/instructivos/${encodeURIComponent(i.slug)}" target="_blank" rel="noopener">${escaparHtml(i.titulo)} (PDF)</a>`
+    )
+    .join("");
+}
+
+function renderizarAsistenteSiif(catalogos, registrado, instructivos) {
   const pasos = (catalogos.guia_registro_siif || [])
     .map(
       (p) => `
@@ -804,13 +814,7 @@ function renderizarAsistenteSiif(catalogos, registrado) {
       <div class="acciones" style="margin-top:0.75rem;">
         <button type="button" class="boton boton--compacto" data-accion-pago="toggle-siif">
           ${registrado ? "Mostrar recordatorio de registro" : "Ya estoy registrado en SIIF"}
-        </button>
-        <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">
-          Abrir PDF instructivo SIIF
-        </a>
-        <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">
-          Abrir PDF instructivo pagos 2026
-        </a>
+        </button>${enlacesInstructivos(instructivos)}
       </div>
     </details>`;
 }
@@ -1070,7 +1074,11 @@ export function pintarPagos() {
     registradoLocal = localStorage.getItem(CLAVE_SIIF_LOCAL) === "1";
   } catch (_err) {}
   const siifRegistrado = Boolean(datosPagos.siif_registrado_supervisor || registradoLocal);
-  const asistente = renderizarAsistenteSiif(datosPagos.catalogos || {}, siifRegistrado);
+  const asistente = renderizarAsistenteSiif(
+    datosPagos.catalogos || {},
+    siifRegistrado,
+    datosPagos.instructivos
+  );
   const perfilHtml = renderizarPerfilSupervisor(datosPagos.perfil_supervisor);
   const saldoHtml = renderizarSaldoAcumulado(datosPagos.saldo_acumulado, datosPagos.modificacion_pendiente);
   const checklistHtml = renderizarChecklistAntiDevolucion(datosPagos);
@@ -1079,9 +1087,7 @@ export function pintarPagos() {
   const prefacturaHtml = renderizarSeccionPrefactura(datosPagos, claveActual);
   const utilidadesHtml = `
     <div class="pago-utilidades-barra">
-      <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(claveActual)}/items.xlsx">Descargar ítems (.xlsx)</a>
-      <a class="boton boton--compacto" href="/api/instructivos/tramite-pagos-2026" target="_blank" rel="noopener">Instructivo pagos 2026 (PDF)</a>
-      <a class="boton boton--compacto" href="/api/instructivos/registro-siif" target="_blank" rel="noopener">Instructivo SIIF (PDF)</a>
+      <a class="boton boton--compacto" href="/api/analisis/${encodeURIComponent(claveActual)}/items.xlsx">Descargar ítems (.xlsx)</a>${enlacesInstructivos(datosPagos.instructivos)}
     </div>
     <div class="pago-secundarios">
       ${asistente}
@@ -1213,8 +1219,13 @@ async function ensamblarPdf(tipo) {
     return;
   }
   const disp = resp.headers.get("Content-Disposition") || "";
+  const coincUtf8 = disp.match(/filename\*=UTF-8''([^;]+)/);
   const coinc = disp.match(/filename="([^"]+)"/);
-  const nombre = coinc ? coinc[1] : `${tipo.toUpperCase()}_paquete.pdf`;
+  const nombre = coincUtf8
+    ? decodeURIComponent(coincUtf8[1])
+    : coinc
+      ? coinc[1]
+      : `${tipo.toUpperCase()}_paquete.pdf`;
   const blob = await resp.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

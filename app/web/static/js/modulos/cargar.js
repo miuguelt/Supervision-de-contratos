@@ -1,6 +1,6 @@
 /* Módulo cargar.js — extraído de aplicacion.js sin dependencias externas. */
 
-import { aplicarResultado } from "./analizar.js";
+import { abrirAnalisis, aplicarResultado } from "./analizar.js";
 import { cargarSalud, pintarFaltantes } from "./api.js";
 import { actualizarResumenMenu, cargarHistorico } from "./dashboard.js";
 import { agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, etapaDeDocumento, mostrarAviso, pedir, recordarContratoActivo, texto, urlArchivoExpediente } from "./estado.js";
@@ -115,6 +115,7 @@ function crearSelectorTipoDocumento(documento, tipos) {
   }
   selector.addEventListener("change", () => {
     documento.tipo = selector.value;
+    documento.tipoElegido = true;
     if (estado.visor && estado.visor.cacheVistas) {
       estado.visor.cacheVistas.clear();
     }
@@ -341,36 +342,108 @@ async function quitarDocumentoExpediente(nombre) {
   }
 }
 
-export async function agregarDocumentos(evento) {
-  const entrada = evento.target;
-  if (!estado.expediente || !entrada.files || !entrada.files.length) return;
+function claveContratoAbierto() {
+  return estado.analisis || estado.borradorId || "";
+}
+
+/* Dice en el Paso 1 a qué contrato van los archivos: el abierto o uno nuevo. */
+export function actualizarDestinoCarga() {
+  const aviso = elemento("destino-carga");
+  const boton = elemento("boton-cargar");
+  if (!aviso || !boton) return;
+  const clave = claveContratoAbierto();
+  const abierto = Boolean(clave || estado.expediente);
+  boton.textContent = abierto ? "Agregar a este contrato" : "Cargar documentos";
+  if (!abierto) {
+    aviso.textContent =
+      "Los archivos abrirán un contrato. Si el proceso ya está guardado, se agregarán a ese contrato.";
+    return;
+  }
+  const fila = (estado.contratos || []).find((item) => item.identificador === clave);
+  const nombre = (fila && fila.numero_proceso) || "que tienes abierto";
+  aviso.textContent = `Los archivos se agregarán al contrato ${nombre}. Para cargar otro, usa «Nuevo contrato».`;
+}
+
+function rutaDeCarga() {
+  if (estado.expediente) {
+    return `/api/expedientes/${encodeURIComponent(estado.expediente)}/documentos`;
+  }
+  const clave = claveContratoAbierto();
+  // Un contrato guardado sin carpeta también recibe archivos: el servidor se la crea.
+  return clave
+    ? `/api/analisis/${encodeURIComponent(clave)}/documentos?reanalizar=false`
+    : "/api/expedientes";
+}
+
+/* Conserva los tipos que la persona corrigió: agregar otro archivo no debe deshacerlos. */
+function conTiposElegidos(documentos) {
+  const elegidos = new Map(
+    (estado.documentos || []).filter((d) => d.tipoElegido).map((d) => [d.nombre, d.tipo])
+  );
+  return documentos.map((documento) =>
+    elegidos.has(documento.nombre)
+      ? { ...documento, tipo: elegidos.get(documento.nombre), tipoElegido: true }
+      : documento
+  );
+}
+
+async function enviarDocumentos(entrada) {
   const cuerpo = new FormData();
   for (const archivo of entrada.files) {
     cuerpo.append("archivos", archivo);
   }
-  const boton = elemento("boton-agregar-documentos");
-  boton.disabled = true;
+  const claveInicial = claveContratoAbierto();
+  const habiaContrato = Boolean(claveInicial || estado.expediente);
+  const botones = ["boton-cargar", "boton-agregar-documentos"].map(elemento).filter(Boolean);
+  for (const boton of botones) boton.disabled = true;
   try {
     const datos = await conProgresoCarga(
-      "Agregando y clasificando los documentos adicionales",
-      () =>
-        pedir(`/api/expedientes/${estado.expediente}/documentos`, {
-          method: "POST",
-          body: cuerpo,
-        })
+      "Leyendo y clasificando los documentos; la primera vez puede tardar un minuto",
+      () => pedir(rutaDeCarga(), { method: "POST", body: cuerpo })
     );
-    pintarDocumentos(datos.documentos);
-    mostrarAvisoCarga(
-      `Se agregaron documentos. Total en el expediente: ${datos.documentos.length}.`
-    );
-    cargarHistorico();
+    entrada.value = "";
+    if (claveContratoAbierto() !== claveInicial) {
+      // Mientras se leían los archivos se abrió otro contrato: no se reemplaza lo que está en pantalla.
+      await cargarHistorico();
+      mostrarAvisoCarga(`Carga terminada en el otro contrato. ${datos.mensaje}`);
+      return;
+    }
+    const carpeta = datos.expediente || datos.carpeta;
+    if (!habiaContrato && datos.reutilizado) {
+      await abrirAnalisis(datos.analisis, { desplazar: false });
+    } else {
+      estado.expediente = carpeta;
+      estado.carpeta = carpeta;
+      if (!habiaContrato) estado.analisis = "";
+      estado.borradorId = datos.analisis || estado.borradorId;
+      recordarContratoActivo(claveContratoAbierto());
+      pintarDocumentos(conTiposElegidos(datos.documentos || []));
+    }
+    await cargarHistorico();
     cargarSalud();
+    const partes = [];
+    if (!habiaContrato && datos.reutilizado) {
+      partes.push("Este contrato ya estaba en el sistema: se abrió el que tenías guardado, sin crear otro.");
+    }
+    partes.push(datos.mensaje);
+    if (datos.agregados) {
+      partes.push("Presiona «Analizar documentos» para incluir los cambios en el análisis.");
+    }
+    mostrarAvisoCarga(partes.join(" "));
   } catch (error) {
     mostrarAvisoCarga(error.message, true);
   } finally {
-    entrada.value = "";
-    boton.disabled = !estado.expediente;
+    for (const boton of botones) boton.disabled = false;
+    const agregar = elemento("boton-agregar-documentos");
+    if (agregar) agregar.disabled = !estado.expediente;
   }
+}
+
+export async function agregarDocumentos(evento) {
+  const entrada = evento.target;
+  if (!estado.expediente || !entrada.files || !entrada.files.length) return;
+  await enviarDocumentos(entrada);
+  entrada.value = "";
 }
 
 export async function cargarArchivos(evento) {
@@ -380,31 +453,7 @@ export async function cargarArchivos(evento) {
     mostrarAvisoCarga("Selecciona al menos un archivo.", true);
     return;
   }
-  const cuerpo = new FormData();
-  for (const archivo of entrada.files) {
-    cuerpo.append("archivos", archivo);
-  }
-  const boton = elemento("boton-cargar");
-  if (boton) boton.disabled = true;
-  try {
-    const datos = await conProgresoCarga(
-      "Leyendo y clasificando los documentos; la primera vez puede tardar un minuto",
-      () => pedir("/api/expedientes", { method: "POST", body: cuerpo })
-    );
-    estado.expediente = datos.expediente;
-    estado.carpeta = datos.expediente;
-    estado.borradorId = datos.analisis || "";
-    estado.analisis = "";
-    recordarContratoActivo(estado.borradorId);
-    pintarDocumentos(datos.documentos);
-    mostrarAvisoCarga(`${datos.documentos.length} documentos listos y respaldados.`);
-    cargarHistorico();
-    cargarSalud();
-  } catch (error) {
-    mostrarAvisoCarga(error.message, true);
-  } finally {
-    if (boton) boton.disabled = false;
-  }
+  await enviarDocumentos(entrada);
 }
 
 export async function cargarEjemplo() {
@@ -421,7 +470,11 @@ export async function cargarEjemplo() {
     estado.analisis = "";
     recordarContratoActivo(estado.borradorId);
     pintarDocumentos(datos.documentos);
-    mostrarAvisoCarga(`${datos.documentos.length} documentos de ejemplo listos.`);
+    mostrarAvisoCarga(
+      datos.reutilizado
+        ? "El ejemplo ya estaba cargado: se abrió el contrato que tenías guardado, sin crear otro."
+        : `${datos.documentos.length} documentos de ejemplo listos.`
+    );
     cargarHistorico();
     cargarSalud();
   } catch (error) {

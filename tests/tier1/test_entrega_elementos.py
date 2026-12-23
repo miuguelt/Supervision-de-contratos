@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -671,3 +672,94 @@ def test_recibidas_parciales_multiples_consolidacion_legado_y_anulacion() -> Non
     )
     recalc = recalcular_elementos_desde_recibidas(manual_rec)
     assert recalc.elementos[0].estado is EstadoElementoEntrega.PENDIENTE
+
+
+def _informe_con_adiciones(*items: tuple[int, str, str]) -> InformeSupervision:
+    return InformeSupervision(
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            items=tuple(
+                ItemModificacion(
+                    numero=numero, descripcion=texto, unidad="UND",
+                    cantidad_modificada=Decimal(cantidad),
+                )
+                for numero, texto, cantidad in items
+            ),
+        )
+    )
+
+
+_KIT = "Kit de herramientas para mantenimiento de motores eléctricos tipo "
+
+
+def test_dos_adiciones_que_empiezan_igual_entran_las_dos_a_la_entrega():
+    """La clave recortaba la descripción y la segunda desaparecía sin aviso."""
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(),
+        Expediente(),
+        _informe_con_adiciones((0, _KIT + "A", "3"), (0, _KIT + "B", "5")),
+    )
+    assert [(e.descripcion, e.cantidad_contratada) for e in verificacion.elementos] == [
+        (_KIT + "A", Decimal(3)),
+        (_KIT + "B", Decimal(5)),
+    ]
+    assert len({e.clave_origen for e in verificacion.elementos}) == 2
+
+
+def test_agregar_una_adicion_parecida_conserva_lo_ya_verificado():
+    primera = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), Expediente(), _informe_con_adiciones((0, _KIT + "B", "5"))
+    )
+    verificada = replace(
+        primera,
+        elementos=(replace(primera.elementos[0], observacion="Revisado en bodega"),),
+    )
+    despues = sincronizar_elementos_desde_expediente(
+        verificada,
+        Expediente(),
+        _informe_con_adiciones((0, _KIT + "A", "3"), (0, _KIT + "B", "5")),
+    )
+    assert {e.descripcion[-1]: e.observacion for e in despues.elementos} == {
+        "A": "",
+        "B": "Revisado en bodega",
+    }
+
+
+def test_un_asiento_sin_fecha_no_se_presenta_como_adicion_en_tramite():
+    bitacora = BitacoraModificaciones(
+        asientos=(
+            AsientoBitacora(
+                secuencia=1,
+                accion=AccionBitacora.MODIFICACION_APLICADA,
+                registrado=None,
+                items=(ItemModificacion(numero=0, descripcion="Silbato", cantidad_modificada=Decimal(2)),),
+            ),
+        )
+    )
+    assert [lote.etiqueta for lote in lotes_de_adicion(None, bitacora)] == ["Adición 1"]
+
+
+@pytest.mark.parametrize(
+    ("numero", "descripcion"),
+    [(50, "Balón de voleibol"), (0, "Balón de voleibol profesional número cinco")],
+)
+def test_una_adicion_con_otro_numero_o_mas_detalle_suma_al_item_del_contrato(numero, descripcion):
+    """Se reconoce por la descripción igual, o porque una contiene a la otra."""
+    expediente = Expediente(
+        items=(
+            ItemPrecio(numero=1, descripcion="Malla", cantidad=Decimal(1)),
+            ItemPrecio(numero=2, descripcion="Balón de voleibol", cantidad=Decimal(6)),
+        )
+    )
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), expediente, _informe_con_adiciones((numero, descripcion, "4"))
+    )
+    assert [e.cantidad_contratada for e in verificacion.elementos] == [Decimal(1), Decimal(10)]
+
+
+def test_una_referencia_del_contrato_sin_descripcion_no_absorbe_la_adicion():
+    expediente = Expediente(items=(ItemPrecio(numero=1, descripcion="", cantidad=Decimal(1)),))
+    verificacion = sincronizar_elementos_desde_expediente(
+        VerificacionEntrega(), expediente, _informe_con_adiciones((0, "Colchoneta plegable", "4"))
+    )
+    assert [e.origen_item for e in verificacion.elementos] == ["adicion"]

@@ -326,12 +326,33 @@ def conteo_elementos_con_adicion(
     return sum(1 for fila in filas if fila.cantidad_adicionada > Decimal(0))
 
 
-def _elemento_desde_fila(fila: _FilaEntrega) -> ElementoEntrega:
+def _claves_repetidas(filas: list[_FilaEntrega]) -> frozenset[str]:
+    """Claves cortas que comparten dos adiciones con descripciones que empiezan igual."""
+    claves = [
+        _clave_origen("adicion", 0, fila.descripcion)
+        for fila in filas
+        if fila.origen_item == "adicion"
+    ]
+    return frozenset(clave for clave in claves if claves.count(clave) > 1)
+
+
+def _elemento_desde_fila(
+    fila: _FilaEntrega, repetidas: frozenset[str] = frozenset()
+) -> ElementoEntrega:
     adicionada = max(Decimal(0), fila.cantidad_adicionada)
     if fila.origen_item == "adicion":
         total = _cantidad_positiva(adicionada)
     else:
         total = fila.cantidad_base + adicionada
+    clave = _clave_origen(
+        fila.origen_item,
+        fila.numero if fila.origen_item == "contrato" else 0,
+        fila.descripcion,
+    )
+    if clave in repetidas:
+        # La clave corta no distingue «Kit … tipo A» de «Kit … tipo B»: se usa la descripción
+        # completa. Lo ya verificado con la clave corta se reconoce por su descripción.
+        clave = f"adicion:0:{clave_rotulo(fila.descripcion)}"
     return ElementoEntrega(
         identificador=fila.identificador,
         numero=fila.numero,
@@ -339,11 +360,7 @@ def _elemento_desde_fila(fila: _FilaEntrega) -> ElementoEntrega:
         unidad=fila.unidad,
         cantidad_contratada=total,
         origen_item=fila.origen_item,
-        clave_origen=_clave_origen(
-            fila.origen_item,
-            fila.numero if fila.origen_item == "contrato" else 0,
-            fila.descripcion,
-        ),
+        clave_origen=clave,
         cantidad_base=fila.cantidad_base,
         cantidad_adicionada=adicionada,
         aportes=tuple(fila.aportes),
@@ -396,13 +413,10 @@ def sincronizar_elementos_desde_expediente(
 
     nuevos: list[ElementoEntrega] = []
     equivalencias: dict[str, str] = {}
-    claves_vistas: set[str] = set()
+    repetidas = _claves_repetidas(filas)
 
     for fila in filas:
-        base = _elemento_desde_fila(fila)
-        if base.clave_origen in claves_vistas:
-            continue
-        claves_vistas.add(base.clave_origen)
+        base = _elemento_desde_fila(fila, repetidas)
         previo = previos_por_clave.get(base.clave_origen)
         if previo is None:
             # Un ítem que antes figuraba como fila de adición y ahora corresponde a un ítem del

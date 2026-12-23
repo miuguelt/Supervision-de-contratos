@@ -709,6 +709,7 @@ class RepositorioSqlite:
                                nombre = ?,
                                rol = ?,
                                origen = 'google',
+                               clave_hash = '',
                                ultimo_acceso = ?
                          WHERE id = ?
                         """,

@@ -34,6 +34,7 @@ from app.dominio.modelos import AccionBitacora, DetalleJustificacionModificacion
 from app.dominio.normalizacion import a_fecha
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.dominio.tramite_modificacion import preparar_tramite
+from app.servicios.peticiones import leer_cuerpo_json
 
 
 def crear_router_modificaciones(
@@ -57,7 +58,7 @@ def crear_router_modificaciones(
 
     @router.post("/api/modificaciones/parsear")
     async def parsear_solicitudes_modificacion(peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         solicitudes_crudas = datos.get("solicitudes") or []
         if not solicitudes_crudas and datos.get("texto"):
             solicitudes_crudas = [{"origen": datos.get("origen") or "Solicitud", "texto": datos["texto"]}]
@@ -164,7 +165,7 @@ def crear_router_modificaciones(
 
     @router.post("/api/modificaciones/exportar-excel")
     async def exportar_excel_modificacion(peticion: Request) -> Response:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         detalle = desde_dict(DetalleJustificacionModificacion, {"items": datos.get("items") or []})
         if detalle is None or not detalle.items:
             raise HTTPException(status_code=400, detail="No hay materiales para exportar a Excel.")
@@ -178,7 +179,7 @@ def crear_router_modificaciones(
     @router.post("/api/analisis/{clave}/modificacion/sugerir-tope")
     async def sugerir_ajuste_tope_modificacion(clave: str, peticion: Request) -> dict[str, Any]:
         guardado = buscar_analisis(clave)
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         detalle = desde_dict(DetalleJustificacionModificacion, datos.get("detalle") or {})
         if detalle is None:
             raise HTTPException(status_code=400, detail="El detalle de modificación no es interpretable.")
@@ -196,45 +197,45 @@ def crear_router_modificaciones(
 
     @router.post("/api/analisis/{clave}/modificacion/aplicar")
     async def aplicar_modificacion(clave: str, peticion: Request) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         detalle = desde_dict(DetalleJustificacionModificacion, datos.get("detalle") or {})
         if detalle is None:
             raise HTTPException(status_code=400, detail="El detalle de modificación no es interpretable.")
         modo_obligaciones = str(datos.get("modo_obligaciones") or "conservar").strip()
         fecha_corte = a_fecha(datos.get("fecha_corte")) or date.today()
-        expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, guardado.informe)
-        detalle_completo = completar_detalle_minimo(expediente_enriquecido, guardado.informe, detalle)
-        ahora = ahora_utc()
-        tope_pct = obtener_configuracion().umbrales().tope_adiciones_porcentaje
-        diagnostico_previo = analizar_viabilidad_modificacion(
-            expediente_enriquecido, guardado.informe, detalle_completo, tope_pct
-        )
-        advertencias = advertencias_de_la_modificacion(
-            guardado, expediente_enriquecido, guardado.informe, detalle_completo, diagnostico_previo, ahora
-        )
-        actualizado, cambios, diagnostico = aplicar_modificacion_a_informe(
-            expediente_enriquecido, guardado.informe, detalle_completo, fecha_corte,
-            modo_obligaciones=modo_obligaciones, advertencias=advertencias,
-        )
-        hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, actualizado, fecha_analisis=fecha_corte))
-        guardado.informe = actualizado
-        guardado.hallazgos = hallazgos
-        guardado.metadatos["estado"] = "informe_guardado"
-        guardado.expediente = acumular_modificacion_en_expediente(
-            guardado.expediente, detalle_completo, diagnostico
-        )
-        guardado.bitacora = registrar(
-            guardado.bitacora, AccionBitacora.MODIFICACION_APLICADA, ahora,
-            resumen=f"{CATALOGO_MODIFICACIONES[detalle_completo.tipo].nombre} aplicada al informe con {len(detalle_completo.items)} ítems.",
-            tipo=detalle_completo.tipo, estado_tramite=detalle_completo.estado_tramite,
-            valor_modificacion=diagnostico.valor_modificacion, items=detalle_completo.items,
-            advertencias=advertencias, cambios=cambios,
-        )
-        if not guardado.verificacion_entrega.cerrada:
-            with candado_entregas:
+        with candado_entregas:
+            guardado = buscar_analisis(clave)
+            expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, guardado.informe)
+            detalle_completo = completar_detalle_minimo(expediente_enriquecido, guardado.informe, detalle)
+            ahora = ahora_utc()
+            tope_pct = obtener_configuracion().umbrales().tope_adiciones_porcentaje
+            diagnostico_previo = analizar_viabilidad_modificacion(
+                expediente_enriquecido, guardado.informe, detalle_completo, tope_pct
+            )
+            advertencias = advertencias_de_la_modificacion(
+                guardado, expediente_enriquecido, guardado.informe, detalle_completo, diagnostico_previo, ahora
+            )
+            actualizado, cambios, diagnostico = aplicar_modificacion_a_informe(
+                expediente_enriquecido, guardado.informe, detalle_completo, fecha_corte,
+                modo_obligaciones=modo_obligaciones, advertencias=advertencias,
+            )
+            hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, actualizado, fecha_analisis=fecha_corte))
+            guardado.informe = actualizado
+            guardado.hallazgos = hallazgos
+            guardado.metadatos["estado"] = "informe_guardado"
+            guardado.expediente = acumular_modificacion_en_expediente(
+                guardado.expediente, detalle_completo, diagnostico
+            )
+            guardado.bitacora = registrar(
+                guardado.bitacora, AccionBitacora.MODIFICACION_APLICADA, ahora,
+                resumen=f"{CATALOGO_MODIFICACIONES[detalle_completo.tipo].nombre} aplicada al informe con {len(detalle_completo.items)} ítems.",
+                tipo=detalle_completo.tipo, estado_tramite=detalle_completo.estado_tramite,
+                valor_modificacion=diagnostico.valor_modificacion, items=detalle_completo.items,
+                advertencias=advertencias, cambios=cambios,
+            )
+            if not guardado.verificacion_entrega.cerrada:
                 guardado.verificacion_entrega = sincronizar_entrega_de(guardado)
-        aviso = persistir(guardado)
+            aviso = persistir(guardado)
         tramite = preparar_tramite(
             expediente_enriquecido, actualizado, detalle_completo, fecha_corte, diagnostico, advertencias
         )
@@ -251,7 +252,7 @@ def crear_router_modificaciones(
     @router.post("/api/analisis/{clave}/modificacion/tramite")
     async def preparar_tramite_modificacion(clave: str, peticion: Request) -> dict[str, Any]:
         guardado = buscar_analisis(clave)
-        datos = await peticion.json() if await peticion.body() else {}
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
         crudo = datos.get("detalle")
         detalle = desde_dict(DetalleJustificacionModificacion, crudo) if crudo else guardado.informe.detalle_modificacion
         if detalle is None:
@@ -271,8 +272,7 @@ def crear_router_modificaciones(
 
     @router.post("/api/analisis/{clave}/modificacion/advertencias/{codigo}")
     async def marcar_advertencia_modificacion(clave: str, codigo: str, peticion: Request) -> dict[str, Any]:
-        guardado = buscar_analisis(clave)
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         crudo = str(datos.get("estado") or "").strip()
         try:
             estado = EstadoAdvertencia(crudo)
@@ -281,18 +281,20 @@ def crear_router_modificaciones(
                 status_code=400, detail="El estado de la advertencia debe ser vigente, atendida o aceptada."
             ) from None
         nota = str(datos.get("nota") or "")
-        if buscar_advertencia(guardado.bitacora, codigo) is None:
-            raise HTTPException(
-                status_code=404, detail=f"La bitácora de esta modificación no tiene la advertencia {codigo}."
-            )
-        if estado is EstadoAdvertencia.ACEPTADA and not nota.strip():
-            raise HTTPException(
-                status_code=400,
-                detail="Para aceptar una advertencia escribe la constancia motivada: el informe la cita tal como quede aquí.",
-            )
-        guardado.bitacora = marcar_advertencia(guardado.bitacora, codigo, estado, nota, ahora_utc())
-        aviso = persistir(guardado)
-        return {"analisis": guardado.identificador, "aviso_persistencia": aviso, **respuesta_bitacora(guardado)}
+        with candado_entregas:
+            guardado = buscar_analisis(clave)
+            if buscar_advertencia(guardado.bitacora, codigo) is None:
+                raise HTTPException(
+                    status_code=404, detail=f"La bitácora de esta modificación no tiene la advertencia {codigo}."
+                )
+            if estado is EstadoAdvertencia.ACEPTADA and not nota.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Para aceptar una advertencia escribe la constancia motivada: el informe la cita tal como quede aquí.",
+                )
+            guardado.bitacora = marcar_advertencia(guardado.bitacora, codigo, estado, nota, ahora_utc())
+            aviso = persistir(guardado)
+            return {"analisis": guardado.identificador, "aviso_persistencia": aviso, **respuesta_bitacora(guardado)}
 
     @router.get("/api/analisis/{clave}/modificacion/bitacora")
     def obtener_bitacora_modificacion(clave: str) -> dict[str, Any]:

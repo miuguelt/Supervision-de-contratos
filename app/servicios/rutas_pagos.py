@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import os
 import tempfile
-import threading
 import uuid
 import zipfile
 from dataclasses import replace
@@ -61,25 +60,39 @@ from app.dominio.tramite_pago_catalogos import (
     TIPOS_ENTREGA_GIL010,
     TIPOS_MOVIMIENTO_GRF087,
 )
+from app.servicios.descargas import disposicion, nombre_de_archivo
 from app.servicios.generador_formatos_pago import (
     ensamblar_paquete_pdf,
     generar_gil_f_010,
     generar_grf_f_087,
     generar_grf_f_089,
 )
+from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.sincronia import CANDADO_ANALISIS
 
-_CANDADO_PAGOS = threading.RLock()
-
-_INSTRUCTIVOS_PERMITIDOS: dict[str, tuple[str, str]] = {
+_INSTRUCTIVOS_PERMITIDOS: dict[str, tuple[str, str, str]] = {
     "registro-siif": (
         os.path.join("doc", "Formatos", "Instructivo Registro Supervisor SIIF Nacion.pdf"),
         "Instructivo_Registro_Supervisor_SIIF_Nacion.pdf",
+        "Instructivo Registro Supervisor SIIF Nación",
     ),
     "tramite-pagos-2026": (
         os.path.join("doc", "Formatos", "Instructivo Tramite Pagos Bienes y Servicios - 2026.pdf"),
         "Instructivo_Tramite_Pagos_Bienes_y_Servicios_2026.pdf",
+        "Instructivo Trámite de Pagos Bienes y Servicios 2026",
     ),
 }
+
+
+
+def instructivos_disponibles() -> list[dict[str, str]]:
+    """Instructivos que hay en este servidor: los PDF no viajan en Git ni en la imagen."""
+    return [
+        {"slug": slug, "titulo": titulo}
+        for slug, (ruta, _, titulo) in _INSTRUCTIVOS_PERMITIDOS.items()
+        if os.path.isfile(ruta)
+    ]
+
 
 # Datos que «Aplicar fuentes» reescribe con la factura y las recibidas elegidas.
 _CLAVES_DE_FUENTES = frozenset(
@@ -229,13 +242,7 @@ def _serializar_gestion(
             "guia_registro_siif": a_dict(GUIA_REGISTRO_SIIF),
             "guias_hitos": a_dict(GUIAS_HITOS_PAGO),
         },
-        "instructivos": [
-            {"slug": "registro-siif", "titulo": "Instructivo Registro Supervisor SIIF Nación"},
-            {
-                "slug": "tramite-pagos-2026",
-                "titulo": "Instructivo Trámite de Pagos Bienes y Servicios 2026",
-            },
-        ],
+        "instructivos": instructivos_disponibles(),
     }
     if aviso:
         respuesta["aviso"] = aviso
@@ -284,6 +291,11 @@ def _aplicar_actualizacion(actual: TramitePago, datos: dict[str, Any], ahora: da
         if leida is None:
             raise HTTPException(status_code=400, detail="Naturaleza del contrato no válida.")
         naturaleza = leida
+
+    try:
+        anio_cobro = int(datos.get("anio_cobro") or actual.anio_cobro)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail="El año de cobro debe ser un número.") from error
 
     tipo_pago = actual.tipo_pago
     if "tipo_pago" in datos:
@@ -345,7 +357,7 @@ def _aplicar_actualizacion(actual: TramitePago, datos: dict[str, Any], ahora: da
         incluye_modificacion=bool(datos.get("incluye_modificacion", actual.incluye_modificacion)),
         es_persona_juridica=bool(datos.get("es_persona_juridica", actual.es_persona_juridica)),
         mes_cobro=str(datos.get("mes_cobro", actual.mes_cobro) or actual.mes_cobro).strip().upper()[:3],
-        anio_cobro=int(datos.get("anio_cobro", actual.anio_cobro) or actual.anio_cobro),
+        anio_cobro=anio_cobro,
         pci=str(datos.get("pci", actual.pci) or "").strip(),
         correo_almacen=str(datos.get("correo_almacen", actual.correo_almacen) or "").strip(),
         fecha_recepcion_factura_siif=fecha_siif,
@@ -381,7 +393,9 @@ def _generar_formato(tramite: TramitePago, codigo: str, base: str, carpeta: str)
     """Genera un formato oficial en la carpeta y devuelve su nombre, resultado y tipo."""
     por_confirmar = tramite.campos_por_confirmar
     if codigo == "gil-f-010":
-        nombre = f"GIL-F-010_Acta_{tramite.acta_recibo.acta_numero or tramite.numero_pago}_{base}.xlsx"
+        # El número del acta es texto libre: se limpia y se acota para que sirva de nombre.
+        acta = nombre_de_archivo(str(tramite.acta_recibo.acta_numero or tramite.numero_pago))[:60]
+        nombre = f"GIL-F-010_Acta_{acta}_{base}.xlsx"
         ruta = os.path.join(carpeta, nombre)
         return nombre, generar_gil_f_010(tramite.acta_recibo, ruta, por_confirmar=por_confirmar), _MEDIA_XLSX
     if codigo == "grf-f-087":
@@ -415,7 +429,7 @@ def crear_router_pagos(
 
     @router.put("/api/perfil-supervisor")
     async def actualizar_perfil_supervisor(peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
+        datos = await leer_cuerpo_json(peticion)
         perfil = PerfilSupervisor(
             nombre=str(datos.get("nombre") or "").strip(),
             identificacion=str(datos.get("identificacion") or "").strip(),
@@ -428,7 +442,7 @@ def crear_router_pagos(
 
     @router.get("/api/analisis/{clave}/pagos")
     def obtener_pagos(clave: str) -> dict[str, Any]:
-        with _CANDADO_PAGOS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             return _serializar_gestion(
                 guardado, date.today(), perfil_supervisor=obtener_perfil()
@@ -436,9 +450,8 @@ def crear_router_pagos(
 
     @router.post("/api/analisis/{clave}/pagos")
     async def crear_pago(clave: str, peticion: Request) -> dict[str, Any]:
-        cuerpo = await peticion.body()
-        datos = await peticion.json() if cuerpo else {}
-        with _CANDADO_PAGOS:
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             gestion = guardado.gestion_pagos
             siguiente = max((t.numero_pago for t in gestion.tramites), default=0) + 1
@@ -489,8 +502,8 @@ def crear_router_pagos(
 
     @router.put("/api/analisis/{clave}/pagos/configuracion")
     async def actualizar_configuracion_pagos(clave: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
-        with _CANDADO_PAGOS:
+        datos = await leer_cuerpo_json(peticion)
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             gestion = guardado.gestion_pagos
             nat = gestion.naturaleza_predeterminada
@@ -514,8 +527,8 @@ def crear_router_pagos(
 
     @router.post("/api/analisis/{clave}/pagos/{pago_id}/aplicar-fuentes")
     async def aplicar_fuentes_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
-        with _CANDADO_PAGOS:
+        datos = await leer_cuerpo_json(peticion)
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             idx, actual = _buscar_tramite(guardado, pago_id)
             factura_numero = str(datos.get("factura_numero") or "").strip() or None
@@ -620,7 +633,7 @@ def crear_router_pagos(
     @router.post("/api/analisis/{clave}/pagos/{pago_id}/completar")
     def completar_pago(clave: str, pago_id: str) -> dict[str, Any]:
         """Vuelve a buscar en el expediente, la entrega, el perfil y el pago anterior."""
-        with _CANDADO_PAGOS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             idx, actual = _buscar_tramite(guardado, pago_id)
             perfil = obtener_perfil()
@@ -660,8 +673,8 @@ def crear_router_pagos(
 
     @router.put("/api/analisis/{clave}/pagos/{pago_id}")
     async def actualizar_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
-        datos = await peticion.json()
-        with _CANDADO_PAGOS:
+        datos = await leer_cuerpo_json(peticion)
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             idx, actual = _buscar_tramite(guardado, pago_id)
             actualizado = _aplicar_actualizacion(actual, datos, datetime.now(timezone.utc))
@@ -682,7 +695,7 @@ def crear_router_pagos(
 
     @router.delete("/api/analisis/{clave}/pagos/{pago_id}")
     def eliminar_pago(clave: str, pago_id: str) -> dict[str, Any]:
-        with _CANDADO_PAGOS:
+        with CANDADO_ANALISIS:
             guardado = buscar(clave)
             _buscar_tramite(guardado, pago_id)
             restantes = tuple(
@@ -705,7 +718,7 @@ def crear_router_pagos(
     def descargar_formato_pago(clave: str, pago_id: str, codigo: str) -> Response:
         guardado = buscar(clave)
         _, tramite = _buscar_tramite(guardado, pago_id)
-        base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
+        base = nombre_de_archivo(guardado.numero_proceso or guardado.identificador)
         with tempfile.TemporaryDirectory() as tmp:
             nombre, resultado, media = _generar_formato(tramite, codigo.strip().lower(), base, tmp)
             with open(resultado.ruta, "rb") as archivo:
@@ -714,7 +727,7 @@ def crear_router_pagos(
             content=contenido,
             media_type=media,
             headers={
-                "Content-Disposition": f'attachment; filename="{nombre}"',
+                "Content-Disposition": disposicion(nombre),
                 "X-Campos-Pendientes": str(len(resultado.campos_pendientes)),
             },
         )
@@ -724,7 +737,7 @@ def crear_router_pagos(
         """Reúne los formatos que aplican al pago. Los de almacén no van en servicios."""
         guardado = buscar(clave)
         _, tramite = _buscar_tramite(guardado, pago_id)
-        base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
+        base = nombre_de_archivo(guardado.numero_proceso or guardado.identificador)
         codigos = ("gil-f-010", "grf-f-087", "grf-f-089")
         if tramite.naturaleza == NaturalezaContratoPago.SERVICIOS:
             codigos = ("grf-f-089",)
@@ -742,7 +755,7 @@ def crear_router_pagos(
             content=salida.getvalue(),
             media_type="application/zip",
             headers={
-                "Content-Disposition": f'attachment; filename="{nombre_zip}"',
+                "Content-Disposition": disposicion(nombre_zip),
                 "X-Campos-Pendientes": str(pendientes),
             },
         )
@@ -777,7 +790,7 @@ def crear_router_pagos(
             raise HTTPException(status_code=400, detail="Debe adjuntar al menos un archivo PDF.")
 
         with tempfile.TemporaryDirectory() as tmp:
-            ruta = os.path.join(tmp, nombre_salida)
+            ruta = os.path.join(tmp, "paquete.pdf")
             try:
                 paginas = ensamblar_paquete_pdf(flujos, ruta)
             except Exception as error:
@@ -791,7 +804,7 @@ def crear_router_pagos(
             content=contenido,
             media_type="application/pdf",
             headers={
-                "Content-Disposition": f'attachment; filename="{nombre_salida}"',
+                "Content-Disposition": disposicion(nombre_salida),
                 "X-Total-Paginas": str(paginas),
             },
         )
@@ -801,14 +814,14 @@ def crear_router_pagos(
         entrada = _INSTRUCTIVOS_PERMITIDOS.get(slug.strip().lower())
         if entrada is None:
             raise HTTPException(status_code=404, detail="Instructivo no encontrado.")
-        ruta, nombre = entrada
+        ruta, nombre, _ = entrada
         if not os.path.isfile(ruta):
             raise HTTPException(status_code=404, detail="El archivo del instructivo no está disponible.")
         return FileResponse(
             ruta,
             media_type="application/pdf",
             filename=nombre,
-            headers={"Content-Disposition": f'inline; filename="{nombre}"'},
+            headers={"Content-Disposition": disposicion(nombre, en_linea=True)},
         )
 
     return router

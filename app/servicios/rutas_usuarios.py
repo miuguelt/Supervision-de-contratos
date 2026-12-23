@@ -11,6 +11,7 @@ from app.adaptadores.contrasenas import cifrar_contrasena, validar_politica_cont
 from app.adaptadores.serializacion import a_dict
 from app.puertos.autenticacion import RolUsuario
 from app.puertos.repositorio import RepositorioNoDisponible
+from app.servicios.peticiones import leer_cuerpo_json
 
 
 def crear_router_usuarios(
@@ -50,9 +51,7 @@ def crear_router_usuarios(
     @router.post("/api/usuarios")
     async def crear_usuario_coordinacion(peticion: Request) -> JSONResponse:
         actor = exigir_coordinacion()
-        cuerpo = await peticion.json()
-        if not isinstance(cuerpo, dict):
-            raise HTTPException(status_code=400, detail="Solicitud inválida.")
+        cuerpo = await leer_cuerpo_json(peticion)
         nombre = str(cuerpo.get("nombre") or "").strip()
         if len(nombre) < 3:
             raise HTTPException(
@@ -101,9 +100,7 @@ def crear_router_usuarios(
         usuario_id: str, peticion: Request
     ) -> dict[str, Any]:
         actor = exigir_coordinacion()
-        cuerpo = await peticion.json()
-        if not isinstance(cuerpo, dict):
-            raise HTTPException(status_code=400, detail="Solicitud inválida.")
+        cuerpo = await leer_cuerpo_json(peticion)
         rol_raw = str(cuerpo.get("rol") or "").strip().lower()
         if rol_raw not in {"supervisor", "coordinacion"}:
             raise HTTPException(

@@ -363,18 +363,9 @@ def test_registro_ingreso_local_y_gestion_usuarios(entorno_seguro) -> None:
         assert resp_login.status_code == 200
         assert resp_login.json()["usuario"]["correo"] == "ana.sup@sena.edu.co"
 
-        # Correo incluido en SUPERVISION_CORREOS_COORDINACION recibe rol coordinacion
-        resp_coord = cliente_coord.post(
-            "/api/auth/registro",
-            json={
-                "nombre": "Coordinación CGAO",
-                "correo": "coordinador.cgao@gmail.com",
-                "clave": "CoordSegura2026",
-                "acepta_politica": True,
-            },
-        )
-        assert resp_coord.status_code == 201
-        assert resp_coord.json()["usuario"]["rol"] == "coordinacion"
+        # Correo incluido en SUPERVISION_CORREOS_COORDINACION recibe el rol al entrar con Google
+        _iniciar_sesion(cliente_coord, "code_coord")
+        assert cliente_coord.get("/api/auth/estado").json()["usuario"]["rol"] == "coordinacion"
 
         # Coordinación lista usuarios, crea uno nuevo y cambia rol
         lista = cliente_coord.get("/api/usuarios").json()["usuarios"]
@@ -604,7 +595,7 @@ def test_dev_auth_fail_fast_en_entorno_productivo(monkeypatch) -> None:
         Configuracion(dev_auth=True, cookie_segura=False, url_publica="")
 
 
-def test_admin_email_promueve_en_google_y_local_y_autoderiva_callback(
+def test_admin_email_promueve_solo_con_google_y_autoderiva_callback(
     entorno_seguro, monkeypatch
 ) -> None:
     from app import config
@@ -644,7 +635,7 @@ def test_admin_email_promueve_en_google_y_local_y_autoderiva_callback(
         assert usuario_g["rol"] == "coordinacion"
         assert cliente_g.get("/api/usuarios").status_code == 200
 
-        # 3. Si un usuario local se registró antes y luego se incluye en ADMIN_EMAIL, asciende al ingresar
+        # 3. Un usuario local incluido en ADMIN_EMAIL no asciende: nadie verificó su correo
         monkeypatch.setenv("ADMIN_EMAIL", "admin.solo.correo@gmail.com")
         monkeypatch.setattr(entorno_seguro, "CONFIGURACION", config.cargar())
         resp_reg = cliente_local.post(
@@ -666,5 +657,5 @@ def test_admin_email_promueve_en_google_y_local_y_autoderiva_callback(
             json={"correo": "local.jefe@sena.edu.co", "clave": "ClaveSegura2026"},
         )
         assert resp_login.status_code == 200
-        assert resp_login.json()["usuario"]["rol"] == "coordinacion"
+        assert resp_login.json()["usuario"]["rol"] == "supervisor"
 

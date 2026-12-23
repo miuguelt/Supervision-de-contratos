@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -139,6 +140,7 @@ from app.dominio.modificaciones import (
     sugerir_ajuste_tope_50,
 )
 from app.dominio.normalizacion import a_decimal, a_fecha, colapsar_espacios
+from app.dominio.destino_carga import proceso_comparable
 from app.dominio.entrega_elementos import (
     agregar_elemento_manual,
     agregar_evidencia_elemento,
@@ -160,6 +162,7 @@ from app.dominio.entrega_elementos import (
     sincronizar_elementos_desde_expediente,
 )
 from app.dominio.plan_accion import plan_de_accion
+from app.dominio.tramite_pago import GestionPagosContrato
 from app.dominio.tramite_modificacion import preparar_tramite
 from app.dominio.reglas.catalogo import CATALOGO, evaluar, resumen, resumen_por_perspectiva
 from app.dominio.reglas.base import ContextoAnalisis
@@ -188,9 +191,11 @@ from app.servicios.ingesta import (
     CARPETA_FUENTES,
     EXTENSIONES_ADMITIDAS,
     Expedientes,
+    ResultadoCarga,
     clasificar_documentos,
     nombre_carpeta_proyecto,
     nombre_seguro,
+    recibir_archivos,
     rutas_admitidas,
 )
 from app.servicios.inventario_documentos import (
@@ -199,7 +204,11 @@ from app.servicios.inventario_documentos import (
     leer_inventario,
     resumen_con_inventario,
 )
-from app.servicios.respaldos import ServicioRespaldos, sha256_bytes
+from app.servicios.sincronia import CANDADO_ANALISIS
+from app.servicios.carga_documentos import buscar_destino, respuesta_de_carga
+from app.servicios.extraccion_campos import construir_expediente, proceso_citado
+from app.servicios.huellas import sha256_archivo, sha256_bytes
+from app.servicios.respaldos import ServicioRespaldos
 from app.servicios.rutas_analisis import crear_router_analisis
 from app.servicios.rutas_auth import crear_router_auth
 from app.servicios.rutas_entregas import crear_router_entregas
@@ -268,9 +277,14 @@ def _usuario_desde_peticion(peticion: Request) -> Usuario | None:
         return None
     repositorio, _ = _repositorio()
     try:
-        return repositorio.obtener_usuario(usuario_id)
+        usuario = repositorio.obtener_usuario(usuario_id)
     except Exception:
-        return _MEMORIA.obtener_usuario(usuario_id)
+        usuario = _MEMORIA.obtener_usuario(usuario_id)
+    # Al vincular la cuenta con Google cambia su origen, y con él dejan de valer las sesiones
+    # abiertas antes con contraseña: pudo abrirlas alguien que registró un correo ajeno.
+    if usuario is None or datos.get("origen") != usuario.origen:
+        return None
+    return usuario
 
 
 def _es_ruta_coordinacion(ruta: str) -> bool:
@@ -571,7 +585,9 @@ def _respaldar_ahora(repositorio: Any, crear_instantanea_zip: bool = False) -> N
             ruta_ipc=CONFIGURACION.ruta_ipc,
             crear_instantanea_zip=crear_instantanea_zip,
         )
-    except Exception:  # pragma: no cover - no debe bloquear respuestas si falla un disco externo
+    except Exception:
+        # No debe bloquear la respuesta. El motivo ya quedó en el registro y en el estado de
+        # los respaldos, que la interfaz muestra.
         return
 
 
@@ -701,42 +717,43 @@ def _registrar_borrador_expediente(
             for ruta in rutas
         )
 
-    existente = (
-        repo.obtener_por_carpeta(carpeta)
-        if hasattr(repo, "obtener_por_carpeta")
-        else None
-    )
-    if existente is not None:
-        existente.expediente = replace(existente.expediente, documentos=documentos)
-        existente.metadatos["carpeta"] = carpeta
-        existente.metadatos.setdefault("estado", "cargado")
-        if metadatos_extra:
-            existente.metadatos.update(metadatos_extra)
-        guardado = existente
-    else:
-        ahora = datetime.now(timezone.utc)
-        metadatos = {"carpeta": carpeta, "estado": "cargado"}
-        if metadatos_extra:
-            metadatos.update(metadatos_extra)
-        guardado = AnalisisGuardado(
-            identificador="",
-            numero_proceso="",
-            objeto="Expediente cargado (pendiente de análisis)",
-            creado=ahora,
-            actualizado=ahora,
-            expediente=Expediente(documentos=documentos),
-            informe=InformeSupervision(),
-            hallazgos=(),
-            sintesis="",
-            metadatos=metadatos,
-            usuario_id=_usuario_actual_id(),
+    with CANDADO_ANALISIS:
+        existente = (
+            repo.obtener_por_carpeta(carpeta)
+            if hasattr(repo, "obtener_por_carpeta")
+            else None
         )
-    try:
-        clave = repo.guardar(guardado)
-        _sincronizar_respaldos(repo, crear_instantanea_zip=False)
-        return clave
-    except RepositorioNoDisponible:
-        return _MEMORIA.guardar(guardado)
+        if existente is not None:
+            existente.expediente = replace(existente.expediente, documentos=documentos)
+            existente.metadatos["carpeta"] = carpeta
+            existente.metadatos.setdefault("estado", "cargado")
+            if metadatos_extra:
+                existente.metadatos.update(metadatos_extra)
+            guardado = existente
+        else:
+            ahora = datetime.now(timezone.utc)
+            metadatos = {"carpeta": carpeta, "estado": "cargado"}
+            if metadatos_extra:
+                metadatos.update(metadatos_extra)
+            guardado = AnalisisGuardado(
+                identificador="",
+                numero_proceso="",
+                objeto="Expediente cargado (pendiente de análisis)",
+                creado=ahora,
+                actualizado=ahora,
+                expediente=Expediente(documentos=documentos),
+                informe=InformeSupervision(),
+                hallazgos=(),
+                sintesis="",
+                metadatos=metadatos,
+                usuario_id=_usuario_actual_id(),
+            )
+        try:
+            clave = repo.guardar(guardado)
+            _sincronizar_respaldos(repo, crear_instantanea_zip=False)
+            return clave
+        except RepositorioNoDisponible:
+            return _MEMORIA.guardar(guardado)
 
 
 @aplicacion.on_event("shutdown")
@@ -761,10 +778,12 @@ def inicializar_persistencia() -> None:
         try:
             repositorio.restaurar_desde(ruta_respaldo_db)
         except Exception:  # pragma: no cover
-            pass
+            logging.getLogger("supervision.respaldos").exception(
+                "No se pudo recuperar la base desde el respaldo."
+            )
 
     try:
-        existentes = repositorio.listar(limite=500)
+        existentes = repositorio.listar(limite=0)
     except RepositorioNoDisponible:
         return
 
@@ -784,7 +803,8 @@ def inicializar_persistencia() -> None:
         _registrar_borrador_expediente(carpeta, rutas=rutas, repositorio=repositorio)
         importados = True
 
-    if importados or (existentes and not respaldos.estado().get("disponible")):
+    # Un cierre forzado puede dejar la última mutación sin respaldar: se pone al día aquí.
+    if importados or (existentes and respaldos.atrasado(existentes)):
         _sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
 
 
@@ -885,7 +905,7 @@ def precalentar_ejemplo() -> None:
 @aplicacion.get("/", response_class=HTMLResponse)
 def inicio() -> HTMLResponse:
     """Entrega la página de la aplicación."""
-    return _pagina("index.html")
+    return _pagina("index.html", instructivos=instructivos_disponibles())
 
 
 CONJUNTOS_SECOP = (
@@ -1335,35 +1355,119 @@ def _resolver_archivo_expediente(identificador: str, nombre: str) -> str:
     raise HTTPException(status_code=404, detail="No se encontró ese archivo en el expediente.")
 
 
-def _procesar_carga_expediente(pares: list[tuple[str, bytes]]) -> dict[str, Any]:
-    """Guarda, descomprime, clasifica y registra en disco un expediente nuevo."""
-    identificador = expedientes.crear()
-    guardados: list[str] = []
+_SIN_DOCUMENTOS_ADMITIDOS = (
+    "Ninguno de los archivos recibidos tiene un formato admitido "
+    "(PDF, Word, Excel, XML, imágenes, ZIP o RAR)."
+)
+
+
+def _contratos_que_pueden_recibir(propietario: str) -> list[Any]:
+    """Contratos entre los que se busca el que ya tiene los documentos.
+
+    Con sesión, solo los del propietario: ni la coordinación debe terminar cargando documentos
+    en el contrato de otra persona, ni un aviso puede revelar que ese contrato existe.
+    """
+    repositorio, _ = _repositorio()
+    filtro = propietario if _USUARIO_ACTUAL.get() is not None else None
     try:
-        for nombre, contenido in pares:
-            guardados.extend(expedientes.guardar_carga(identificador, nombre, contenido))
-    except ValueError as error:
-        expedientes.eliminar(identificador)
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        return list(repositorio.listar(limite=0, usuario_id=filtro))
+    except RepositorioNoDisponible:
+        return []
 
-    if not guardados:
-        expedientes.eliminar(identificador)
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Ninguno de los archivos recibidos tiene un formato admitido "
-                "(PDF, Word, Excel, XML, imágenes, ZIP o RAR)."
-            ),
-        )
 
-    clasificados = clasificar_documentos(expedientes.archivos(identificador))
-    _guardar_inventario(identificador, clasificados)
-    borrador_id = _registrar_borrador_expediente(identificador, clasificados=clasificados)
+def _carpeta_del_contrato(clave: str) -> str:
+    """Carpeta real del contrato; la crea y la registra si el contrato no tenía."""
+    guardado = _buscar(clave)
+    anterior = guardado.metadatos.get("carpeta", "")
+    carpeta = _carpeta_del_analisis(guardado)
+    if carpeta != anterior:
+        _persistir(guardado)
+    return expedientes.resolver_identificador(carpeta)
+
+
+def _reconocer_contrato_ya_cargado(clave: str, rutas: Sequence[str]) -> dict[str, Any]:
+    """Responde sin leer ningún documento cuando el contrato ya los tiene todos."""
+    guardado = _buscar(clave)
+    carpeta = _carpeta_del_contrato(clave)
+    documentos, _, pendiente = _documentos_guardados(guardado, carpeta)
     return {
-        "expediente": identificador,
-        "analisis": borrador_id,
-        "documentos": _resumen_clasificados(clasificados),
+        "expediente": carpeta,
+        "analisis": clave,
+        "documentos": documentos,
+        "inventario_pendiente": pendiente,
+        "reutilizado": True,
+        **respuesta_de_carga(expedientes.incorporar(carpeta, rutas)),
     }
+
+
+def _procesar_carga_expediente(pares: list[tuple[str, bytes]]) -> dict[str, Any]:
+    """Recibe documentos y los lleva al contrato que les corresponde, nuevo o ya guardado.
+
+    La lectura ocurre en una carpeta temporal y fuera del candado. La decisión se toma dentro,
+    con la lista de contratos recién leída, para que dos envíos simultáneos no abran dos.
+    """
+    with tempfile.TemporaryDirectory(prefix="supervision-carga-") as temporal:
+        try:
+            rutas, rechazados = recibir_archivos(temporal, pares)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if not rutas:
+            raise HTTPException(status_code=400, detail=_SIN_DOCUMENTOS_ADMITIDOS)
+
+        propietario = _usuario_actual_id()
+        with CANDADO_ANALISIS:
+            destino, completo = buscar_destino(
+                expedientes, _contratos_que_pueden_recibir(propietario), rutas
+            )
+            if completo:
+                return _reconocer_contrato_ya_cargado(destino, rutas)
+
+        clasificados = clasificar_documentos(rutas)
+        proceso = construir_expediente(clasificados)[0].numero_proceso or proceso_citado(clasificados)
+        with CANDADO_ANALISIS:
+            destino, _ = buscar_destino(
+                expedientes, _contratos_que_pueden_recibir(propietario), rutas, proceso
+            )
+            carpeta = _carpeta_del_contrato(destino) if destino else expedientes.crear()
+            try:
+                resultado = replace(expedientes.incorporar(carpeta, rutas), rechazados=rechazados)
+            except OSError:
+                if not destino:
+                    expedientes.eliminar(carpeta)
+                raise
+            if not destino:
+                _registrar_borrador_expediente(carpeta, rutas=expedientes.archivos(carpeta))
+    return {
+        **_actualizar_inventario_y_borrador(carpeta, resultado),
+        "reutilizado": bool(destino),
+    }
+
+
+def _actualizar_inventario_y_borrador(
+    identificador: str, resultado: ResultadoCarga
+) -> dict[str, Any]:
+    """Clasifica el expediente completo y registra sus documentos.
+
+    Leer tarda: si mientras tanto otra petición agregó o quitó archivos, se repite con la lista
+    vigente. Lo ya leído queda en memoria, así que repetir solo cuesta lo que cambió.
+    """
+    while True:
+        if not expedientes.existe(identificador):
+            raise HTTPException(status_code=404, detail="El contrato se eliminó durante la carga.")
+        carpeta = expedientes.resolver_identificador(identificador)
+        rutas = expedientes.archivos(carpeta)
+        clasificados = clasificar_documentos(rutas)
+        with CANDADO_ANALISIS:
+            if expedientes.archivos(identificador) != rutas:
+                continue
+            _guardar_inventario(carpeta, clasificados)
+            clave = _registrar_borrador_expediente(carpeta, clasificados=clasificados)
+        return {
+            "expediente": carpeta,
+            "analisis": clave,
+            "documentos": _resumen_clasificados(clasificados),
+            **respuesta_de_carga(resultado),
+        }
 
 
 def _procesar_documentos_adicionales(
@@ -1371,26 +1475,87 @@ def _procesar_documentos_adicionales(
 ) -> dict[str, Any]:
     """Agrega documentos adicionales a un expediente existente y recalcula su inventario."""
     try:
-        agregados = expedientes.agregar_archivos(identificador, pares)
+        with CANDADO_ANALISIS:
+            resultado = expedientes.agregar_archivos(identificador, pares)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    if not agregados:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Ninguno de los archivos recibidos tiene un formato admitido "
-                "(PDF, Word, Excel, XML, imágenes, ZIP o RAR)."
-            ),
+    if not resultado.guardados and not resultado.ya_cargados:
+        raise HTTPException(status_code=400, detail=_SIN_DOCUMENTOS_ADMITIDOS)
+    if not resultado.guardados:
+        carpeta = expedientes.resolver_identificador(identificador)
+        repositorio, _ = _repositorio()
+        guardado = repositorio.obtener_por_carpeta(carpeta)
+        if guardado is not None:
+            documentos, _, pendiente = _documentos_guardados(guardado, carpeta)
+            return {
+                "expediente": carpeta,
+                "analisis": guardado.identificador,
+                "documentos": documentos,
+                "inventario_pendiente": pendiente,
+                **respuesta_de_carga(resultado),
+            }
+    return _actualizar_inventario_y_borrador(identificador, resultado)
+
+
+def _integrar_borrador_en_su_contrato(
+    clave: str, carpeta: str, numero_proceso: str, tipos: dict[str, str]
+) -> tuple[str, str, dict[str, str]] | None:
+    """Pasa un borrador recién leído al contrato que ya existe para el mismo proceso.
+
+    Ocurre cuando el número solo se conoce al analizar. Devuelve la clave y la carpeta del
+    contrato, con los tipos que la persona eligió ya referidos a los nombres de allá; ``None``
+    si no hay nada que integrar. Un borrador con trabajo propio nunca se toca.
+    """
+    proceso = proceso_comparable(numero_proceso)
+    if not clave or not proceso:
+        return None
+    with CANDADO_ANALISIS:
+        borrador = _buscar(clave)
+        intacto = (
+            not borrador.numero_proceso
+            and borrador.metadatos.get("estado") == "cargado"
+            and borrador.bitacora == BitacoraModificaciones()
+            and borrador.verificacion_entrega == VerificacionEntrega()
+            and borrador.gestion_pagos == GestionPagosContrato()
         )
-    carpeta_real = expedientes.resolver_identificador(identificador)
-    clasificados = clasificar_documentos(expedientes.archivos(carpeta_real))
-    _guardar_inventario(carpeta_real, clasificados)
-    _registrar_borrador_expediente(carpeta_real, clasificados=clasificados)
-    return {
-        "expediente": carpeta_real,
-        "agregados": len(agregados),
-        "documentos": _resumen_clasificados(clasificados),
-    }
+        if not intacto:
+            return None
+        rutas = expedientes.archivos(carpeta)
+        iguales = [
+            fila
+            for fila in _contratos_que_pueden_recibir(borrador.usuario_id)
+            if fila.identificador != clave and proceso_comparable(fila.numero_proceso) == proceso
+        ]
+        destino, _ = buscar_destino(expedientes, iguales, rutas, numero_proceso)
+        if not destino:
+            return None
+        carpeta_destino = _carpeta_del_contrato(destino)
+        resultado = expedientes.incorporar(carpeta_destino, rutas)
+        nombres = {
+            os.path.basename(ruta): os.path.basename(ruta) for ruta in resultado.guardados
+        }
+        nombres.update(
+            (r.nombre, r.existente) for r in (*resultado.versiones, *resultado.ya_cargados)
+        )
+        tamanos = {os.path.getsize(ruta) for ruta in rutas}
+        copiados = expedientes.huellas(carpeta_destino, tamanos)
+        if all(sha256_archivo(ruta) in copiados for ruta in rutas):
+            repositorio, _ = _repositorio()
+            try:
+                expedientes.eliminar(carpeta)
+                if not repositorio.eliminar(clave):
+                    _MEMORIA.eliminar(clave)
+            except (OSError, RepositorioNoDisponible):
+                logging.getLogger("supervision.carga").warning(
+                    "El borrador %s se integró al contrato %s, pero no se pudo retirar.",
+                    clave,
+                    destino,
+                )
+        return (
+            destino,
+            carpeta_destino,
+            {nombres[nombre]: tipo for nombre, tipo in tipos.items() if nombre in nombres},
+        )
 
 
 # Rutas /api/expedientes/* y /api/secop/consultar enrutadas desde
@@ -2087,62 +2252,63 @@ def _registrar_items_cargados(
     avisos: Sequence[tuple[str, str]],
 ) -> dict[str, Any]:
     """Deja en la bitácora los materiales extraídos, sus archivos y sus advertencias."""
-    guardado = _buscar(clave)
-    ahora = _ahora_utc()
-    detalle = replace(
-        guardado.informe.detalle_modificacion,
-        activa=True,
-        tipo=_tipo_modificacion(tipo_crudo),
-        items=items,
-    )
-    expediente = _expediente_enriquecido_desde_informe(
-        guardado.expediente, guardado.informe
-    )
-    diagnostico = analizar_viabilidad_modificacion(
-        expediente,
-        guardado.informe,
-        detalle,
-        CONFIGURACION.umbrales().tope_adiciones_porcentaje,
-    )
-    fuentes = tuple(
-        _guardar_soporte_modificacion(
-            guardado,
-            nombre,
-            contenido,
-            _tipo_fuente_solicitud(nombre),
-            ahora,
-            items_aportados=materiales,
+    with CANDADO_ANALISIS:
+        guardado = _buscar(clave)
+        ahora = _ahora_utc()
+        detalle = replace(
+            guardado.informe.detalle_modificacion,
+            activa=True,
+            tipo=_tipo_modificacion(tipo_crudo),
+            items=items,
         )
-        for nombre, contenido, materiales in archivos
-    )
-    advertencias = _advertencias_de_la_modificacion(
-        guardado, expediente, guardado.informe, detalle, diagnostico, ahora, avisos
-    )
-    guardado.bitacora = registrar(
-        guardado.bitacora,
-        AccionBitacora.ITEMS_CARGADOS,
-        ahora,
-        resumen=(
-            f"Se integraron {len(items)} materiales desde {len(fuentes)} "
-            + ("archivo" if len(fuentes) == 1 else "archivos")
-            + "."
-        ),
-        tipo=detalle.tipo,
-        estado_tramite=detalle.estado_tramite,
-        valor_modificacion=diagnostico.valor_modificacion,
-        items=items,
-        advertencias=advertencias,
-        fuentes=fuentes,
-    )
-    aviso = _persistir(guardado)
-    return {
-        **_respuesta_bitacora(guardado),
-        "aviso_persistencia": aviso,
-        "archivos_guardados": [
-            os.path.basename(f.ruta_relativa) if f.ruta_relativa else ""
-            for f in fuentes
-        ],
-    }
+        expediente = _expediente_enriquecido_desde_informe(
+            guardado.expediente, guardado.informe
+        )
+        diagnostico = analizar_viabilidad_modificacion(
+            expediente,
+            guardado.informe,
+            detalle,
+            CONFIGURACION.umbrales().tope_adiciones_porcentaje,
+        )
+        fuentes = tuple(
+            _guardar_soporte_modificacion(
+                guardado,
+                nombre,
+                contenido,
+                _tipo_fuente_solicitud(nombre),
+                ahora,
+                items_aportados=materiales,
+            )
+            for nombre, contenido, materiales in archivos
+        )
+        advertencias = _advertencias_de_la_modificacion(
+            guardado, expediente, guardado.informe, detalle, diagnostico, ahora, avisos
+        )
+        guardado.bitacora = registrar(
+            guardado.bitacora,
+            AccionBitacora.ITEMS_CARGADOS,
+            ahora,
+            resumen=(
+                f"Se integraron {len(items)} materiales desde {len(fuentes)} "
+                + ("archivo" if len(fuentes) == 1 else "archivos")
+                + "."
+            ),
+            tipo=detalle.tipo,
+            estado_tramite=detalle.estado_tramite,
+            valor_modificacion=diagnostico.valor_modificacion,
+            items=items,
+            advertencias=advertencias,
+            fuentes=fuentes,
+        )
+        aviso = _persistir(guardado)
+        return {
+            **_respuesta_bitacora(guardado),
+            "aviso_persistencia": aviso,
+            "archivos_guardados": [
+                os.path.basename(f.ruta_relativa) if f.ruta_relativa else ""
+                for f in fuentes
+            ],
+        }
 
 
 def _diagnostico_items_modificacion(
@@ -2271,7 +2437,7 @@ def _serializar_usuario(usuario: Usuario) -> dict[str, Any]:
 
 def _emitir_cookie_sesion(respuesta: JSONResponse | RedirectResponse, usuario: Usuario) -> None:
     token_sesion = _GESTOR_SESIONES.firmar(
-        {"uid": usuario.identificador, "rol": usuario.rol}
+        {"uid": usuario.identificador, "rol": usuario.rol, "origen": usuario.origen}
     )
     respuesta.set_cookie(
         key=COOKIE_SESION,
@@ -2382,9 +2548,6 @@ def _buscar(clave: str) -> AnalisisGuardado:
         raise HTTPException(status_code=404, detail="No existe ese análisis.")
     _verificar_acceso_analisis(guardado)
     return guardado
-
-
-_CANDADO_ENTREGAS = threading.RLock()
 
 
 def _base_url_publica(peticion: Request) -> str:
@@ -2550,7 +2713,7 @@ def _nombre_supervisor_defecto(guardado: AnalisisGuardado) -> str:
 # app/servicios/rutas_entregas*.py.
 
 
-from app.servicios.rutas_pagos import crear_router_pagos
+from app.servicios.rutas_pagos import crear_router_pagos, instructivos_disponibles
 from app.servicios.rutas_prefactura import crear_router_prefactura
 
 
@@ -2579,6 +2742,7 @@ aplicacion.include_router(
         obtener_memoria=lambda: _MEMORIA,
         obtener_servicio=lambda: _servicio(),
         verificar_expediente=lambda *a, **kw: _verificar_expediente(*a, **kw),
+        verificar_acceso_analisis=lambda *a, **kw: _verificar_acceso_analisis(*a, **kw),
         procesar_carga_expediente=lambda *a, **kw: _procesar_carga_expediente(*a, **kw),
         procesar_documentos_adicionales=lambda *a, **kw: _procesar_documentos_adicionales(*a, **kw),
         fuente_secop_abierto=lambda: _fuente_secop_abierto(),
@@ -2597,6 +2761,9 @@ aplicacion.include_router(
         toca_instantanea_automatica=_toca_instantanea_automatica,
         usuario_actual_id=_usuario_actual_id,
         aviso_proceso_duplicado=_aviso_proceso_duplicado,
+        contratos_que_pueden_recibir=lambda: _contratos_que_pueden_recibir(_usuario_actual_id()),
+        documentos_guardados=_documentos_guardados,
+        integrar_borrador=_integrar_borrador_en_su_contrato,
         calcular_cobertura=_cobertura,
         respuesta_bitacora=_respuesta_bitacora,
     )
@@ -2654,7 +2821,7 @@ aplicacion.include_router(
 )
 aplicacion.include_router(
     crear_router_entregas(
-        candado_entregas=_CANDADO_ENTREGAS,
+        candado_entregas=CANDADO_ANALISIS,
         buscar_analisis=_buscar,
         asegurar_entrega_al_dia=_asegurar_entrega_al_dia,
         sincronizar_entrega_de=_sincronizar_entrega_de,
@@ -2675,7 +2842,7 @@ aplicacion.include_router(
 )
 aplicacion.include_router(
     crear_router_entregas_recibidas(
-        candado_entregas=_CANDADO_ENTREGAS,
+        candado_entregas=CANDADO_ANALISIS,
         buscar_analisis=_buscar,
         obtener_expedientes=lambda: expedientes,
         carpeta_del_analisis=_carpeta_del_analisis,
@@ -2686,7 +2853,7 @@ aplicacion.include_router(
 )
 aplicacion.include_router(
     crear_router_entregas_publicas(
-        candado_entregas=_CANDADO_ENTREGAS,
+        candado_entregas=CANDADO_ANALISIS,
         buscar_por_token_entrega=_buscar_por_token_entrega,
         asegurar_entrega_al_dia=_asegurar_entrega_al_dia,
         obtener_expedientes=lambda: expedientes,
@@ -2728,7 +2895,7 @@ aplicacion.include_router(
         advertencias_de_la_modificacion=_advertencias_de_la_modificacion,
         contexto_guardado=_contexto_guardado,
         ahora_utc=_ahora_utc,
-        candado_entregas=_CANDADO_ENTREGAS,
+        candado_entregas=CANDADO_ANALISIS,
         sincronizar_entrega_de=_sincronizar_entrega_de,
         persistir=_persistir,
         calcular_cobertura=_cobertura,

@@ -1543,6 +1543,20 @@ def _aplicar_precios_oferta_adjudicada(
     )
 
 
+def proceso_citado(clasificados: tuple[DocumentoClasificado, ...]) -> str:
+    """Único número de proceso que citan los documentos, sin importar su tipo.
+
+    Sirve para saber de qué contrato son cuando ninguno es de los que aportan ese dato al
+    expediente. Si citan varios procesos no se elige: queda vacío.
+    """
+    citados = {
+        _proceso_canonico(hallado.group(0))
+        for clasificado in clasificados
+        for hallado in _RE_PROCESO.finditer(_texto_plano(clasificado.documento))
+    }
+    return citados.pop() if len(citados) == 1 else ""
+
+
 def construir_expediente(
     clasificados: tuple[DocumentoClasificado, ...],
 ) -> tuple[Expediente, dict[str, object]]:
