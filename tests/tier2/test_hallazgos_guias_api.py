@@ -124,6 +124,9 @@ def test_get_analisis_entrega_guias_claves_y_gestion(entorno_api) -> None:
     lg08 = por_regla["LG-08"]
     assert lg08["guia"]["tipo"] == "tramite_externo"
     assert len(lg08["guia"]["enlaces_oficiales"]) == 4
+    assert len(datos["plantillas_nota"]) >= 3
+    assert datos["integridad_historial"]["valida"] is True
+    assert datos["integridad_historial"]["total_asientos"] == 0
 
 
 def test_put_gestion_hallazgo_valida_persiste_y_descuenta_efectivos(entorno_api) -> None:
@@ -172,16 +175,24 @@ def test_put_gestion_hallazgo_valida_persiste_y_descuenta_efectivos(entorno_api)
     assert lg06["gestion"]["nota"] == nota
     assert lg06["gestion"]["resuelto"] is True
 
-    # Reabrir vuelve a contarlo como pendiente
+    # Reabrir vuelve a contarlo como pendiente y deja 2 asientos encadenados
     r_reabrir = cliente.put(
         f"/api/analisis/{analisis_id}/hallazgos/{clave_lg06}/gestion",
         json={"estado": "pendiente", "nota": ""},
     )
     assert r_reabrir.status_code == 200
-    assert r_reabrir.json()["conteo_efectivo"]["alta"] == 1
+    datos_reabrir = r_reabrir.json()
+    assert datos_reabrir["conteo_efectivo"]["alta"] == 1
+    assert datos_reabrir["integridad_historial"]["valida"] is True
+    assert datos_reabrir["integridad_historial"]["total_asientos"] == 2
+    lg06_hist = next(h for h in datos_reabrir["hallazgos"] if h["regla"] == "LG-06")["historial"]
+    assert len(lg06_hist) == 2
+    assert lg06_hist[1]["huella_anterior"] == lg06_hist[0]["huella"]
 
 
 def test_anexo_word_incluye_guia_paso_a_paso_y_gestion(tmp_path) -> None:
+    from app.dominio.historial_hallazgos import registrar_asiento
+
     hallazgo = Hallazgo(
         regla="LG-06",
         perspectiva=Perspectiva.LEGAL,
@@ -191,20 +202,21 @@ def test_anexo_word_incluye_guia_paso_a_paso_y_gestion(tmp_path) -> None:
         recomendacion="Actualizar la vigencia en Garantías.",
     )
     clave = clave_estable_hallazgo(hallazgo)
-    gestion = {
-        clave: RegistroGestionHallazgo(
-            clave=clave,
-            estado=EstadoGestionHallazgo.JUSTIFICADO,
-            nota="Anexo modificatorio en trámite ante la aseguradora.",
-            actualizado_en="2026-12-23T14:00:00+00:00",
-        )
-    }
+    registro = RegistroGestionHallazgo(
+        clave=clave,
+        estado=EstadoGestionHallazgo.JUSTIFICADO,
+        nota="Anexo modificatorio en trámite ante la aseguradora.",
+        actualizado_en="2026-12-23T14:00:00+00:00",
+    )
+    gestion = {clave: registro}
+    historial = registrar_asiento((), registro)
     destino = str(tmp_path / "anexo_guias.docx")
     ruta = generar_anexo(
         Expediente(numero_proceso="MC-CGAO-001-2026"),
         (hallazgo,),
         destino,
         gestion_hallazgos=gestion,
+        historial_hallazgos=historial,
     )
     volcado = volcar_documento(ruta)
     assert "Dónde se corrige:" in volcado
@@ -213,3 +225,6 @@ def test_anexo_word_incluye_guia_paso_a_paso_y_gestion(tmp_path) -> None:
     assert "Cómo verificar:" in volcado
     assert "Justificado con nota" in volcado
     assert "Anexo modificatorio en trámite ante la aseguradora." in volcado
+    assert "Historial auditable de gestión de hallazgos" in volcado
+    assert "Integridad de la cadena SHA-256:" in volcado
+    assert "Asiento #1" in volcado

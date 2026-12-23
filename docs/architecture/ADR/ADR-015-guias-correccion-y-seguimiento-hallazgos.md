@@ -42,9 +42,15 @@ supervisor atiende o justifica un hallazgo con nota motivada.
    `atendido` como `justificado` siguen visibles y auditables en la interfaz y en el anexo
    Word, pero dejan de contarse como urgentes pendientes y no bloquean `listo_para_firmar`.
 6. **Flujo guiado en la interfaz.** Se incorpora una franja contextual al saltar desde un
-   hallazgo hacia la vista destino, con regreso a Hallazgos y salto al siguiente pendiente.
-   Al autoguardar el informe se actualizan en vivo los hallazgos y se avisa cuando el
-   hallazgo activo se resuelve.
+   hallazgo hacia la vista destino, con regreso a Hallazgos, salto al siguiente pendiente y
+   acceso directo al visor documental en la página citada. Al autoguardar el informe se
+   actualizan en vivo los hallazgos y se avisa cuando el hallazgo activo se resuelve.
+7. **Historial inmutable y filtros multirregla.** Cada cambio de estado sobre un hallazgo
+   agrega un asiento *append-only* encadenado por SHA-256 en
+   `metadatos["historial_gestion_hallazgos"]` (`app/dominio/historial_hallazgos.py`),
+   verificado en la API y en el anexo Word. El mismo módulo publica las plantillas de nota
+   rápida usadas por la interfaz, y el semáforo jurídico filtra por todas sus reglas
+   relacionadas en conjunto.
 
 ## Consecuencias
 

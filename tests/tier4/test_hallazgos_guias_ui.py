@@ -47,17 +47,23 @@ def test_seguimiento_justificado_filtra_y_descuenta_pendientes(pagina) -> None:
     primero.get_by_role("button", name="Justificar con nota").click()
     assert "al menos 10 caracteres" in pagina.inner_text("#aviso-fuentes")
 
-    # Nota válida sí justifica y persiste en la interfaz
+    # Plantilla rápida rellena la nota y justifica dejando historial auditable
+    assert primero.locator(".hallazgo__plantilla-btn").count() >= 3
+    primero.locator(".hallazgo__plantilla-btn").first.click()
+    assert len(primero.locator(".hallazgo__gestion-nota").input_value()) >= 10
+
     nota = "Hallazgo revisado y justificado con soporte documental del expediente."
     primero.locator(".hallazgo__gestion-nota").fill(nota)
     primero.get_by_role("button", name="Justificar con nota").click()
     pagina.wait_for_selector(".hallazgo--resuelto")
+    pagina.wait_for_selector("details.hallazgo__historial")
 
     pagina.select_option("#filtro-gestion-hallazgos", "justificado")
     visibles = pagina.locator("#hallazgos > .hallazgo")
     assert visibles.count() >= 1
     assert regla_codigo in visibles.first.inner_text()
     assert nota in visibles.first.inner_text()
+    assert "Historial auditable (1 movimiento)" in visibles.first.inner_text()
 
 
 def test_plan_de_accion_y_filtros_por_tipo_y_destino_funcionan(pagina) -> None:
@@ -76,3 +82,12 @@ def test_plan_de_accion_y_filtros_por_tipo_y_destino_funcionan(pagina) -> None:
     assert pagina.locator("#hallazgos > .hallazgo").count() <= total
     pagina.select_option("#filtro-destino-hallazgos", "vista-informe")
     assert pagina.locator("#hallazgos > .hallazgo").count() <= total
+
+
+def test_semaforo_filtra_hallazgos_por_multiples_reglas(pagina) -> None:
+    _analizar_el_ejemplo(pagina)
+    pagina.wait_for_selector("#semaforo-juridico:not([hidden])")
+    boton = pagina.locator("#semaforo-juridico .hallazgo__acciones button").first
+    boton.click()
+    pagina.wait_for_selector("#vista-hallazgos:not([hidden])")
+    assert "Reglas:" in pagina.inner_text("#resumen-filtro-hallazgos")

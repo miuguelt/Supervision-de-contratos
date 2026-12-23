@@ -2774,6 +2774,7 @@ def _nombre_supervisor_defecto(guardado: AnalisisGuardado) -> str:
 
 
 from app.servicios.rutas_autorizacion_pago import crear_router_autorizacion_pago
+from app.servicios.rutas_documentos_generables import crear_router_documentos_generables
 from app.servicios.rutas_pagos import crear_router_pagos, instructivos_disponibles
 from app.servicios.rutas_prefactura import crear_router_prefactura
 
@@ -3047,6 +3048,14 @@ aplicacion.include_router(
         persistir=_persistir,
         nombre_seguro=nombre_seguro,
         obtener_perfil=_obtener_perfil_supervisor_actual,
+    )
+)
+aplicacion.include_router(
+    crear_router_documentos_generables(
+        buscar=_buscar,
+        obtener_expedientes=lambda: expedientes,
+        obtener_configuracion=lambda: CONFIGURACION,
+        expediente_enriquecido_desde_informe=_expediente_enriquecido_desde_informe,
     )
 )
 

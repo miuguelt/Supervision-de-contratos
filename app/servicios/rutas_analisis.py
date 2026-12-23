@@ -416,6 +416,15 @@ def crear_router_analisis(
             else:
                 gestion[registro.clave] = registro
             guardado.metadatos["gestion_hallazgos"] = guardar_gestion_en_metadatos(gestion)
+            from app.dominio.historial_hallazgos import (
+                cargar_historial_desde_metadatos,
+                guardar_historial_en_metadatos,
+                registrar_asiento,
+            )
+            historial = cargar_historial_desde_metadatos(guardado.metadatos)
+            guardado.metadatos["historial_gestion_hallazgos"] = guardar_historial_en_metadatos(
+                registrar_asiento(historial, registro)
+            )
             guardado.actualizado = datetime.now(timezone.utc)
             repositorio, aviso = obtener_repositorio()
             try:

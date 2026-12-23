@@ -6,10 +6,11 @@ import { cargarEstadoAuth, conectarEventosAuth } from "./modulos/auth.js";
 import { agregarDocumentos, analizarEjemploPrecontractual, cargarArchivos, cargarEjemplo, descargarEjemploCompleto, descargarEjemploPrecontractual, pintarDocumentos } from "./modulos/cargar.js";
 import { actualizarDashboardDetalle, agregarDocumentosAContrato, cargarHistorico, contratosFiltradosYOrdenados, eliminarContratosEnLote, limpiarCarpetasHuerfanas, pintarContratos } from "./modulos/dashboard.js";
 import { conectarEventosAutorizacionPago } from "./modulos/autorizacion_pago.js";
+import { conectarEventosDocumentosGenerables } from "./modulos/documentos_generables.js";
 import { conectarEventosEntrega } from "./modulos/entrega.js";
 import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
-import { cerrarFranjaHallazgoActivo, irASiguienteHallazgoPendiente, pintarHallazgos } from "./modulos/hallazgos.js";
+import { abrirSoporteHallazgoActivo, cerrarFranjaHallazgoActivo, irASiguienteHallazgoPendiente, pintarHallazgos } from "./modulos/hallazgos.js";
 import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, descargarItemsExcel, exportarExcelModificacion, extraerArchivosExcelModificacion, formalizarModificacionEnContrato, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
 import { abrirMenuMovil, abrirModalApp, activarBloqueInforme, activarTabGuia, actualizarBuscadorNavegacion, actualizarSeccionActivaPorScroll, alternarBloquesInforme, alternarMenuCuenta, alternarPopoverBuscador, alternarSeccion, alternarSubindiceInforme, cargarDatosDeVistaActiva, cerrarBuscadorNavegacion, cerrarMenuCuenta, cerrarMenuMovil, cerrarModalApp, cerrarPopoverBuscador, consultaEscritorioMenu, contraerTodasLasSecciones, expandirTodasLasSecciones, inicializarSidebarColapsable, iniciarNuevoContrato, irABloqueInforme, mostrarAvisoMenu, mostrarVista, navegarASeccion, obtenerIndiceResultadoBuscador, resaltarNodoTemporal, resaltarResultadoBuscador, sincronizarAccesibilidadMenu } from "./modulos/navegacion.js";
 import { abrirVisor, actualizarVisor, actualizarZoomImagen, cambiarPestanaVisor, cerrarVisor, copiarAlPortapapeles, ejecutarBusquedaVisor, limpiarBusquedaVisor, moverCoincidenciaVisor, textoCompletoVista, textoDePaginaVista } from "./modulos/visor.js";
@@ -554,6 +555,7 @@ function conectarEventos() {
   if (filtroTextoHallazgos) {
     filtroTextoHallazgos.addEventListener("input", () => {
       estado.filtroHallazgosTexto = filtroTextoHallazgos.value;
+      estado.filtroHallazgosReglas = [];
       pintarHallazgos();
     });
   }
@@ -585,6 +587,10 @@ function conectarEventos() {
       pintarHallazgos();
     });
   }
+  const btnFranjaSoporte = elemento("franja-hallazgo-soporte");
+  if (btnFranjaSoporte) {
+    btnFranjaSoporte.addEventListener("click", abrirSoporteHallazgoActivo);
+  }
   const btnFranjaVolver = elemento("franja-hallazgo-volver");
   if (btnFranjaVolver) {
     btnFranjaVolver.addEventListener("click", () => {
@@ -607,6 +613,7 @@ function conectarEventos() {
       estado.filtroHallazgosTipoCorreccion = "";
       estado.filtroHallazgosDestino = "";
       estado.filtroHallazgosGestion = "";
+      estado.filtroHallazgosReglas = [];
       if (filtroTextoHallazgos) filtroTextoHallazgos.value = "";
       if (filtroTipoCorr) filtroTipoCorr.value = "";
       if (filtroDestHallazgos) filtroDestHallazgos.value = "";
@@ -1074,10 +1081,11 @@ async function iniciar() {
   conectarEventosAuth();
   conectarEventosPagos();
   conectarEventosAutorizacionPago();
+  conectarEventosDocumentosGenerables();
   sincronizarAccesibilidadMenu();
   activarBloqueInforme("bloque-aspectos");
   const rutaInicial = (window.location.hash || "").replace(/^#\/?/, "");
-  const vistasValidas = ["dashboard", "cargar", "analizar", "hallazgos", "informe", "entrega", "pago"];
+  const vistasValidas = ["dashboard", "cargar", "analizar", "hallazgos", "informe", "entrega", "pago", "documentos"];
   const vistaInicial = vistasValidas.includes(rutaInicial)
     ? `vista-${rutaInicial}`
     : "vista-dashboard";

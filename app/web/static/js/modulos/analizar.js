@@ -5,7 +5,7 @@ import { pintarDocumentos } from "./cargar.js";
 import { actualizarPanelResumen, actualizarResumenMenu, actualizarRevisionPrevia, cargarHistorico, pintarContratos } from "./dashboard.js";
 import { pintarEntrega } from "./entrega.js";
 import { conProgreso, conPunto, elemento, estado, fechaYHora, formatearPesos, mostrarAviso, pedir, plural, recordarContratoActivo, soloFecha, texto } from "./estado.js";
-import { ejecutarDestinoHallazgo, filtrarHallazgosPorRegla, pintarHallazgos, verificarResolucionHallazgoActivo } from "./hallazgos.js";
+import { ejecutarDestinoHallazgo, filtrarHallazgosPorRegla, filtrarHallazgosPorReglas, pintarHallazgos, verificarResolucionHallazgoActivo } from "./hallazgos.js";
 import { guardarBitacora, marcarCambiosSinGuardar, pintarGarantias, pintarInforme, pintarObligaciones, pintarResultadosExcelModificacion, verificarRelecturaAutomaticaPoliza } from "./informe.js";
 import { alternarSeccion, navegarASeccion } from "./navegacion.js";
 import { pintarAvisoImagenes } from "./visor.js";
@@ -197,6 +197,12 @@ export function aplicarResultado(datos) {
   estado.expedienteDatos = datos.expediente;
   estado.hallazgos = datos.hallazgos || [];
   estado.cobertura = datos.cobertura || null;
+  if (Array.isArray(datos.plantillas_nota)) {
+    estado.plantillasNotaHallazgo = datos.plantillas_nota;
+  }
+  if (datos.integridad_historial) {
+    estado.integridadHistorialHallazgos = datos.integridad_historial;
+  }
   if (datos.verificacion_entrega) {
     estado.entrega = {
       analisis: datos.analisis,
@@ -594,7 +600,7 @@ function pintarSemaforoJuridico(criterios) {
       btnVer.type = "button";
       btnVer.className = "boton boton--compacto";
       btnVer.textContent = `Ver hallazgos (${criterio.reglas_relacionadas.length})`;
-      btnVer.addEventListener("click", () => filtrarHallazgosPorRegla(criterio.reglas_relacionadas[0]));
+      btnVer.addEventListener("click", () => filtrarHallazgosPorReglas(criterio.reglas_relacionadas));
       accionesSemaforo.append(btnVer);
       tarjeta.append(reglas, accionesSemaforo);
     }

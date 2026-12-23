@@ -282,6 +282,7 @@ def crear_router_informes(
         carpeta = guardado.metadatos.get("carpeta") or clave
         destino = obtener_expedientes().ruta_salida(carpeta, nombre)
         from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+        from app.dominio.historial_hallazgos import cargar_historial_desde_metadatos
 
         ruta = generar_anexo(
             guardado.expediente, guardado.hallazgos, destino,
@@ -295,6 +296,7 @@ def crear_router_informes(
                 date.today(), advertencias=guardado.bitacora.advertencias,
             ),
             gestion_hallazgos=cargar_gestion_desde_metadatos(guardado.metadatos),
+            historial_hallazgos=cargar_historial_desde_metadatos(guardado.metadatos),
         )
         repositorio, _ = obtener_repositorio()
         sincronizar_respaldos(repositorio, crear_instantanea_zip=False)

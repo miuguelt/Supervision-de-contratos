@@ -9,7 +9,7 @@ SENA: es un anexo de trabajo del supervisor.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 
 import docx
@@ -23,6 +23,10 @@ from app.dominio.guias_hallazgos import (
     RegistroGestionHallazgo,
     clave_estable_hallazgo,
     guia_de_regla,
+)
+from app.dominio.historial_hallazgos import (
+    AsientoGestionHallazgo,
+    verificar_historial,
 )
 
 from app.dominio.modelos import (
@@ -104,6 +108,7 @@ def generar_anexo(
     bitacora: BitacoraModificaciones | None = None,
     tramite: TramiteModificacion | None = None,
     gestion_hallazgos: Mapping[str, RegistroGestionHallazgo] | None = None,
+    historial_hallazgos: Sequence[AsientoGestionHallazgo] | None = None,
 ) -> str:
     """Escribe el anexo de análisis en formato Word y devuelve su ruta.
 
@@ -131,6 +136,8 @@ def generar_anexo(
     _escribir_identificacion(documento, expediente)
     _escribir_resumen(documento, hallazgos, sintesis)
     _escribir_hallazgos(documento, hallazgos, gestion_hallazgos=gestion_hallazgos)
+    if historial_hallazgos:
+        _escribir_historial_hallazgos(documento, historial_hallazgos)
     _escribir_fuentes_consultadas(documento, consultas, fecha_analisis or date.today())
     if bitacora is not None and bitacora.asientos:
         _escribir_bitacora_modificaciones(documento, bitacora)
@@ -322,6 +329,27 @@ def _escribir_resumen(documento, hallazgos: tuple[Hallazgo, ...], sintesis: str)
         parrafo.add_run(
             " Esta síntesis proviene de un asistente automatizado y requiere revisión."
         ).italic = True
+
+
+def _escribir_historial_hallazgos(
+    documento, historial: Sequence[AsientoGestionHallazgo]
+) -> None:
+    """Imprime la cadena inmutable SHA-256 de cambios de estado sobre los hallazgos."""
+    documento.add_heading("Historial auditable de gestión de hallazgos", level=1)
+    valida, detalle = verificar_historial(historial)
+    verif = documento.add_paragraph()
+    verif.add_run("Integridad de la cadena SHA-256: ").bold = True
+    verif.add_run(detalle if valida else f"ALERTA — {detalle}")
+    for asiento in historial:
+        linea = documento.add_paragraph()
+        linea.add_run(f"Asiento #{asiento.numero} · {asiento.clave} · ").bold = True
+        linea.add_run(
+            f"{ETIQUETAS_ESTADO_GESTION[asiento.estado]}"
+            + (f" — {asiento.nota}" if asiento.nota else "")
+            + (f" [{asiento.actualizado_en}]" if asiento.actualizado_en else "")
+            + (f" ({asiento.actualizado_por})" if asiento.actualizado_por else "")
+            + f" · SHA-256: {asiento.huella[:12]}…"
+        )
 
 
 def _escribir_hallazgos(

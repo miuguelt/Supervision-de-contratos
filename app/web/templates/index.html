@@ -79,6 +79,10 @@
                 id="acceso-sidebar-visor">
           <span class="barra-lateral__util-texto">Centro documental</span>
         </button>
+        <a class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso nav-vista"
+           href="#/documentos" id="acceso-sidebar-documentos" data-vista-destino="vista-documentos">
+          <span class="barra-lateral__util-texto">Documentos generables</span>
+        </a>
         <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
                 id="acceso-sidebar-garantias" data-acceso-bloque="bloque-garantias">
           <span class="barra-lateral__util-texto">Pólizas y garantías</span>
@@ -244,6 +248,7 @@
         <p class="prosa franja-hallazgo__pasos" id="franja-hallazgo-pasos"></p>
       </div>
       <div class="franja-hallazgo__acciones">
+        <button type="button" class="boton boton--compacto" id="franja-hallazgo-soporte" hidden>Ver soporte</button>
         <button type="button" class="boton boton--compacto" id="franja-hallazgo-volver">← Volver a Hallazgos</button>
         <button type="button" class="boton boton--compacto boton--principal" id="franja-hallazgo-siguiente">Siguiente pendiente →</button>
         <button type="button" class="boton boton--compacto" id="franja-hallazgo-cerrar" aria-label="Cerrar aviso del hallazgo">×</button>
@@ -1939,6 +1944,112 @@
       </header>
       <p class="aviso" id="aviso-autorizacion-pago" role="status" aria-live="polite"></p>
       <div id="autorizacion-pago-contenido" class="region-prosa"></div>
+    </section>
+
+    <section class="vista" id="vista-documentos" hidden aria-labelledby="titulo-documentos-vista">
+      <div class="vista__cabecera">
+        <div>
+          <p class="vista__ceja">Documentos y consultas</p>
+          <h1 id="titulo-documentos-vista">Documentos generables</h1>
+          <p class="prosa">
+            Reúne en un solo lugar todos los informes, anexos, formatos oficiales, paquetes PDF,
+            archivos Excel, correos y respaldos que puedes generar para el contrato activo.
+          </p>
+        </div>
+        <div class="acciones">
+          <button type="button" class="boton" id="docs-btn-actualizar">Actualizar lista</button>
+          <button type="button" class="boton" data-vista-destino="vista-dashboard">← Mis contratos</button>
+        </div>
+      </div>
+
+      <p class="aviso" id="aviso-documentos-generables" role="status" aria-live="polite"></p>
+
+      <div class="tarjeta docs-estado-caja region-prosa" id="documentos-generables-vacio">
+        <h2>Selecciona un contrato para ver sus documentos</h2>
+        <p class="prosa">
+          Abre un contrato guardado en Mis contratos o carga un expediente nuevo para consultar
+          qué documentos están listos para descargar, cuáles siguen en borrador y qué falta.
+        </p>
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" data-vista-destino="vista-dashboard">
+            Ir a Mis contratos
+          </button>
+        </div>
+      </div>
+
+      <div class="tarjeta docs-estado-caja region-prosa" id="documentos-generables-cargando" hidden>
+        <p class="prosa">Consultando la documentación generable del contrato…</p>
+      </div>
+
+      <div class="tarjeta docs-estado-caja region-prosa" id="documentos-generables-error" hidden>
+        <h2>No se pudo cargar la documentación</h2>
+        <p class="prosa" id="documentos-generables-error-texto">Ocurrió un error al consultar el servidor.</p>
+        <div class="acciones">
+          <button type="button" class="boton boton--principal" id="docs-btn-reintentar">Reintentar</button>
+        </div>
+      </div>
+
+      <div id="documentos-generables-contenido" hidden>
+        <div class="docs-resumen-grid" aria-label="Resumen de disponibilidad de documentos">
+          <div class="docs-resumen-ficha">
+            <span class="docs-resumen-ficha__numero" id="docs-conteo-total">0</span>
+            <span class="docs-resumen-ficha__rotulo">Total de documentos</span>
+          </div>
+          <div class="docs-resumen-ficha docs-resumen-ficha--listo">
+            <span class="docs-resumen-ficha__numero" id="docs-conteo-listos">0</span>
+            <span class="docs-resumen-ficha__rotulo">Listos</span>
+          </div>
+          <div class="docs-resumen-ficha docs-resumen-ficha--borrador">
+            <span class="docs-resumen-ficha__numero" id="docs-conteo-borradores">0</span>
+            <span class="docs-resumen-ficha__rotulo">Con pendientes</span>
+          </div>
+          <div class="docs-resumen-ficha docs-resumen-ficha--no-disponible">
+            <span class="docs-resumen-ficha__numero" id="docs-conteo-no-disponibles">0</span>
+            <span class="docs-resumen-ficha__rotulo">No disponibles</span>
+          </div>
+        </div>
+
+        <div class="tarjeta">
+          <div class="docs-filtros" role="search" aria-label="Filtrar documentos generables">
+            <label class="campo docs-filtros__buscar" for="docs-filtro-texto">
+              <span>Buscar documento</span>
+              <input type="search" id="docs-filtro-texto"
+                     placeholder="Nombre, formato, motivo o código (ej. GRF-F-089, FV)…">
+            </label>
+            <label class="campo docs-filtros__select" for="docs-filtro-formato">
+              <span>Formato</span>
+              <select id="docs-filtro-formato">
+                <option value="">Todos los formatos</option>
+                <option value="docx">Word (.docx)</option>
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="pdf">PDF (.pdf)</option>
+                <option value="zip">Paquete (.zip)</option>
+                <option value="html">Reporte imprimible (HTML)</option>
+                <option value="svg">Código QR (.svg)</option>
+                <option value="correo">Correo copiable / texto</option>
+              </select>
+            </label>
+            <label class="campo docs-filtros__select" for="docs-filtro-estado">
+              <span>Estado</span>
+              <select id="docs-filtro-estado">
+                <option value="">Todos los estados</option>
+                <option value="listo">Listo</option>
+                <option value="borrador">Con pendientes</option>
+                <option value="no_disponible">No disponible</option>
+              </select>
+            </label>
+            <button type="button" class="boton boton--compacto" id="docs-btn-limpiar-filtros">
+              Limpiar
+            </button>
+          </div>
+        </div>
+
+        <div id="documentos-generables-grupos"></div>
+
+        <div class="tarjeta docs-estado-caja region-prosa" id="documentos-generables-sin-resultados" hidden>
+          <p class="prosa">Ningún documento coincide con los filtros aplicados.</p>
+        </div>
+      </div>
     </section>
 
   </main>

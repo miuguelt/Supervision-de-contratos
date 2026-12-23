@@ -736,6 +736,55 @@
   color: var(--tinta-suave);
 }
 
+.hallazgo__plantillas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  inline-size: 100%;
+  margin-block-start: 0.15rem;
+}
+
+.hallazgo__plantilla-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--tinta-suave);
+  cursor: pointer;
+}
+
+.hallazgo__plantilla-btn:hover {
+  border-color: var(--acento);
+  color: var(--acento-fuerte);
+  background: #e6f2f6;
+}
+
+.hallazgo__historial {
+  margin-block-start: 0.45rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px dashed var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+}
+
+.hallazgo__historial-resumen {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--tinta-suave);
+  cursor: pointer;
+}
+
+.hallazgo__historial-lista {
+  margin: 0.35rem 0 0;
+  padding-inline-start: 1.1rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--tinta-suave);
+}
+
 .hallazgo-grupo-fila {
   margin-block-start: -0.45rem;
 }

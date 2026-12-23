@@ -4,6 +4,7 @@ import { pintarFuentes } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
 import { actualizarCopilotoContrato, actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
 import { cargarAutorizacionPago } from "./autorizacion_pago.js";
+import { cargarDocumentosGenerables, pintarDocumentosGenerables } from "./documentos_generables.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
 import { abrirFormatoPago, cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
@@ -35,6 +36,8 @@ export const MAPA_SECCION_A_VISTA = {
   "vista-pago": "vista-pago",
   "seccion-autorizacion-pago": "vista-autorizacion-pago",
   "vista-autorizacion-pago": "vista-autorizacion-pago",
+  "seccion-documentos": "vista-documentos",
+  "vista-documentos": "vista-documentos",
 };
 
 function esVistaEscritorioMenu() {
@@ -252,8 +255,13 @@ export function mostrarVista(idVista, { actualizarHash = true } = {}) {
  * abre antes de que llegue el contrato, y sin esta segunda llamada quedaba en blanco.
  */
 export function cargarDatosDeVistaActiva() {
-  if (!estado.analisis && !estado.borradorId) return;
   const idVista = document.querySelector("main .vista--activa")?.id;
+  if (idVista === "vista-documentos") {
+    if (!estado.analisis) pintarDocumentosGenerables();
+    else cargarDocumentosGenerables({ silencioso: true });
+    return;
+  }
+  if (!estado.analisis && !estado.borradorId) return;
   if (idVista === "vista-entrega") cargarEntrega({ silencioso: true });
   if (idVista === "vista-pago") cargarPagos({ silencioso: true });
   if (idVista === "vista-autorizacion-pago") cargarAutorizacionPago({ silencioso: true });
@@ -498,6 +506,14 @@ function obtenerIndiceNavegacion() {
         mostrarVista("vista-autorizacion-pago");
       },
     });
+    entradas.push({
+      grupo: "Documentos y consultas",
+      titulo: "Documentos generables del contrato",
+      palabras: "documentos generables descargar informes anexo excel pdf zip qr correo respaldo",
+      ir: () => {
+        mostrarVista("vista-documentos");
+      },
+    });
     for (const bloque of construirBloquesInformeResumen()) {
       entradas.push({
         grupo: "Bloque del informe",
@@ -695,6 +711,7 @@ export async function iniciarNuevoContrato() {
   estado.filtroHallazgosTipoCorreccion = "";
   estado.filtroHallazgosDestino = "";
   estado.filtroHallazgosGestion = "";
+  estado.filtroHallazgosReglas = [];
   estado.hallazgoActivo = null;
   estado.hallazgoActivoResuelto = false;
   estado.filtroObligacionesTexto = "";

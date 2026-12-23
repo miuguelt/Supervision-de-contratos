@@ -2,8 +2,26 @@
 
 import { contarSeveridad, pintarPlanAccion } from "./analizar.js";
 import { elemento, estado, fechaYHora, mostrarAviso, pedir, texto } from "./estado.js";
-import { crearEnlaceOrigen, normalizarTextoSimple } from "./informe.js";
+import { crearEnlaceOrigen, documentoEnExpedientePorNombre, normalizarTextoSimple } from "./informe.js";
 import { irABloqueInforme, mostrarVista, resaltarNodoTemporal } from "./navegacion.js";
+import { abrirVisor } from "./visor.js";
+
+function primeraEvidenciaDocumental(hallazgo) {
+  for (const ev of (hallazgo && hallazgo.evidencias) || []) {
+    const origen = (ev && ev.origen) || {};
+    if (origen.tipo === "fuente_web" || !origen.documento) continue;
+    if (documentoEnExpedientePorNombre(origen.documento)) {
+      return { documento: origen.documento, pagina: origen.pagina || 1 };
+    }
+  }
+  return null;
+}
+
+export function abrirSoporteHallazgoActivo() {
+  const soporte = primeraEvidenciaDocumental(estado.hallazgoActivo);
+  if (!soporte) return;
+  abrirVisor(soporte.documento, soporte.pagina);
+}
 
 const GUIA_FALLBACK = {
   tipo: "en_app",
@@ -70,11 +88,12 @@ export function ejecutarDestinoHallazgo(destino, hallazgo = null) {
   pintarFranjaHallazgoActivo();
 }
 
-export function filtrarHallazgosPorRegla(textoRegla) {
+export function filtrarHallazgosPorReglas(reglas) {
+  const lista = Array.from(new Set((reglas || []).map((r) => String(r || "").trim().toUpperCase()).filter(Boolean)));
   const busq = elemento("filtro-texto-hallazgos");
-  const valor = String(textoRegla || "").trim();
-  if (busq) busq.value = valor;
-  estado.filtroHallazgosTexto = valor;
+  if (busq) busq.value = "";
+  estado.filtroHallazgosTexto = "";
+  estado.filtroHallazgosReglas = lista;
   const selPersp = elemento("filtro-perspectiva");
   const selSev = elemento("filtro-severidad");
   const selTipo = elemento("filtro-tipo-correccion");
@@ -92,6 +111,10 @@ export function filtrarHallazgosPorRegla(textoRegla) {
   pintarHallazgos();
   mostrarVista("vista-hallazgos");
   pintarFranjaHallazgoActivo();
+}
+
+export function filtrarHallazgosPorRegla(textoRegla) {
+  filtrarHallazgosPorReglas([textoRegla]);
 }
 
 export function pintarFranjaHallazgoActivo() {
@@ -118,6 +141,14 @@ export function pintarFranjaHallazgoActivo() {
     pasos.textContent = estado.hallazgoActivoResuelto
       ? "Este hallazgo ya no figura como pendiente tras guardar los cambios. Puedes volver a Hallazgos o pasar al siguiente pendiente."
       : `Dónde: ${guia.donde}. Pasos: ${(guia.pasos || []).slice(0, 2).join(" ")}`;
+  }
+  const btnSoporte = elemento("franja-hallazgo-soporte");
+  if (btnSoporte) {
+    const soporte = primeraEvidenciaDocumental(activo);
+    btnSoporte.hidden = !soporte;
+    if (soporte) {
+      btnSoporte.textContent = soporte.pagina > 1 ? `Ver soporte (pág. ${soporte.pagina})` : "Ver soporte";
+    }
   }
   franja.hidden = false;
 }
@@ -178,6 +209,12 @@ export async function guardarGestionHallazgo(hallazgo, estadoNuevo, nota = "") {
     );
     estado.hallazgos = datos.hallazgos || [];
     estado.cobertura = datos.cobertura || estado.cobertura;
+    if (Array.isArray(datos.plantillas_nota)) {
+      estado.plantillasNotaHallazgo = datos.plantillas_nota;
+    }
+    if (datos.integridad_historial) {
+      estado.integridadHistorialHallazgos = datos.integridad_historial;
+    }
     const efectivo = datos.conteo_efectivo || datos.conteo_severidad || {};
     if (elemento("conteo-alta")) texto(elemento("conteo-alta"), efectivo.alta || 0);
     if (elemento("conteo-media")) texto(elemento("conteo-media"), efectivo.media || 0);
@@ -205,6 +242,7 @@ function coincideConFiltros(hallazgo, filtros) {
   if (filtros.destino && (guia.destino?.vista || "") !== filtros.destino) return false;
   const gestion = gestionDe(hallazgo);
   if (filtros.gestion && gestion.estado !== filtros.gestion) return false;
+  if (Array.isArray(filtros.reglas) && filtros.reglas.length && !filtros.reglas.includes(String(hallazgo.regla || "").toUpperCase())) return false;
   if (filtros.textoBusqueda) {
     const terminos = filtros.textoBusqueda.split(/\s+/).filter(Boolean);
     const evidenciasTxt = (hallazgo.evidencias || [])
@@ -229,6 +267,7 @@ export function pintarHallazgos() {
     tipoCorreccion: estado.filtroHallazgosTipoCorreccion || elemento("filtro-tipo-correccion")?.value || "",
     destino: estado.filtroHallazgosDestino || elemento("filtro-destino-hallazgos")?.value || "",
     gestion: estado.filtroHallazgosGestion || elemento("filtro-gestion-hallazgos")?.value || "",
+    reglas: estado.filtroHallazgosReglas || [],
     textoBusqueda: normalizarTextoSimple(
       estado.filtroHallazgosTexto || elemento("filtro-texto-hallazgos")?.value || ""
     ),
@@ -264,9 +303,13 @@ export function pintarHallazgos() {
   const resueltosVisibles = visibles.filter((h) => gestionDe(h).resuelto).length;
   const resumenFiltro = elemento("resumen-filtro-hallazgos");
   if (resumenFiltro) {
+    const filtroReglasTxt = (filtros.reglas || []).length
+      ? ` · Reglas: ${filtros.reglas.join(", ")}`
+      : "";
     resumenFiltro.textContent = todos.length
       ? `Mostrando ${visibles.length} de ${todos.length} hallazgos` +
-        (resueltosVisibles ? ` (${resueltosVisibles} gestionados)` : "")
+        (resueltosVisibles ? ` (${resueltosVisibles} gestionados)` : "") +
+        filtroReglasTxt
       : "Sin hallazgos";
   }
 
@@ -467,6 +510,17 @@ export function crearHallazgo(hallazgo) {
     btnSec.addEventListener("click", () => ejecutarDestinoHallazgo(sec, hallazgo));
     pie.append(btnSec);
   }
+  const soporteEvidencia = primeraEvidenciaDocumental(hallazgo);
+  if (soporteEvidencia) {
+    const btnSoporte = document.createElement("button");
+    btnSoporte.type = "button";
+    btnSoporte.className = "boton boton--compacto";
+    btnSoporte.textContent = soporteEvidencia.pagina > 1
+      ? `Ver soporte (pág. ${soporteEvidencia.pagina})`
+      : "Ver soporte";
+    btnSoporte.addEventListener("click", () => abrirVisor(soporteEvidencia.documento, soporteEvidencia.pagina));
+    pie.append(btnSoporte);
+  }
   item.append(pie);
 
   if (estado.analisis && hallazgo.clave_estable) {
@@ -500,7 +554,48 @@ export function crearHallazgo(hallazgo) {
       btnReabrir.addEventListener("click", () => guardarGestionHallazgo(hallazgo, "pendiente", ""));
       gestionBar.append(btnReabrir);
     }
+    const plantillas = estado.plantillasNotaHallazgo || [];
+    if (plantillas.length) {
+      const filaPlantillas = document.createElement("div");
+      filaPlantillas.className = "hallazgo__plantillas";
+      for (const textoPlantilla of plantillas) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "hallazgo__plantilla-btn";
+        chip.textContent = textoPlantilla.length > 42 ? `${textoPlantilla.slice(0, 42)}…` : textoPlantilla;
+        chip.title = textoPlantilla;
+        chip.addEventListener("click", () => {
+          inputNota.value = textoPlantilla;
+          inputNota.focus({ preventScroll: true });
+        });
+        filaPlantillas.append(chip);
+      }
+      gestionBar.append(filaPlantillas);
+    }
     item.append(gestionBar);
+  }
+
+  const historial = Array.isArray(hallazgo.historial) ? hallazgo.historial : [];
+  if (historial.length) {
+    const detHist = document.createElement("details");
+    detHist.className = "hallazgo__historial";
+    const sumHist = document.createElement("summary");
+    sumHist.className = "hallazgo__historial-resumen";
+    sumHist.textContent = `Historial auditable (${historial.length} ${historial.length === 1 ? "movimiento" : "movimientos"})`;
+    const ulHist = document.createElement("ul");
+    ulHist.className = "hallazgo__historial-lista";
+    for (const asiento of historial) {
+      const li = document.createElement("li");
+      const fechaTxt = asiento.actualizado_en ? fechaYHora(asiento.actualizado_en) : "";
+      const hashCorto = asiento.huella ? String(asiento.huella).slice(0, 10) : "";
+      li.textContent = `#${asiento.numero} · ${asiento.estado}` +
+        (fechaTxt ? ` · ${fechaTxt}` : "") +
+        (asiento.nota ? ` — ${asiento.nota}` : "") +
+        (hashCorto ? ` [${hashCorto}]` : "");
+      ulHist.append(li);
+    }
+    detHist.append(sumHist, ulHist);
+    item.append(detHist);
   }
 
   return item;
