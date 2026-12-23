@@ -271,3 +271,9 @@ def test_descarga_conjunta_de_los_formatos_que_aplican() -> None:
     cliente.put(pago, json={"naturaleza": "servicios"})
     with zipfile.ZipFile(io.BytesIO(cliente.get(f"{pago}/formatos.zip").content)) as z:
         assert [n[:9] for n in z.namelist()] == ["GRF-F-089"]
+
+
+def test_estado_radicacion_reporta_modificacion_activa() -> None:
+    cliente, _repo, clave = _cliente_pagos()
+    listado = cliente.get(f"/api/analisis/{clave}/pagos").json()
+    assert listado["estado_radicacion"]["modificacion_activa"] is False

@@ -243,6 +243,49 @@ def test_tabla_de_seccion_siete_repite_encabezado_y_conserva_filas(tmp_path) -> 
     )
 
 
+def test_informe_final_reemplaza_tabla_de_adicion_por_constancia_corta(tmp_path) -> None:
+    import docx
+
+    from app.dominio.modelos import (
+        DetalleJustificacionModificacion,
+        ItemModificacion,
+        TipoModificacion,
+    )
+
+    informe = InformeSupervision(
+        adicion=Campo("1"),
+        valor_actual=Campo("$15.477.100"),
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            tipo=TipoModificacion.ADICION_VALOR,
+            valor_modificacion=Decimal("5158907"),
+            items=(
+                ItemModificacion(
+                    numero=6,
+                    descripcion="Balón de voleibol profesional.",
+                    unidad="UND",
+                    cantidad_modificada=Decimal("10"),
+                    valor_unitario=Decimal("187000"),
+                ),
+            ),
+        ),
+    )
+    ruta_final = generar_informe(
+        informe, str(tmp_path / "informe_final.docx"), modo_seccion_7="final"
+    ).ruta
+    doc_final = docx.Document(ruta_final)
+    texto_final = "\n".join(p.text for p in doc_final.paragraphs)
+
+    assert "Constancia histórica:" in texto_final
+    assert "$5.158.907" in texto_final
+    assert "$15.477.100" in texto_final
+    assert not any(
+        t.rows[0].cells[0].text == "ITEM"
+        and t.rows[0].cells[1].text == "DESCRIPCIÓN DEL ELEMENTO"
+        for t in doc_final.tables
+    )
+
+
 def test_la_obligacion_sin_actividad_sale_marcada(tmp_path) -> None:
     informe = InformeSupervision(obligaciones=(Obligacion(1, "Entregar los bienes"),))
     volcado = volcar_documento(generar_informe(informe, str(tmp_path / "informe.docx")).ruta)

@@ -1862,12 +1862,16 @@ function nombreArchivoDescarga(prefijo) {
   return identificador ? `${prefijo} ${identificador}.docx` : `${prefijo}.docx`;
 }
 
-export async function generarInforme() {
+export async function generarInforme(tipo = "final") {
   if (!estado.analisis) return;
-  const boton = elemento("boton-generar");
+  const esAdicion = tipo === "adicion";
+  const boton = elemento(esAdicion ? "boton-generar-adicion" : "boton-generar");
+  const otroBoton = elemento(esAdicion ? "boton-generar" : "boton-generar-adicion");
   const teniaFoco = document.activeElement === boton;
-  boton.disabled = true;
-  mostrarAviso("aviso-informe", "Guardando los cambios y generando el documento…");
+  if (boton) boton.disabled = true;
+  if (otroBoton) otroBoton.disabled = true;
+  const etiqueta = esAdicion ? "informe de adición" : "informe final / de pago";
+  mostrarAviso("aviso-informe", `Guardando los cambios y generando el ${etiqueta}…`);
   try {
     const datos = await pedir(`/api/analisis/${estado.analisis}/informe`, {
       method: "PUT",
@@ -1879,17 +1883,20 @@ export async function generarInforme() {
     if (datos && datos.pendientes) {
       pintarPendientes(datos.pendientes);
     }
-    const respuesta = await fetch(`/api/analisis/${estado.analisis}/informe.docx`, {
-      method: "POST",
-    });
-    if (!respuesta.ok) throw new Error(`No se pudo generar el informe (${respuesta.status}).`);
-    descargar(await respuesta.blob(), nombreArchivoDescarga("Informe de supervision"));
-    mostrarAviso("aviso-informe", "Informe generado. Revísalo antes de firmarlo.");
+    const respuesta = await fetch(
+      `/api/analisis/${estado.analisis}/informe.docx?tipo=${encodeURIComponent(tipo)}`,
+      { method: "POST" }
+    );
+    if (!respuesta.ok) throw new Error(`No se pudo generar el ${etiqueta} (${respuesta.status}).`);
+    const prefijo = esAdicion ? "Informe de adicion GCCON-F-031" : "Informe final GCCON-F-031";
+    descargar(await respuesta.blob(), nombreArchivoDescarga(prefijo));
+    mostrarAviso("aviso-informe", `Se descargó el ${etiqueta}. Revísalo antes de firmarlo.`);
   } catch (error) {
     mostrarAviso("aviso-informe", error.message, true);
   } finally {
-    boton.disabled = false;
-    if (teniaFoco && document.activeElement === document.body) {
+    if (boton) boton.disabled = false;
+    if (otroBoton) otroBoton.disabled = false;
+    if (teniaFoco && boton && document.activeElement === document.body) {
       boton.focus({ preventScroll: true });
     }
   }
@@ -2767,6 +2774,10 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
   const btnFormalizar = elemento("boton-mod-formalizar");
   if (btnFormalizar) {
     btnFormalizar.hidden = !det.activa || esFormalizada;
+  }
+  const btnGenerarAdicion = elemento("boton-generar-adicion");
+  if (btnGenerarAdicion) {
+    btnGenerarAdicion.hidden = !det.activa;
   }
   const bannerSuperior = elemento("modificacion-banner-superior");
   if (bannerSuperior) {
@@ -3667,12 +3678,12 @@ export async function aplicarModificacionAlInforme({ descargarWord = false, mens
     marcarCambiosSinGuardar(false);
     cargarHistorico();
     if (descargarWord) {
-      const resp = await fetch(`/api/analisis/${estado.analisis}/informe.docx`, {
+      const resp = await fetch(`/api/analisis/${estado.analisis}/informe.docx?tipo=adicion`, {
         method: "POST",
       });
-      if (!resp.ok) throw new Error(`No se pudo generar el informe (${resp.status}).`);
-      descargar(await resp.blob(), nombreArchivoDescarga("Informe de supervision"));
-      mostrarAviso("aviso-modificacion", "Sección 7 aplicada e informe en Word descargado.");
+      if (!resp.ok) throw new Error(`No se pudo generar el informe de adición (${resp.status}).`);
+      descargar(await resp.blob(), nombreArchivoDescarga("Informe de adicion GCCON-F-031"));
+      mostrarAviso("aviso-modificacion", "Sección 7 aplicada e informe de adición en Word descargado.");
     } else {
       mostrarAviso("aviso-modificacion", mensajeExito || "Modificación aplicada y reglas verificadas.");
     }

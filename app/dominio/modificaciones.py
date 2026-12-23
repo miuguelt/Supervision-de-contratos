@@ -1036,6 +1036,46 @@ def _fundamento_sectorial_sugerido(expediente: Expediente, detalle: DetalleJusti
     )
 
 
+def construir_constancia_modificacion(informe: InformeSupervision) -> str:
+    """Constancia histórica breve de la modificación para el informe final o de pago.
+
+    Omite la tabla de solicitud y las advertencias de trámite: sirve cuando la
+    modificación ya se formalizó y el informe GCCON-F-031 se emite para pago o cierre.
+    """
+    detalle = informe.detalle_modificacion
+    if not detalle.activa:
+        return ""
+    definicion = CATALOGO_MODIFICACIONES.get(detalle.tipo)
+    etiqueta_tipo = definicion.nombre.lower() if definicion else "modificación contractual"
+    partes = [f"Constancia histórica: se tramitó una {etiqueta_tipo}"]
+    numero_adicion = informe.adicion.valor.strip()
+    if numero_adicion and numero_adicion.upper() != "N/A":
+        partes[0] += f" (adición N.º {numero_adicion})"
+    numero_prorroga = informe.prorroga.valor.strip()
+    if numero_prorroga and numero_prorroga.upper() != "N/A":
+        partes[0] += f" (prórroga N.º {numero_prorroga})"
+    clausulas: list[str] = []
+    if detalle.valor_modificacion is not None and detalle.valor_modificacion > 0:
+        clausulas.append(
+            f"por valor de {formatear_pesos(detalle.valor_modificacion)}"
+        )
+    if detalle.dias_adicionales > 0:
+        clausulas.append(f"con {detalle.dias_adicionales} días adicionales de plazo")
+    valor_actual = informe.valor_actual.valor.strip()
+    if valor_actual and valor_actual.upper() != "N/A":
+        clausulas.append(f"quedando el valor vigente del contrato en {valor_actual}")
+    fecha_fin = informe.fecha_terminacion.valor.strip()
+    if detalle.dias_adicionales > 0 and fecha_fin and fecha_fin.upper() != "N/A":
+        clausulas.append(f"y la fecha de terminación en {fecha_fin}")
+    if clausulas:
+        partes.append(", ".join(clausulas))
+    frase = " ".join(partes) + "."
+    return (
+        f"{frase} El soporte completo de la solicitud y su justificación técnica "
+        "reposan en el informe de modificación correspondiente."
+    )
+
+
 def construir_bloque_justificacion(
     expediente: Expediente,
     informe: InformeSupervision,

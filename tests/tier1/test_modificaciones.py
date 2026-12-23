@@ -37,6 +37,7 @@ from app.dominio.modificaciones import (
     completar_detalle_minimo,
     consolidar_solicitudes_items,
     construir_bloque_justificacion,
+    construir_constancia_modificacion,
     parsear_solicitud_filas,
     parsear_solicitud_items_csv,
     advertencias_aceptadas,
@@ -979,3 +980,48 @@ def test_la_adicion_previa_tambien_cuenta_al_comparar_con_el_rp() -> None:
     assert diag.adicion_ya_comprometida is True
     _, _, sin_registrar = _adicion_con_rp("15477100", modificaciones=(previa,))
     assert sin_registrar.adicion_ya_comprometida is False
+
+
+def test_construir_constancia_modificacion_cubre_todas_las_ramas() -> None:
+    assert construir_constancia_modificacion(InformeSupervision()) == ""
+
+    inf_adicion = InformeSupervision(
+        adicion=Campo("1"),
+        prorroga=Campo("N/A"),
+        valor_actual=Campo("$15.477.100"),
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            tipo=TipoModificacion.ADICION_VALOR,
+            valor_modificacion=Decimal("5158907"),
+        ),
+    )
+    constancia = construir_constancia_modificacion(inf_adicion)
+    assert "Constancia histórica:" in constancia
+    assert "adición N.º 1" in constancia
+    assert "$5.158.907" in constancia
+    assert "$15.477.100" in constancia
+
+    inf_prorroga = InformeSupervision(
+        adicion=Campo("N/A"),
+        prorroga=Campo("1"),
+        fecha_terminacion=Campo("30/12/2026"),
+        valor_actual=Campo("N/A"),
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            tipo=TipoModificacion.PRORROGA_PLAZO,
+            dias_adicionales=12,
+        ),
+    )
+    constancia_p = construir_constancia_modificacion(inf_prorroga)
+    assert "prórroga N.º 1" in constancia_p
+    assert "12 días adicionales" in constancia_p
+    assert "30/12/2026" in constancia_p
+
+    inf_minima = InformeSupervision(
+        detalle_modificacion=DetalleJustificacionModificacion(
+            activa=True,
+            tipo=TipoModificacion.NINGUNA,
+        )
+    )
+    constancia_min = construir_constancia_modificacion(inf_minima)
+    assert constancia_min.startswith("Constancia histórica: se tramitó una modificación contractual.")

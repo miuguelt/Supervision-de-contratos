@@ -630,7 +630,11 @@ function conectarEventos() {
     });
   }
   elemento("boton-guardar").addEventListener("click", guardarInforme);
-  elemento("boton-generar").addEventListener("click", generarInforme);
+  elemento("boton-generar").addEventListener("click", () => generarInforme("final"));
+const btnGenerarAdicion = elemento("boton-generar-adicion");
+if (btnGenerarAdicion) {
+  btnGenerarAdicion.addEventListener("click", () => generarInforme("adicion"));
+}
   elemento("boton-anexo").addEventListener("click", descargarAnexo);
   elemento("informe-btn-items-xlsx")?.addEventListener("click", descargarItemsExcel);
   elemento("boton-ejemplo-precontractual").addEventListener("click", analizarEjemploPrecontractual);

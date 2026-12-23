@@ -117,25 +117,20 @@ def test_tipos_con_tablas_incluyen_los_documentos_de_ejecucion() -> None:
     assert requiere_tablas(TipoDocumento.ANTECEDENTES) is False
 
 
-def _muestra_por_contenido() -> list[tuple[str, ...]]:
-    """Rutas de ``doc/`` agrupadas por contenido, en un orden que no cambia entre procesos.
+def _rutas_de_muestra() -> tuple[str, ...]:
+    """Archivos de ``doc/``, uno por caso para que xdist los reparta entre procesos.
 
-    Cada grupo es un caso aparte para que xdist los reparta: en una sola prueba, el
-    reconocimiento óptico de toda la carpeta ocupaba casi todo el tiempo del push. Las copias
-    idénticas van juntas porque la lectura se guarda por huella y así se leen una vez.
+    En una sola prueba, el reconocimiento óptico de toda la carpeta ocupaba casi todo el tiempo
+    del push mientras los demás procesos esperaban.
     """
     if not os.path.isdir(CARPETA_MUESTRA):
-        return []
-    from app.servicios.huellas import sha256_archivo
+        return ()
     from app.servicios.ingesta import rutas_admitidas
 
-    grupos: dict[str, list[str]] = {}
-    for ruta in sorted(rutas_admitidas(CARPETA_MUESTRA)):
-        grupos.setdefault(sha256_archivo(ruta), []).append(ruta)
-    return [tuple(rutas) for rutas in grupos.values()]
+    return rutas_admitidas(CARPETA_MUESTRA)
 
 
-_MUESTRA = _muestra_por_contenido()
+_MUESTRA = _rutas_de_muestra()
 _TIPOS_OBLIGATORIOS = {
     "CO1_PCCNTR_10147763.pdf": TipoDocumento.CONTRATO,
     "CO1_PCCNTR_10147763_En ejecución.pdf": TipoDocumento.CONTRATO,
@@ -151,7 +146,7 @@ _TIPOS_SI_ESTAN = {
 
 @pytest.mark.skipif(not _MUESTRA, reason="No existe la carpeta doc/.")
 def test_la_muestra_conserva_los_archivos_que_se_verifican() -> None:
-    nombres = {os.path.basename(ruta) for rutas in _MUESTRA for ruta in rutas}
+    nombres = {os.path.basename(ruta) for ruta in _MUESTRA}
     assert len(nombres) >= 21
     assert _TIPOS_OBLIGATORIOS.keys() <= nombres
 
@@ -161,13 +156,12 @@ def test_la_muestra_conserva_los_archivos_que_se_verifican() -> None:
 def test_clasificacion_de_los_archivos_de_muestra_no_cambia(numero: int) -> None:
     from app.servicios.ingesta import clasificar_documentos
 
-    rutas = _MUESTRA[numero]
-    clasificados = {c.documento.nombre: c.tipo for c in clasificar_documentos(rutas)}
+    nombre = os.path.basename(_MUESTRA[numero])
+    (clasificado,) = clasificar_documentos((_MUESTRA[numero],))
 
-    assert clasificados.keys() == {os.path.basename(ruta) for ruta in rutas}
-    for nombre, tipo in clasificados.items():
-        esperado = (_TIPOS_OBLIGATORIOS | _TIPOS_SI_ESTAN).get(nombre, tipo)
-        assert tipo is esperado, nombre
+    assert clasificado.documento.nombre == nombre
+    esperado = (_TIPOS_OBLIGATORIOS | _TIPOS_SI_ESTAN).get(nombre)
+    assert esperado is None or clasificado.tipo is esperado, nombre
 
 
 def test_un_texto_sin_codigo_no_tiene_formato() -> None:

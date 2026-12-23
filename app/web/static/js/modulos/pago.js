@@ -60,6 +60,129 @@ function actualizarInsigniaMenu() {
   insignia.textContent = `${listos}/6`;
 }
 
+function renderizarFlujoRoles() {
+  const pasos = [
+    { codigo: "facturacion_proveedor", rol: "1 · Proveedor", accion: "Envía prefactura y emite factura electrónica exacta." },
+    { codigo: "validacion_siif", rol: "2 · Tú en SIIF", accion: "Verificas valor y póliza, luego apruebas o pides ajuste." },
+    { codigo: "ingreso_almacen", rol: "3 · Almacén", accion: "Recibe factura, GIL-F-010, contrato y oferta; emite notas." },
+    { codigo: "paquetes_secop", rol: "4 · Tú tras Almacén", accion: "Llenas GRF-F-087 y descargas el informe final GCCON-F-031." },
+    { codigo: "paquetes_secop", rol: "5 · Proveedor SECOP II", accion: "Sube FV_, GF_ y GC_ con tus soportes y las notas." },
+    { codigo: "solicitud_subdireccion", rol: "6 · Tú y Subdirector", accion: "Apruebas en SECOP II, llenas GRF-F-089 y radicas el pago." },
+  ];
+  const items = pasos
+    .map(
+      (p) => `
+      <li>
+        <button type="button" class="pago-flujo-paso ${hitoActivo === p.codigo ? "pago-flujo-paso--activo" : ""}" data-hito-codigo="${escaparHtml(p.codigo)}">
+          <span class="pago-flujo-paso__rol">${escaparHtml(p.rol)}</span>
+          <span class="pago-flujo-paso__accion">${escaparHtml(p.accion)}</span>
+        </button>
+      </li>`
+    )
+    .join("");
+  return `
+    <section class="tarjeta pago-flujo-roles region-prosa" aria-label="Quién actúa y en qué orden durante el pago">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h3>Quién actúa y en qué orden</h3>
+        </div>
+      </div>
+      <p class="prosa">Haz clic en cualquier etapa para ir directo a ese paso.</p>
+      <ol class="pago-flujo-lista">${items}</ol>
+    </section>`;
+}
+
+function renderizarVerificacionSiif() {
+  const rad = (datosPagos && datosPagos.estado_radicacion) || {};
+  const notaAdicion = rad.modificacion_activa
+    ? "<li><strong>Póliza modificatoria aprobada:</strong> si hubo adición o prórroga, confirma en SECOP II (<em>Conditions</em>) que el anexo modificatorio de la garantía ya esté en estado <em>Approved</em>, no <em>Pending</em>.</li>"
+    : "";
+  return `
+    <div class="pago-aviso-operativo pago-aviso-operativo--alerta region-prosa" role="note">
+      <h3>Verifica antes de aprobar en SIIF Nación</h3>
+      <p class="prosa">
+        No apruebes una factura si su valor total supera el valor vigente del contrato o el saldo del Registro Presupuestal (RP), aunque la diferencia sea de pocos pesos por redondeo.
+      </p>
+      <ul>
+        <li><strong>Si hay diferencia mayor a $1:</strong> pide al proveedor una <strong>Nota Crédito</strong> por el excedente o rechaza la factura en SIIF indicando el motivo para que la expida nuevamente por el valor exacto.</li>
+        <li><strong>Descarga el ZIP y el PDF DIAN:</strong> conserva el XML y el PDF de la factura aprobada para validar subtotal, IVA y la observación obligatoria <code>#$PCI;Contrato;correo#$</code>.</li>
+        ${notaAdicion}
+      </ul>
+    </div>`;
+}
+
+function renderizarDespuesDeAlmacen(clave) {
+  return `
+    <div class="pago-aviso-operativo region-prosa" role="note">
+      <h3>¿Qué debes hacer cuando Almacén emita las notas de entrada?</h3>
+      <p class="prosa">
+        No basta con esperar al contratista: él necesita tus soportes para poder armar y cargar <strong>FV_</strong>, <strong>GF_</strong> y <strong>GC_</strong> en SECOP II.
+      </p>
+      <ol>
+        <li>Registra el número, la fecha y el valor de cada nota de entrada en el formato <strong>GRF-F-087</strong> (Paso 4).</li>
+        <li>Descarga y firma el <strong>informe final / de pago (GCCON-F-031)</strong> con el valor vigente del contrato y la factura.</li>
+        <li>Envíale al contratista las notas de entrada, el <strong>GRF-F-087</strong>, el <strong>GCCON-F-031</strong> y el <strong>GIL-F-010</strong> firmado, y pídele que suba los tres PDF en SECOP II y te avise.</li>
+      </ol>
+      <div class="acciones" style="margin-top:0.55rem;">
+        <button type="button" class="boton boton--compacto" data-hito-codigo="paquetes_secop">Ir al Paso 4 (GRF-F-087 e informe final)</button>
+        <button type="button" class="boton boton--compacto" data-accion-pago="descargar-informe-final" data-clave-informe="${escaparHtml(clave)}">Descargar informe final (GCCON-F-031)</button>
+      </div>
+    </div>`;
+}
+
+function renderizarBloqueInformesGc(clave) {
+  const rad = (datosPagos && datosPagos.estado_radicacion) || {};
+  const hayModificacion = Boolean(rad.modificacion_activa);
+  const botonAdicion = hayModificacion
+    ? `<button type="button" class="boton" data-accion-pago="descargar-informe-adicion" data-clave-informe="${escaparHtml(clave)}">Descargar informe de adición (GCCON-F-031)</button>`
+    : "";
+  const textoModificacion = hayModificacion
+    ? `<p class="prosa">Este contrato tiene una modificación registrada. El <strong>informe final / de pago</strong> conserva el valor vigente y la garantía actualizada, e incluye solo una constancia histórica breve en la Sección 7 (sin la tabla de solicitud). Usa el <strong>informe de adición</strong> únicamente como soporte de la modificación.</p>`
+    : `<p class="prosa">El informe final / de pago (<strong>GCCON-F-031</strong>) se incluye dentro del paquete <strong>GC_</strong>. Entrégalo firmado al proveedor junto con las notas de entrada y el <strong>GRF-F-087</strong>.</p>`;
+  return `
+    <div class="pago-informes-bloque region-prosa">
+      <h3>Informes GCCON-F-031 para el paquete GC_</h3>
+      ${textoModificacion}
+      <p class="prosa">
+        <strong>¿Cuándo sube el proveedor FV_, GF_ y GC_?</strong> Solo después de que Almacén entregue las notas de entrada y tú le compartas esas notas, el <strong>GRF-F-087</strong> y el informe final firmado.
+      </p>
+      <div class="acciones">
+        <button type="button" class="boton boton--principal" data-accion-pago="descargar-informe-final" data-clave-informe="${escaparHtml(clave)}">Descargar informe final / de pago (GCCON-F-031)</button>
+        ${botonAdicion}
+      </div>
+    </div>`;
+}
+
+async function descargarInformeContrato(tipo) {
+  const clave = claveContratoActual();
+  if (!clave) return;
+  const esAdicion = tipo === "adicion";
+  const etiqueta = esAdicion ? "informe de adición" : "informe final / de pago";
+  mostrarAviso("aviso-pago", `Generando el ${etiqueta} (GCCON-F-031)…`);
+  try {
+    const resp = await fetch(
+      `/api/analisis/${encodeURIComponent(clave)}/informe.docx?tipo=${encodeURIComponent(tipo)}`,
+      { method: "POST" }
+    );
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const disp = resp.headers.get("Content-Disposition") || "";
+    const coinc = disp.match(/filename="([^"]+)"/);
+    const nombre = coinc
+      ? coinc[1]
+      : `${esAdicion ? "Informe de adicion" : "Informe final"} GCCON-F-031.docx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombre;
+    a.click();
+    URL.revokeObjectURL(url);
+    mostrarAviso("aviso-pago", `Se descargó el ${etiqueta}. Revísalo antes de firmarlo.`);
+  } catch (err) {
+    mostrarAviso("aviso-pago", `No se pudo descargar el ${etiqueta}: ${err.message}`, true);
+  }
+}
+
 export async function cargarPagos({ silencioso = false } = {}) {
   const clave = claveContratoActual();
   if (!clave) {
@@ -1019,13 +1142,16 @@ function renderizarContenidoHito(resumen, guia, prefacturaHtml = "") {
       <div class="acciones">
         <button type="button" class="boton boton--principal" data-accion-pago="guardar">Guardar y recalcular plazo</button>
         <a class="boton" href="https://validador.siifnacion.gov.co/auth/login" target="_blank" rel="noopener">Abrir validador SIIF Nación</a>
-      </div>`;
+      </div>
+      ${renderizarVerificacionSiif()}`;
   } else if (hitoActivo === "ingreso_almacen") {
     cuerpo = `
       ${renderizarFormularioGil010(tramite.acta_recibo, catalogos, pendientes.gil_f_010, clave, pagoId, noAplicaAlmacen)}
+      ${renderizarDespuesDeAlmacen(clave)}
       ${renderizarBloqueCorreo("Correo a Almacén (ingreso de bienes)", correos.almacen, "almacen")}`;
   } else if (hitoActivo === "paquetes_secop") {
     cuerpo = `
+      ${renderizarBloqueInformesGc(clave)}
       <h3>Lista de chequeo y ensamblado de paquetes SECOP II</h3>
       ${renderizarPaquetesSecop(resumen)}
       <h3 style="margin-top:1.2rem;">Formato GRF-F-087 — Relación de notas de entrada</h3>
@@ -1186,6 +1312,7 @@ export function pintarPagos() {
     ${renderizarPanelFaltantes(resumen, datosPagos.catalogos || {})}
     ${saldoHtml}
     ${renderizarPanelFormatosOficiales(resumen, claveActual)}
+    ${renderizarFlujoRoles()}
     <nav class="pago-hitos-nav" aria-label="Pasos del trámite de pago">${navHitos}</nav>
     ${renderizarContenidoHito(resumen, guiaActiva, prefacturaHtml)}
     <details class="pago-guia-contextual pago-config-detalle" style="margin-top:0.85rem;">
@@ -1390,6 +1517,8 @@ export function conectarEventosPagos() {
     else if (accion === "ir-entrega") mostrarVista("vista-entrega");
     else if (accion === "ir-garantias") irABloqueInforme("bloque-garantias");
     else if (accion === "ir-informe") irABloqueInforme("bloque-aspectos");
+    else if (accion === "descargar-informe-final") descargarInformeContrato("final");
+    else if (accion === "descargar-informe-adicion") descargarInformeContrato("adicion");
     else if (accion === "guardar") guardarPagoActual();
     else if (accion === "completar") completarDesdeExpediente();
     else if (accion === "descargar-todos") descargarTodosLosFormatos();

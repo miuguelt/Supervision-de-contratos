@@ -853,3 +853,106 @@
 .campo--por-confirmar :is(input, select, textarea) {
   border-color: var(--media);
 }
+
+/* Guía visual «Quién actúa y en qué orden» y tarjetas operativas del Paso 6. */
+.pago-flujo-roles {
+  margin-bottom: 1rem;
+  border-left: 4px solid var(--acento);
+}
+
+.pago-flujo-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  gap: 0.55rem;
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+}
+
+.pago-flujo-paso {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico, 6px);
+  background: var(--superficie-alterna);
+  color: var(--tinta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pago-flujo-paso:hover {
+  border-color: var(--acento);
+}
+
+.pago-flujo-paso--activo {
+  border-color: var(--acento);
+  background: var(--superficie);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+
+.pago-flujo-paso__rol {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--acento-fuerte, var(--acento));
+}
+
+.pago-flujo-paso__accion {
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--tinta);
+}
+
+.pago-aviso-operativo {
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--borde);
+  border-left: 4px solid var(--acento);
+  border-radius: var(--radio-chico, 6px);
+  background: var(--superficie-alterna);
+}
+
+.pago-aviso-operativo--alerta {
+  border-left-color: var(--media);
+}
+
+.pago-aviso-operativo h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.96rem;
+}
+
+.pago-aviso-operativo .prosa {
+  margin: 0.3rem 0;
+  font-size: 0.9rem;
+}
+
+.pago-aviso-operativo ol,
+.pago-aviso-operativo ul {
+  margin: 0.35rem 0 0.25rem;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.pago-informes-bloque {
+  margin: 0.85rem 0 1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico, 6px);
+  background: var(--superficie-alterna);
+}
+
+.pago-informes-bloque h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.96rem;
+}
+
+.pago-informes-bloque .prosa {
+  margin: 0 0 0.65rem;
+  font-size: 0.9rem;
+}

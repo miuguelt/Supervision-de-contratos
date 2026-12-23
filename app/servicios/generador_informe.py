@@ -51,6 +51,7 @@ from app.dominio.modelos import (
 from app.dominio.modificaciones import (
     BloqueJustificacion,
     construir_bloque_justificacion,
+    construir_constancia_modificacion,
 )
 from app.dominio.normalizacion import (
     a_decimal,
@@ -91,18 +92,20 @@ def generar_informe(
     ruta_salida: str,
     ruta_plantilla: str = PLANTILLA_PREDETERMINADA,
     advertencias: Sequence[AdvertenciaModificacion] = (),
+    modo_seccion_7: str = "completa",
 ) -> ResultadoGeneracion:
     """Escribe el informe de supervisión en formato Word sobre la plantilla del SENA.
 
     ``advertencias`` son las que la bitácora de la Sección 7 tiene vigentes o aceptadas con
     nota: entran como constancia al final de la justificación, para que el documento diga lo
-    que el análisis encontró en lugar de callarlo.
+    que el análisis encontró en lugar de callarlo. Con ``modo_seccion_7="final"``, la
+    Sección 7 imprime una constancia histórica breve sin la tabla de solicitud de adición.
     """
     documento = docx.Document(ruta_plantilla)
 
     _marcar_clasificacion(documento, informe.clasificacion)
     _llenar_tablas(documento, informe)
-    _reemplazar_marcas(documento, informe, advertencias)
+    _reemplazar_marcas(documento, informe, advertencias, modo_seccion_7=modo_seccion_7)
 
     os.makedirs(os.path.dirname(os.path.abspath(ruta_salida)), exist_ok=True)
     documento.save(ruta_salida)
@@ -427,6 +430,8 @@ def _reemplazar_marcas(
     documento,
     informe: InformeSupervision,
     advertencias: Sequence[AdvertenciaModificacion] = (),
+    *,
+    modo_seccion_7: str = "completa",
 ) -> None:
     sencillas = {
         "{{TITULO}}": (informe.titulo, EstadoResaltado.NINGUNO),
@@ -450,9 +455,12 @@ def _reemplazar_marcas(
     for parrafo in list(documento.paragraphs):
         marca = parrafo.text.strip()
         if marca == "{{JUSTIFICACION}}" and informe.detalle_modificacion.activa:
-            _escribir_justificacion_modificacion(
-                documento, parrafo, informe, advertencias
-            )
+            if modo_seccion_7 == "final":
+                escribir_parrafo(parrafo, construir_constancia_modificacion(informe))
+            else:
+                _escribir_justificacion_modificacion(
+                    documento, parrafo, informe, advertencias
+                )
         elif marca in sencillas:
             bruto, estado_res = sencillas[marca]
             texto, resaltar = texto_o_pendiente(bruto)

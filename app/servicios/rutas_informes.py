@@ -103,7 +103,12 @@ def crear_router_informes(
         }
 
     @router.post("/api/analisis/{clave}/informe.docx")
-    def descargar_informe(clave: str) -> FileResponse:
+    def descargar_informe(clave: str, tipo: str | None = None) -> FileResponse:
+        if tipo is not None and tipo not in ("final", "adicion"):
+            raise HTTPException(
+                status_code=400,
+                detail="Tipo de informe no reconocido. Use 'final' o 'adicion'.",
+            )
         guardado = buscar_analisis(clave)
         leido = guardado.informe.garantias
         expediente_poliza, informe_poliza, poliza_actualizada = sincronizar_polizas_si_faltantes(
@@ -120,13 +125,23 @@ def crear_router_informes(
                 guardado.informe = informe_final
                 guardado.hallazgos = evaluar(contexto_guardado(guardado, expediente_enriquecido, informe_final))
                 persistir(guardado)
-        nombre = f"Informe de supervision {guardado.numero_proceso or clave}.docx".replace("/", "-")
+        base = (guardado.numero_proceso or clave).replace("/", "-")
+        if tipo == "final":
+            nombre = f"Informe final GCCON-F-031 {base}.docx"
+            modo_seccion_7 = "final"
+        elif tipo == "adicion":
+            nombre = f"Informe de adicion GCCON-F-031 {base}.docx"
+            modo_seccion_7 = "completa"
+        else:
+            nombre = f"Informe de supervision {base}.docx"
+            modo_seccion_7 = "completa"
         carpeta = guardado.metadatos.get("carpeta") or clave
         destino = obtener_expedientes().ruta_salida(carpeta, nombre)
         resultado = generar_informe(
             guardado.informe, destino,
             ruta_plantilla=obtener_configuracion().ruta_plantilla,
             advertencias=guardado.bitacora.advertencias,
+            modo_seccion_7=modo_seccion_7,
         )
         repositorio, _ = obtener_repositorio()
         sincronizar_respaldos(repositorio, crear_instantanea_zip=False)

@@ -213,6 +213,7 @@ def _serializar_gestion(
         "hallazgos_altos": hallazgos_altos,
         "elementos_entrega_total": len(getattr(guardado.verificacion_entrega, "elementos", ()) or ()),
         "recibidas_activas": len(recibidas_ent),
+        "modificacion_activa": bool(detalle_mod is not None and detalle_mod.activa),
         "modificacion_formalizada": bool(
             detalle_mod is not None
             and detalle_mod.activa
