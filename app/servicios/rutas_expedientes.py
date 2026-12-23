@@ -271,6 +271,10 @@ def crear_router_expedientes(
             except RepositorioNoDisponible as error:
                 clave = memoria.guardar(guardado)
                 aviso = str(error)
+        from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
+        gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
             "analisis": clave, "carpeta": carpeta_final,
             "documentos": resumen_clasificados(clasificados),
@@ -284,12 +288,12 @@ def crear_router_expedientes(
             "referencias": {str(n): a_dict(v) for n, v in resultado.referencias.items()},
             "expediente": a_dict(resultado.expediente),
             "modalidad_legible": nombre_modalidad(resultado.expediente.modalidad),
-            "informe": a_dict(guardado.informe), "hallazgos": a_dict(resultado.hallazgos),
+            "informe": a_dict(guardado.informe),
+            "hallazgos": serializar_hallazgos(resultado.hallazgos, guardado.metadatos),
             "sintesis": resultado.sintesis,
-            "conteo_severidad": resultado.conteo_por_severidad(),
-            "conteo_perspectiva": resultado.conteo_por_perspectiva(),
+            **resumen_hallazgos(resultado.hallazgos, guardado.metadatos),
             "pendientes": list(guardado.informe.pendientes()),
-            "cobertura": calcular_cobertura(resultado.expediente, guardado.informe, resultado.hallazgos),
+            "cobertura": calcular_cobertura(resultado.expediente, guardado.informe, resultado.hallazgos, gestion=gestion),
             **respuesta_bitacora(guardado),
         }
 

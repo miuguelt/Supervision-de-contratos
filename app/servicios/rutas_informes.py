@@ -187,13 +187,17 @@ def crear_router_informes(
             except RepositorioNoDisponible as error:
                 obtener_memoria().guardar(guardado)
                 aviso = str(error)
+        from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
+        gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso,
-            "informe": a_dict(informe), "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos),
-            "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "informe": a_dict(informe),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "pendientes": list(informe.pendientes()),
-            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos),
+            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos, gestion=gestion),
         }
 
     @router.post("/api/analisis/{clave}/informe.docx")
@@ -277,6 +281,8 @@ def crear_router_informes(
         nombre = f"Anexo de analisis {guardado.numero_proceso or clave}.docx".replace("/", "-")
         carpeta = guardado.metadatos.get("carpeta") or clave
         destino = obtener_expedientes().ruta_salida(carpeta, nombre)
+        from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+
         ruta = generar_anexo(
             guardado.expediente, guardado.hallazgos, destino,
             sintesis=guardado.sintesis,
@@ -288,6 +294,7 @@ def crear_router_informes(
                 guardado.informe, guardado.informe.detalle_modificacion,
                 date.today(), advertencias=guardado.bitacora.advertencias,
             ),
+            gestion_hallazgos=cargar_gestion_desde_metadatos(guardado.metadatos),
         )
         repositorio, _ = obtener_repositorio()
         sincronizar_respaldos(repositorio, crear_instantanea_zip=False)

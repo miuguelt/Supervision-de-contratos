@@ -10,8 +10,14 @@ el supervisor necesita es saber qué corregir, no leer ocho veces lo mismo.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping
 
 from app.dominio.fuentes_documentales import EstadoFuente, faltantes
+from app.dominio.guias_hallazgos import (
+    RegistroGestionHallazgo,
+    conteo_severidad_efectivo,
+    esta_resuelto,
+)
 from app.dominio.modelos import (
     Certeza,
     EstadoTramiteModificacion,
@@ -37,6 +43,7 @@ class Recomendacion:
     casos: int
     por_verificar: bool
     acciones_adicionales: tuple[str, ...] = ()
+    casos_resueltos: int = 0
 
 
 @dataclass(frozen=True)
@@ -59,20 +66,23 @@ class PlanAccion:
     recomendaciones: tuple[Recomendacion, ...]
     semaforo_juridico: tuple[CriterioDecisionJuridica, ...] = ()
     riesgos_sancion: tuple[RiesgoSancion, ...] = ()
+    urgentes_pendientes: int = 0
+    hallazgos_resueltos: int = 0
 
     @property
     def listo_para_firmar(self) -> bool:
-        """El informe puede firmarse cuando no faltan documentos ni hay hallazgos altos."""
-        return not self.documentos_faltantes and not any(
-            r.severidad is Severidad.ALTA for r in self.recomendaciones
-        )
+        """El informe puede firmarse cuando no faltan documentos ni hay hallazgos altos pendientes."""
+        return not self.documentos_faltantes and self.urgentes_pendientes == 0
 
 
-def recomendaciones(hallazgos: tuple[Hallazgo, ...]) -> tuple[Recomendacion, ...]:
+def recomendaciones(
+    hallazgos: tuple[Hallazgo, ...],
+    gestion: Mapping[str, RegistroGestionHallazgo] | None = None,
+) -> tuple[Recomendacion, ...]:
     """Agrupa los hallazgos por regla y los ordena de más a menos urgente.
 
-    Dentro de una regla manda la severidad más alta de sus casos, conservando también las
-    demás recomendaciones distintas como acciones adicionales para no ocultar advertencias.
+    Dentro de una regla manda la severidad más alta de sus casos pendientes (o de todos si
+    ya se resolvieron), conservando también las demás recomendaciones distintas.
     """
     grupos: dict[str, list[Hallazgo]] = {}
     for item in hallazgos:
@@ -81,7 +91,9 @@ def recomendaciones(hallazgos: tuple[Hallazgo, ...]) -> tuple[Recomendacion, ...
 
     resultado: list[Recomendacion] = []
     for regla, casos in grupos.items():
-        ordenados = sorted(casos, key=lambda h: ORDEN_SEVERIDAD[h.severidad])
+        pendientes = [h for h in casos if not esta_resuelto(h, gestion)]
+        base_orden = pendientes if pendientes else casos
+        ordenados = sorted(base_orden, key=lambda h: ORDEN_SEVERIDAD[h.severidad])
         principal = ordenados[0]
         distintas = list(dict.fromkeys(h.recomendacion.strip() for h in ordenados))
         adicionales = tuple(a for a in distintas[1:])
@@ -92,11 +104,12 @@ def recomendaciones(hallazgos: tuple[Hallazgo, ...]) -> tuple[Recomendacion, ...
                 titulo=principal.titulo,
                 accion=principal.recomendacion,
                 casos=len(casos),
-                por_verificar=all(h.certeza is Certeza.SIN_VERIFICAR for h in casos),
+                por_verificar=all(h.certeza is Certeza.SIN_VERIFICAR for h in base_orden),
                 acciones_adicionales=adicionales,
+                casos_resueltos=len(casos) - len(pendientes),
             )
         )
-    resultado.sort(key=lambda r: (ORDEN_SEVERIDAD[r.severidad], -r.casos, r.regla))
+    resultado.sort(key=lambda r: (ORDEN_SEVERIDAD[r.severidad], -(r.casos - r.casos_resueltos), -r.casos, r.regla))
     return tuple(resultado)
 
 
@@ -108,13 +121,15 @@ def _criterio_desde_hallazgos(
     *,
     pendiente_si_aplica: tuple[bool, str, str] | None = None,
     texto_viable: tuple[str, str],
+    gestion: Mapping[str, RegistroGestionHallazgo] | None = None,
 ) -> CriterioDecisionJuridica:
     relacionados = sorted(
         (h for h in hallazgos if h.regla in reglas),
         key=lambda h: ORDEN_SEVERIDAD[h.severidad],
     )
     reglas_usadas = tuple(dict.fromkeys(h.regla for h in relacionados))
-    altos = [h for h in relacionados if h.severidad is Severidad.ALTA]
+    pendientes = [h for h in relacionados if not esta_resuelto(h, gestion)]
+    altos = [h for h in pendientes if h.severidad is Severidad.ALTA]
     if altos:
         return CriterioDecisionJuridica(
             identificador=identificador,
@@ -135,7 +150,7 @@ def _criterio_desde_hallazgos(
         )
     medios = [
         h
-        for h in relacionados
+        for h in pendientes
         if h.severidad is Severidad.MEDIA or h.certeza is Certeza.SIN_VERIFICAR
     ]
     if medios:
@@ -161,6 +176,7 @@ def evaluar_semaforo_juridico(
     hallazgos: tuple[Hallazgo, ...],
     expediente: Expediente | None = None,
     informe: InformeSupervision | None = None,
+    gestion: Mapping[str, RegistroGestionHallazgo] | None = None,
 ) -> tuple[CriterioDecisionJuridica, ...]:
     """Resume el criterio jurídico del expediente en cinco decisiones clave de supervisión."""
     reglas_activas = {h.regla for h in hallazgos}
@@ -194,6 +210,7 @@ def evaluar_semaforo_juridico(
             "Respaldo presupuestal, fechas y requisitos habilitantes de ejecución sin bloqueos legales.",
             "Mantener vigilancia sobre plazos, pólizas y obligaciones del contrato.",
         ),
+        gestion=gestion,
     )
 
     criterio_pago = _criterio_desde_hallazgos(
@@ -210,6 +227,7 @@ def evaluar_semaforo_juridico(
             "Soportes tributarios, antecedentes y avance financiero consistentes para trámite de pago.",
             "Confirmar recibo a satisfacción y publicar los soportes en el Ítem 7 del SECOP II.",
         ),
+        gestion=gestion,
     )
 
     criterio_modificacion = _criterio_desde_hallazgos(
@@ -226,6 +244,7 @@ def evaluar_semaforo_juridico(
             "La modificación proyectada cumple tope legal del 50 %, motivación y coherencia contractual.",
             "Tramitar el otrosí en SECOP II y exigir el certificado modificatorio de garantías.",
         ),
+        gestion=gestion,
     )
 
     criterio_sancionatorio = _criterio_desde_hallazgos(
@@ -237,6 +256,7 @@ def evaluar_semaforo_juridico(
             "No se evidencian retrasos, entregas fuera de plazo ni contradicciones con multas.",
             "En caso de retardo futuro, requerir por escrito oportunamente antes de remitir al ordenador del gasto.",
         ),
+        gestion=gestion,
     )
 
     criterio_liquidacion = _criterio_desde_hallazgos(
@@ -248,6 +268,7 @@ def evaluar_semaforo_juridico(
             "El plazo contractual y las condiciones de cierre archivístico no registran alertas vencidas.",
             "Al finalizar el plazo, suscribir acta de recibo final, liberar saldos del RP y tramitar liquidación.",
         ),
+        gestion=gestion,
     )
 
     return (
@@ -264,11 +285,16 @@ def plan_de_accion(
     estados: tuple[EstadoFuente, ...],
     expediente: Expediente | None = None,
     informe: InformeSupervision | None = None,
+    gestion: Mapping[str, RegistroGestionHallazgo] | None = None,
 ) -> PlanAccion:
     """Arma el plan a partir de los hallazgos, la cobertura, el semáforo y la prevención."""
+    efectivos = conteo_severidad_efectivo(hallazgos, gestion)
+    resueltos = sum(1 for item in hallazgos if esta_resuelto(item, gestion))
     return PlanAccion(
         documentos_faltantes=faltantes(estados),
-        recomendaciones=recomendaciones(hallazgos),
-        semaforo_juridico=evaluar_semaforo_juridico(hallazgos, expediente, informe),
+        recomendaciones=recomendaciones(hallazgos, gestion),
+        semaforo_juridico=evaluar_semaforo_juridico(hallazgos, expediente, informe, gestion),
         riesgos_sancion=evaluar_riesgos_sancion(hallazgos, estados, expediente, informe),
+        urgentes_pendientes=efectivos[Severidad.ALTA.value],
+        hallazgos_resueltos=resueltos,
     )

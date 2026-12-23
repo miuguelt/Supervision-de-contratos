@@ -1128,18 +1128,25 @@ def _fuente_a_dict(fuente) -> dict[str, Any]:
 
 
 def _cobertura(
-    expediente: Expediente, informe: InformeSupervision, hallazgos: tuple = ()
+    expediente: Expediente,
+    informe: InformeSupervision,
+    hallazgos: tuple = (),
+    gestion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Estado de cada fuente y, por cada campo pendiente, dónde conseguir el dato."""
+    from app.dominio.guias_hallazgos import guia_a_dict, guia_de_regla
+
     estados = cobertura(expediente, informe)
     pendientes = {}
     for rotulo in informe.pendientes():
         fuente = fuente_de_campo(rotulo)
         pendientes[rotulo] = _fuente_a_dict(fuente) if fuente else None
-    plan = plan_de_accion(hallazgos, estados, expediente, informe)
+    plan = plan_de_accion(hallazgos, estados, expediente, informe, gestion=gestion)
     return {
         "plan_accion": {
             "listo_para_firmar": plan.listo_para_firmar,
+            "urgentes_pendientes": plan.urgentes_pendientes,
+            "hallazgos_resueltos": plan.hallazgos_resueltos,
             "documentos_faltantes": [
                 {**_fuente_a_dict(e.fuente), "campos_pendientes": list(e.campos_pendientes)}
                 for e in plan.documentos_faltantes
@@ -1151,8 +1158,10 @@ def _cobertura(
                     "titulo": rec.titulo,
                     "accion": rec.accion,
                     "casos": rec.casos,
+                    "casos_resueltos": rec.casos_resueltos,
                     "por_verificar": rec.por_verificar,
                     "acciones_adicionales": list(rec.acciones_adicionales),
+                    "guia": guia_a_dict(guia_de_regla(rec.regla)),
                 }
                 for rec in plan.recomendaciones
             ],
@@ -1825,17 +1834,20 @@ def _respuesta_garantia_actualizada(
     guardado.hallazgos = hallazgos
     guardado.metadatos["estado"] = "informe_guardado"
     aviso = _persistir(guardado)
+    from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+    from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
+    gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
     return {
         "analisis": guardado.identificador,
         "aviso_persistencia": aviso,
         "garantia": a_dict(actualizada),
         "expediente": a_dict(expediente_enriquecido),
         "informe": a_dict(informe_actualizado),
-        "hallazgos": a_dict(hallazgos),
-        "conteo_severidad": resumen(hallazgos),
-        "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+        "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+        **resumen_hallazgos(hallazgos, guardado.metadatos),
         "pendientes": list(informe_actualizado.pendientes()),
-        "cobertura": _cobertura(expediente_enriquecido, informe_actualizado, hallazgos),
+        "cobertura": _cobertura(expediente_enriquecido, informe_actualizado, hallazgos, gestion=gestion),
     }
 
 

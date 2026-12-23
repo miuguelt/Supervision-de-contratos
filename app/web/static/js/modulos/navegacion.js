@@ -7,7 +7,7 @@ import { cargarAutorizacionPago } from "./autorizacion_pago.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
 import { abrirFormatoPago, cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
-import { pintarHallazgos } from "./hallazgos.js";
+import { pintarFranjaHallazgoActivo, pintarHallazgos } from "./hallazgos.js";
 import { cancelarAutoguardado, marcarCambiosSinGuardar, normalizarTextoSimple } from "./informe.js";
 import { cerrarVisor } from "./visor.js";
 
@@ -242,6 +242,7 @@ export function mostrarVista(idVista, { actualizarHash = true } = {}) {
   cerrarMenuMovil();
   mostrarAvisoMenu("");
   actualizarCopilotoContrato();
+  pintarFranjaHallazgoActivo();
   window.scrollTo({ top: 0, behavior: "auto" });
   cargarDatosDeVistaActiva();
 }
@@ -691,7 +692,13 @@ export async function iniciarNuevoContrato() {
   estado.bloqueInformeActivo = "";
   estado.filtroHallazgosTexto = "";
   estado.filtroHallazgosCerteza = "";
+  estado.filtroHallazgosTipoCorreccion = "";
+  estado.filtroHallazgosDestino = "";
+  estado.filtroHallazgosGestion = "";
+  estado.hallazgoActivo = null;
+  estado.hallazgoActivoResuelto = false;
   estado.filtroObligacionesTexto = "";
+  pintarFranjaHallazgoActivo();
   estado.entrega = null;
   estado.filtroEntrega = "todos";
   pintarEntrega();

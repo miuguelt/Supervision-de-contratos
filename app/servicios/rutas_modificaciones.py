@@ -239,12 +239,17 @@ def crear_router_modificaciones(
         tramite = preparar_tramite(
             expediente_enriquecido, actualizado, detalle_completo, fecha_corte, diagnostico, advertencias
         )
+        from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
+        gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso,
-            "informe": a_dict(actualizado), "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos), "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "informe": a_dict(actualizado),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "pendientes": list(actualizado.pendientes()),
-            "cobertura": calcular_cobertura(expediente_enriquecido, actualizado, hallazgos),
+            "cobertura": calcular_cobertura(expediente_enriquecido, actualizado, hallazgos, gestion=gestion),
             "cambios": a_dict(cambios), "diagnostico": a_dict(diagnostico), "tramite": a_dict(tramite),
             **respuesta_bitacora(guardado),
         }

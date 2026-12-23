@@ -8,7 +8,7 @@ import { pintarPlanAccion } from "./analizar.js";
 import { cargarSalud, fuenteDeCampo, pintarFuentes } from "./api.js";
 import { actualizarDashboardDetalle, actualizarIndicesInforme, actualizarPanelResumen, actualizarResumenMenu, actualizarRevisionPrevia, cargarHistorico } from "./dashboard.js";
 import { CAMPOS_LARGOS, CLASIFICACIONES, ROTULOS_GENERALES, crearEnlaceDescarga, descargar, elemento, estado, fechaYHora, formatearBytes, formatearPesos, mostrarAviso, nombreArchivoDeFuente, pedir, plural, texto, urlArchivoExpediente, urlArchivoModificacion } from "./estado.js";
-import { pintarHallazgos } from "./hallazgos.js";
+import { pintarHallazgos, verificarResolucionHallazgoActivo } from "./hallazgos.js";
 import { abrirVisor, asegurarDocumentoVisual, copiarAlPortapapeles } from "./visor.js";
 
 let temporizadorAutoguardado = null;
@@ -54,11 +54,14 @@ async function autoguardarInforme(claveObjetivo) {
     });
     if (estado.analisis !== claveObjetivo) return;
     estado.hallazgos = datos.hallazgos || [];
-    const conteo = datos.conteo_severidad || {};
+    const conteo = datos.conteo_efectivo || datos.conteo_severidad || {};
     texto(elemento("conteo-alta"), conteo.alta || 0);
     texto(elemento("conteo-media"), conteo.media || 0);
     texto(elemento("conteo-informativa"), conteo.informativa || 0);
     estado.cobertura = datos.cobertura || estado.cobertura;
+    pintarHallazgos();
+    pintarPlanAccion(estado.cobertura);
+    verificarResolucionHallazgoActivo(estado.hallazgos);
     if (versionEdicionInforme === versionInicio) {
       marcarCambiosSinGuardar(false);
       mostrarAviso("aviso-informe", "Cambios guardados automáticamente.");
@@ -1829,11 +1832,12 @@ export async function guardarInforme() {
     });
     sincronizarInformeGuardado(datos);
     estado.hallazgos = datos.hallazgos || [];
-    const conteo = datos.conteo_severidad || {};
+    const conteo = datos.conteo_efectivo || datos.conteo_severidad || {};
     texto(elemento("conteo-alta"), conteo.alta || 0);
     texto(elemento("conteo-media"), conteo.media || 0);
     texto(elemento("conteo-informativa"), conteo.informativa || 0);
     estado.cobertura = datos.cobertura || estado.cobertura;
+    verificarResolucionHallazgoActivo(estado.hallazgos);
     pintarFuentes();
     pintarPlanAccion(estado.cobertura);
     pintarHallazgos();
@@ -3663,11 +3667,12 @@ export async function aplicarModificacionAlInforme({ descargarWord = false, mens
     });
     sincronizarInformeGuardado(datos);
     estado.hallazgos = datos.hallazgos || [];
-    const conteo = datos.conteo_severidad || {};
+    const conteo = datos.conteo_efectivo || datos.conteo_severidad || {};
     texto(elemento("conteo-alta"), conteo.alta || 0);
     texto(elemento("conteo-media"), conteo.media || 0);
     texto(elemento("conteo-informativa"), conteo.informativa || 0);
     estado.cobertura = datos.cobertura || estado.cobertura;
+    verificarResolucionHallazgoActivo(estado.hallazgos);
     pintarFuentes();
     pintarPlanAccion(estado.cobertura);
     pintarHallazgos();

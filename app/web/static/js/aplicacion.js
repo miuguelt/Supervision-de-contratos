@@ -9,7 +9,7 @@ import { conectarEventosAutorizacionPago } from "./modulos/autorizacion_pago.js"
 import { conectarEventosEntrega } from "./modulos/entrega.js";
 import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
-import { pintarHallazgos } from "./modulos/hallazgos.js";
+import { cerrarFranjaHallazgoActivo, irASiguienteHallazgoPendiente, pintarHallazgos } from "./modulos/hallazgos.js";
 import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, descargarItemsExcel, exportarExcelModificacion, extraerArchivosExcelModificacion, formalizarModificacionEnContrato, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
 import { abrirMenuMovil, abrirModalApp, activarBloqueInforme, activarTabGuia, actualizarBuscadorNavegacion, actualizarSeccionActivaPorScroll, alternarBloquesInforme, alternarMenuCuenta, alternarPopoverBuscador, alternarSeccion, alternarSubindiceInforme, cargarDatosDeVistaActiva, cerrarBuscadorNavegacion, cerrarMenuCuenta, cerrarMenuMovil, cerrarModalApp, cerrarPopoverBuscador, consultaEscritorioMenu, contraerTodasLasSecciones, expandirTodasLasSecciones, inicializarSidebarColapsable, iniciarNuevoContrato, irABloqueInforme, mostrarAvisoMenu, mostrarVista, navegarASeccion, obtenerIndiceResultadoBuscador, resaltarNodoTemporal, resaltarResultadoBuscador, sincronizarAccesibilidadMenu } from "./modulos/navegacion.js";
 import { abrirVisor, actualizarVisor, actualizarZoomImagen, cambiarPestanaVisor, cerrarVisor, copiarAlPortapapeles, ejecutarBusquedaVisor, limpiarBusquedaVisor, moverCoincidenciaVisor, textoCompletoVista, textoDePaginaVista } from "./modulos/visor.js";
@@ -557,12 +557,60 @@ function conectarEventos() {
       pintarHallazgos();
     });
   }
+  const filtroTipoCorr = elemento("filtro-tipo-correccion");
+  if (filtroTipoCorr) {
+    filtroTipoCorr.addEventListener("change", () => {
+      estado.filtroHallazgosTipoCorreccion = filtroTipoCorr.value;
+      pintarHallazgos();
+    });
+  }
+  const filtroDestHallazgos = elemento("filtro-destino-hallazgos");
+  if (filtroDestHallazgos) {
+    filtroDestHallazgos.addEventListener("change", () => {
+      estado.filtroHallazgosDestino = filtroDestHallazgos.value;
+      pintarHallazgos();
+    });
+  }
+  const filtroGestHallazgos = elemento("filtro-gestion-hallazgos");
+  if (filtroGestHallazgos) {
+    filtroGestHallazgos.addEventListener("change", () => {
+      estado.filtroHallazgosGestion = filtroGestHallazgos.value;
+      pintarHallazgos();
+    });
+  }
+  const toggleAgrupar = elemento("toggle-agrupar-hallazgos");
+  if (toggleAgrupar) {
+    toggleAgrupar.addEventListener("change", () => {
+      estado.agruparHallazgosPorRegla = toggleAgrupar.checked;
+      pintarHallazgos();
+    });
+  }
+  const btnFranjaVolver = elemento("franja-hallazgo-volver");
+  if (btnFranjaVolver) {
+    btnFranjaVolver.addEventListener("click", () => {
+      navegarASeccion("seccion-hallazgos");
+    });
+  }
+  const btnFranjaSiguiente = elemento("franja-hallazgo-siguiente");
+  if (btnFranjaSiguiente) {
+    btnFranjaSiguiente.addEventListener("click", irASiguienteHallazgoPendiente);
+  }
+  const btnFranjaCerrar = elemento("franja-hallazgo-cerrar");
+  if (btnFranjaCerrar) {
+    btnFranjaCerrar.addEventListener("click", cerrarFranjaHallazgoActivo);
+  }
   const btnLimpiarHallazgos = elemento("boton-limpiar-filtros-hallazgos");
   if (btnLimpiarHallazgos) {
     btnLimpiarHallazgos.addEventListener("click", () => {
       estado.filtroHallazgosTexto = "";
       estado.filtroHallazgosCerteza = "";
+      estado.filtroHallazgosTipoCorreccion = "";
+      estado.filtroHallazgosDestino = "";
+      estado.filtroHallazgosGestion = "";
       if (filtroTextoHallazgos) filtroTextoHallazgos.value = "";
+      if (filtroTipoCorr) filtroTipoCorr.value = "";
+      if (filtroDestHallazgos) filtroDestHallazgos.value = "";
+      if (filtroGestHallazgos) filtroGestHallazgos.value = "";
       elemento("filtro-perspectiva").value = "";
       elemento("filtro-severidad").value = "";
       pintarHallazgos();

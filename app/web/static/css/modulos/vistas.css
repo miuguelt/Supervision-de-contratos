@@ -617,6 +617,203 @@
   border-block-start: 1px solid color-mix(in srgb, var(--borde) 65%, transparent);
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
 }
+
+.filtros-rapidos__agrupar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--tinta-suave);
+  cursor: pointer;
+}
+
+.hallazgo--resuelto {
+  opacity: 0.82;
+  border-style: dashed;
+}
+
+.hallazgo__tipo,
+.hallazgo__estado-gestion {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--tinta-suave);
+}
+
+.hallazgo__tipo--en_app {
+  border-color: color-mix(in srgb, var(--acento) 45%, var(--borde));
+  color: var(--acento-fuerte);
+}
+
+.hallazgo__tipo--subir_soporte {
+  border-color: color-mix(in srgb, var(--media) 45%, var(--borde));
+  color: var(--media);
+}
+
+.hallazgo__tipo--tramite_externo {
+  border-color: color-mix(in srgb, var(--alta) 35%, var(--borde));
+  color: var(--tinta);
+}
+
+.hallazgo__estado-gestion--atendido,
+.hallazgo__estado-gestion--justificado {
+  border-color: color-mix(in srgb, var(--informativa) 45%, var(--borde));
+  background: var(--informativa-fondo);
+  color: var(--informativa);
+}
+
+.hallazgo__donde {
+  margin-block: 0.45rem 0;
+  font-size: 0.92rem;
+}
+
+.hallazgo__guia {
+  margin-block-start: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--borde) 80%, transparent);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+}
+
+.hallazgo__guia-resumen {
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  color: var(--acento-fuerte);
+}
+
+.hallazgo__guia-cuerpo {
+  margin-block-start: 0.45rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.hallazgo__pasos {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.92rem;
+}
+
+.hallazgo__enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.2rem;
+}
+
+.hallazgo__gestion {
+  margin-block-start: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hallazgo__gestion-nota {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.88rem;
+  background: var(--superficie);
+  color: var(--tinta);
+}
+
+.hallazgo__nota-guardada {
+  margin-block: 0.35rem 0;
+  font-size: 0.86rem;
+  color: var(--tinta-suave);
+}
+
+.hallazgo-grupo-fila {
+  margin-block-start: -0.45rem;
+}
+
+.hallazgo-grupo {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--borde);
+}
+
+.hallazgo-grupo__resumen {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  cursor: pointer;
+  margin-block-end: 0.45rem;
+}
+
+.hallazgo-grupo__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.franja-hallazgo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.8rem 1rem;
+  margin-block-end: var(--paso-1);
+  border: 1px solid color-mix(in srgb, var(--acento) 45%, var(--borde));
+  border-radius: var(--radio);
+  background: #e6f2f6;
+}
+
+.franja-hallazgo--resuelto {
+  border-color: color-mix(in srgb, var(--informativa) 45%, var(--borde));
+  background: var(--informativa-fondo);
+}
+
+.franja-hallazgo__contenido {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+}
+
+.franja-hallazgo__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.franja-hallazgo__titulo {
+  font-size: 0.96rem;
+}
+
+.franja-hallazgo__estado {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+}
+
+.franja-hallazgo__pasos {
+  margin-block: 0.3rem 0;
+  font-size: 0.9rem;
+}
+
+.franja-hallazgo__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 

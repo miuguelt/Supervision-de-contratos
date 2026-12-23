@@ -233,6 +233,23 @@
       </div>
     </aside>
 
+    <!-- FRANJA CONTEXTUAL DE HALLAZGO EN CORRECCIÓN -->
+    <aside class="franja-hallazgo region-prosa" id="franja-hallazgo-activo" aria-label="Hallazgo en corrección" hidden>
+      <div class="franja-hallazgo__contenido">
+        <div class="franja-hallazgo__cabeza">
+          <span class="hallazgo__regla" id="franja-hallazgo-regla"></span>
+          <strong class="franja-hallazgo__titulo" id="franja-hallazgo-titulo"></strong>
+          <span class="franja-hallazgo__estado" id="franja-hallazgo-estado">En corrección</span>
+        </div>
+        <p class="prosa franja-hallazgo__pasos" id="franja-hallazgo-pasos"></p>
+      </div>
+      <div class="franja-hallazgo__acciones">
+        <button type="button" class="boton boton--compacto" id="franja-hallazgo-volver">← Volver a Hallazgos</button>
+        <button type="button" class="boton boton--compacto boton--principal" id="franja-hallazgo-siguiente">Siguiente pendiente →</button>
+        <button type="button" class="boton boton--compacto" id="franja-hallazgo-cerrar" aria-label="Cerrar aviso del hallazgo">×</button>
+      </div>
+    </aside>
+
     <!-- ==================== VISTA 0: DASHBOARD ==================== -->
     <section class="vista vista--activa" id="vista-dashboard" aria-labelledby="titulo-dashboard">
       <div class="vista__cabecera">
@@ -771,6 +788,36 @@
                 <option value="informativa">Informativa</option>
               </select>
             </label>
+            <label class="campo" for="filtro-tipo-correccion">
+              <span>Tipo de corrección</span>
+              <select id="filtro-tipo-correccion">
+                <option value="">Todos</option>
+                <option value="en_app">En esta aplicación</option>
+                <option value="subir_soporte">Subir soporte</option>
+                <option value="tramite_externo">Trámite externo</option>
+              </select>
+            </label>
+            <label class="campo" for="filtro-destino-hallazgos">
+              <span>Dónde se corrige</span>
+              <select id="filtro-destino-hallazgos">
+                <option value="">Todos los lugares</option>
+                <option value="vista-cargar">1. Cargar documentos</option>
+                <option value="vista-analizar">2. Analizar / SECOP II</option>
+                <option value="vista-informe">4. Informe GCCON-F-031</option>
+                <option value="vista-entrega">5. Entrega</option>
+                <option value="vista-pago">6. Pago</option>
+                <option value="vista-autorizacion-pago">7. Autorización de pago</option>
+              </select>
+            </label>
+            <label class="campo" for="filtro-gestion-hallazgos">
+              <span>Seguimiento</span>
+              <select id="filtro-gestion-hallazgos">
+                <option value="">Todos</option>
+                <option value="pendiente">Pendientes</option>
+                <option value="atendido">Atendidos</option>
+                <option value="justificado">Justificados</option>
+              </select>
+            </label>
             <button type="button" class="boton boton--compacto" id="boton-limpiar-filtros-hallazgos">
               Limpiar filtros
             </button>
@@ -791,6 +838,10 @@
             <button type="button" class="pildora-filtro" id="boton-filtro-sin-verificar" data-rapido-certeza="sin_verificar" aria-pressed="false">
               Sin verificar <span class="pildora-filtro__conteo" id="conteo-rapido-sin-verificar">0</span>
             </button>
+            <label class="filtros-rapidos__agrupar" for="toggle-agrupar-hallazgos">
+              <input type="checkbox" id="toggle-agrupar-hallazgos" checked>
+              <span>Agrupar repetidos</span>
+            </label>
             <span class="filtros-rapidos__resumen" id="resumen-filtro-hallazgos" aria-live="polite"></span>
           </div>
         </div>

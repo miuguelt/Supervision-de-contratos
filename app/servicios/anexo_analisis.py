@@ -9,11 +9,21 @@ SENA: es un anexo de trabajo del supervisor.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from datetime import date
 
 import docx
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
+
+from app.dominio.guias_hallazgos import (
+    ETIQUETAS_ESTADO_GESTION,
+    ETIQUETAS_TIPO_CORRECCION,
+    EstadoGestionHallazgo,
+    RegistroGestionHallazgo,
+    clave_estable_hallazgo,
+    guia_de_regla,
+)
 
 from app.dominio.modelos import (
     FRASE_MOTIVO_FALLO,
@@ -93,6 +103,7 @@ def generar_anexo(
     consultas: tuple[ConsultaExterna, ...] = (),
     bitacora: BitacoraModificaciones | None = None,
     tramite: TramiteModificacion | None = None,
+    gestion_hallazgos: Mapping[str, RegistroGestionHallazgo] | None = None,
 ) -> str:
     """Escribe el anexo de análisis en formato Word y devuelve su ruta.
 
@@ -119,7 +130,7 @@ def generar_anexo(
 
     _escribir_identificacion(documento, expediente)
     _escribir_resumen(documento, hallazgos, sintesis)
-    _escribir_hallazgos(documento, hallazgos)
+    _escribir_hallazgos(documento, hallazgos, gestion_hallazgos=gestion_hallazgos)
     _escribir_fuentes_consultadas(documento, consultas, fecha_analisis or date.today())
     if bitacora is not None and bitacora.asientos:
         _escribir_bitacora_modificaciones(documento, bitacora)
@@ -313,12 +324,17 @@ def _escribir_resumen(documento, hallazgos: tuple[Hallazgo, ...], sintesis: str)
         ).italic = True
 
 
-def _escribir_hallazgos(documento, hallazgos: tuple[Hallazgo, ...]) -> None:
+def _escribir_hallazgos(
+    documento,
+    hallazgos: tuple[Hallazgo, ...],
+    gestion_hallazgos: Mapping[str, RegistroGestionHallazgo] | None = None,
+) -> None:
     documento.add_heading("Hallazgos", level=1)
     if not hallazgos:
         documento.add_paragraph("El análisis no encontró hallazgos con las reglas aplicadas.")
         return
 
+    gestion = gestion_hallazgos or {}
     for perspectiva in Perspectiva:
         del_grupo = [h for h in hallazgos if h.perspectiva is perspectiva]
         if not del_grupo:
@@ -330,6 +346,9 @@ def _escribir_hallazgos(documento, hallazgos: tuple[Hallazgo, ...]) -> None:
             encabezado.add_run(f" (severidad {NOMBRE_SEVERIDAD[hallazgo.severidad].lower()}")
             if hallazgo.certeza is Certeza.SIN_VERIFICAR:
                 encabezado.add_run(", sin verificar")
+            registro = gestion.get(clave_estable_hallazgo(hallazgo))
+            if registro is not None and registro.estado is not EstadoGestionHallazgo.PENDIENTE:
+                encabezado.add_run(f", {ETIQUETAS_ESTADO_GESTION[registro.estado].lower()}")
             encabezado.add_run(")")
 
             documento.add_paragraph(hallazgo.descripcion)
@@ -337,6 +356,26 @@ def _escribir_hallazgos(documento, hallazgos: tuple[Hallazgo, ...]) -> None:
                 recomendacion = documento.add_paragraph()
                 recomendacion.add_run("Qué hacer: ").bold = True
                 recomendacion.add_run(hallazgo.recomendacion)
+            guia = guia_de_regla(hallazgo.regla)
+            donde = documento.add_paragraph()
+            donde.add_run("Dónde se corrige: ").bold = True
+            donde.add_run(f"{guia.donde} ({ETIQUETAS_TIPO_CORRECCION[guia.tipo]}).")
+            necesita = documento.add_paragraph()
+            necesita.add_run("Qué necesitas: ").bold = True
+            necesita.add_run(guia.que_necesitas)
+            pasos_titulo = documento.add_paragraph()
+            pasos_titulo.add_run("Cómo corregirlo paso a paso:").bold = True
+            for numero, paso in enumerate(guia.pasos, start=1):
+                documento.add_paragraph(f"{numero}. {paso}")
+            verificar_p = documento.add_paragraph()
+            verificar_p.add_run("Cómo verificar: ").bold = True
+            verificar_p.add_run(guia.como_verificar)
+            if registro is not None and registro.estado is not EstadoGestionHallazgo.PENDIENTE:
+                gestion_p = documento.add_paragraph()
+                gestion_p.add_run(f"Gestión del supervisor ({ETIQUETAS_ESTADO_GESTION[registro.estado]}): ").bold = True
+                detalle = registro.nota or "Sin nota adicional."
+                fecha_txt = f" [{registro.actualizado_en}]" if registro.actualizado_en else ""
+                gestion_p.add_run(f"{detalle}{fecha_txt}")
             for evidencia in hallazgo.evidencias:
                 cita = documento.add_paragraph(
                     f"Evidencia: {evidencia.origen.citar()} — {evidencia.texto}"

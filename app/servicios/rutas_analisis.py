@@ -15,14 +15,22 @@ from app.adaptadores.serializacion import a_dict, desde_dict
 from app.dominio.bitacora_modificaciones import registrar
 from app.dominio.entrega_elementos import conteo_elementos_con_adicion, resumen_entrega
 from app.dominio.evidencias_obligaciones import enriquecer_obligaciones
+from app.dominio.guias_hallazgos import (
+    EstadoGestionHallazgo,
+    cargar_gestion_desde_metadatos,
+    clave_estable_hallazgo,
+    guardar_gestion_en_metadatos,
+    validar_registro_gestion,
+)
 from app.dominio.modificaciones import analizar_viabilidad_modificacion, aplicar_modificacion_a_informe
 from app.dominio.modelos import AccionBitacora, EstadoResaltado, InformeSupervision, nombre_modalidad
-from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
+from app.dominio.reglas.catalogo import evaluar
 from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
 from app.servicios.carga_documentos import respuesta_de_carga
 from app.servicios.ingesta import ResultadoCarga, clasificar_documentos
 from app.servicios.inventario_documentos import eliminar_inventario, resumen_con_inventario
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
 from app.servicios.sincronia import CANDADO_ANALISIS
 
 
@@ -136,11 +144,15 @@ def crear_router_analisis(
             "documentos": documentos, "documentos_visuales": visuales,
             "inventario_pendiente": pendiente, "expediente": a_dict(guardado.expediente),
             "modalidad_legible": nombre_modalidad(guardado.expediente.modalidad),
-            "informe": a_dict(guardado.informe), "hallazgos": a_dict(guardado.hallazgos),
-            "sintesis": guardado.sintesis, "conteo_severidad": resumen(guardado.hallazgos),
-            "conteo_perspectiva": resumen_por_perspectiva(guardado.hallazgos),
+            "informe": a_dict(guardado.informe),
+            "hallazgos": serializar_hallazgos(guardado.hallazgos, guardado.metadatos),
+            "sintesis": guardado.sintesis,
+            **resumen_hallazgos(guardado.hallazgos, guardado.metadatos),
             "pendientes": list(guardado.informe.pendientes()),
-            "cobertura": calcular_cobertura(guardado.expediente, guardado.informe, guardado.hallazgos),
+            "cobertura": calcular_cobertura(
+                guardado.expediente, guardado.informe, guardado.hallazgos,
+                gestion=cargar_gestion_desde_metadatos(guardado.metadatos),
+            ),
             "fuentes_sin_respuesta": list(fuentes_guardadas(guardado)),
             "consultas": a_dict(consultas_guardadas(guardado)),
             "verificacion_entrega": a_dict(guardado.verificacion_entrega),
@@ -305,12 +317,15 @@ def crear_router_analisis(
             "referencias": {str(n): a_dict(v) for n, v in resultado.referencias.items()},
             "expediente": a_dict(actualizado.expediente),
             "modalidad_legible": nombre_modalidad(actualizado.expediente.modalidad),
-            "informe": a_dict(actualizado.informe), "hallazgos": a_dict(actualizado.hallazgos),
+            "informe": a_dict(actualizado.informe),
+            "hallazgos": serializar_hallazgos(actualizado.hallazgos, actualizado.metadatos),
             "sintesis": actualizado.sintesis,
-            "conteo_severidad": resumen(actualizado.hallazgos),
-            "conteo_perspectiva": resumen_por_perspectiva(actualizado.hallazgos),
+            **resumen_hallazgos(actualizado.hallazgos, actualizado.metadatos),
             "pendientes": list(actualizado.informe.pendientes()),
-            "cobertura": calcular_cobertura(actualizado.expediente, actualizado.informe, actualizado.hallazgos),
+            "cobertura": calcular_cobertura(
+                actualizado.expediente, actualizado.informe, actualizado.hallazgos,
+                gestion=cargar_gestion_desde_metadatos(actualizado.metadatos),
+            ),
             "cambios": a_dict(cambios), **respuesta_bitacora(actualizado),
         }
 
@@ -352,11 +367,73 @@ def crear_router_analisis(
             aviso = str(error)
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso,
-            "informe": a_dict(informe), "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos),
-            "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "informe": a_dict(informe),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "pendientes": list(informe.pendientes()),
-            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos),
+            "cobertura": calcular_cobertura(
+                expediente_enriquecido, informe, hallazgos,
+                gestion=cargar_gestion_desde_metadatos(guardado.metadatos),
+            ),
         }
+
+    @router.put("/api/analisis/{clave}/hallazgos/{clave_hallazgo}/gestion")
+    async def actualizar_gestion_hallazgo(
+        clave: str, clave_hallazgo: str, peticion: Request
+    ) -> dict[str, Any]:
+        """Registra el estado de atención (`pendiente`, `atendido` o `justificado`) de un hallazgo."""
+        datos = await leer_cuerpo_json(peticion)
+        estado_raw = str(datos.get("estado") or "").strip().lower()
+        try:
+            estado_nuevo = EstadoGestionHallazgo(estado_raw)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=400,
+                detail="Estado no válido. Use 'pendiente', 'atendido' o 'justificado'.",
+            ) from error
+        nota = str(datos.get("nota") or "")
+        usuario = obtener_usuario_actual()
+        actor = getattr(usuario, "correo", "") or getattr(usuario, "nombre", "") or ""
+        try:
+            registro = validar_registro_gestion(
+                clave_hallazgo,
+                estado_nuevo,
+                nota,
+                actualizado_en=ahora_utc().isoformat(),
+                actualizado_por=actor,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        with CANDADO_ANALISIS:
+            guardado = buscar_analisis(clave)
+            claves_actuales = {clave_estable_hallazgo(h) for h in guardado.hallazgos}
+            if registro.clave not in claves_actuales:
+                raise HTTPException(status_code=404, detail="No se encontró ese hallazgo en el análisis actual.")
+            gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
+            if estado_nuevo is EstadoGestionHallazgo.PENDIENTE and not registro.nota:
+                gestion.pop(registro.clave, None)
+            else:
+                gestion[registro.clave] = registro
+            guardado.metadatos["gestion_hallazgos"] = guardar_gestion_en_metadatos(gestion)
+            guardado.actualizado = datetime.now(timezone.utc)
+            repositorio, aviso = obtener_repositorio()
+            try:
+                repositorio.guardar(guardado)
+                sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+            except RepositorioNoDisponible as error:
+                obtener_memoria().guardar(guardado)
+                aviso = str(error)
+            return {
+                "analisis": guardado.identificador,
+                "aviso_persistencia": aviso,
+                "clave_estable": registro.clave,
+                "hallazgos": serializar_hallazgos(guardado.hallazgos, guardado.metadatos),
+                **resumen_hallazgos(guardado.hallazgos, guardado.metadatos),
+                "cobertura": calcular_cobertura(
+                    guardado.expediente, guardado.informe, guardado.hallazgos,
+                    gestion=gestion,
+                ),
+            }
 
     return router

@@ -102,10 +102,13 @@ def crear_router_modificaciones_archivos(
             if carpeta and expedientes.existe(carpeta)
             else []
         )
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso,
-            "facturas": a_dict(guardado.expediente.facturas), "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos), "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "facturas": a_dict(guardado.expediente.facturas),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "diagnostico": a_dict(diagnostico),
             "detalle_modificacion": a_dict(guardado.informe.detalle_modificacion),
             "documentos_modificacion": docs_mod, **respuesta_bitacora(guardado),
@@ -181,10 +184,13 @@ def crear_router_modificaciones_archivos(
                 advertencias=advertencias, fuentes=tuple(fuentes_finales), facturas=tuple(facturas_nuevas),
             )
             aviso = persistir(guardado)
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
         return {
             "analisis": guardado.identificador, "aviso_persistencia": aviso, "rechazados": rechazados,
-            "facturas": a_dict(guardado.expediente.facturas), "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos), "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "facturas": a_dict(guardado.expediente.facturas),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "diagnostico": a_dict(diagnostico), **respuesta_bitacora(guardado),
         }
 

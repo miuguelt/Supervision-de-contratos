@@ -5,7 +5,7 @@ import { pintarDocumentos } from "./cargar.js";
 import { actualizarPanelResumen, actualizarResumenMenu, actualizarRevisionPrevia, cargarHistorico, pintarContratos } from "./dashboard.js";
 import { pintarEntrega } from "./entrega.js";
 import { conProgreso, conPunto, elemento, estado, fechaYHora, formatearPesos, mostrarAviso, pedir, plural, recordarContratoActivo, soloFecha, texto } from "./estado.js";
-import { pintarHallazgos } from "./hallazgos.js";
+import { ejecutarDestinoHallazgo, filtrarHallazgosPorRegla, pintarHallazgos, verificarResolucionHallazgoActivo } from "./hallazgos.js";
 import { guardarBitacora, marcarCambiosSinGuardar, pintarGarantias, pintarInforme, pintarObligaciones, pintarResultadosExcelModificacion, verificarRelecturaAutomaticaPoliza } from "./informe.js";
 import { alternarSeccion, navegarASeccion } from "./navegacion.js";
 import { pintarAvisoImagenes } from "./visor.js";
@@ -588,7 +588,15 @@ function pintarSemaforoJuridico(criterios) {
       const reglas = document.createElement("p");
       reglas.className = "plan-lista__nota";
       reglas.textContent = "Reglas: " + criterio.reglas_relacionadas.join(", ");
-      tarjeta.append(reglas);
+      const accionesSemaforo = document.createElement("div");
+      accionesSemaforo.className = "hallazgo__acciones";
+      const btnVer = document.createElement("button");
+      btnVer.type = "button";
+      btnVer.className = "boton boton--compacto";
+      btnVer.textContent = `Ver hallazgos (${criterio.reglas_relacionadas.length})`;
+      btnVer.addEventListener("click", () => filtrarHallazgosPorRegla(criterio.reglas_relacionadas[0]));
+      accionesSemaforo.append(btnVer);
+      tarjeta.append(reglas, accionesSemaforo);
     }
     lista.append(tarjeta);
   }
@@ -623,7 +631,18 @@ export function pintarPlanAccion(cobertura) {
     const expide = document.createElement("p");
     expide.className = "prosa plan-lista__nota";
     expide.textContent = "Lo expide: " + fuente.expide + ".";
-    item.append(nombre, completa, donde, expide);
+    const btnSubir = document.createElement("button");
+    btnSubir.type = "button";
+    btnSubir.className = "boton boton--compacto";
+    btnSubir.textContent = "Subir en 1. Cargar →";
+    btnSubir.addEventListener("click", () => {
+      ejecutarDestinoHallazgo({
+        etiqueta: "Subir soporte en 1. Cargar",
+        vista: "vista-cargar",
+        selector: "#boton-agregar-documentos",
+      });
+    });
+    item.append(nombre, completa, donde, expide, btnSubir);
     documentos.append(item);
   }
 
@@ -663,17 +682,40 @@ export function pintarPlanAccion(cobertura) {
         item.append(pExtra);
       }
     }
+    const barraRec = document.createElement("div");
+    barraRec.className = "hallazgo__acciones";
+    if (rec.guia && rec.guia.destino) {
+      const btnIr = document.createElement("button");
+      btnIr.type = "button";
+      btnIr.className = "boton boton--compacto boton--principal";
+      btnIr.textContent = `${rec.guia.destino.etiqueta} →`;
+      btnIr.addEventListener("click", () => {
+        const hallazgoMatch = (estado.hallazgos || []).find((h) => h.regla === rec.regla) || null;
+        ejecutarDestinoHallazgo(rec.guia.destino, hallazgoMatch);
+      });
+      barraRec.append(btnIr);
+    }
+    const btnVerH = document.createElement("button");
+    btnVerH.type = "button";
+    btnVerH.className = "boton boton--compacto";
+    btnVerH.textContent = `Ver hallazgo ${rec.regla}`;
+    btnVerH.addEventListener("click", () => filtrarHallazgosPorRegla(rec.regla));
+    barraRec.append(btnVerH);
+    item.append(barraRec);
     recomendaciones.append(item);
   }
 
   pintarSemaforoJuridico(plan.semaforo_juridico);
 
   const faltan = plan.documentos_faltantes.length;
-  const urgentes = plan.recomendaciones.filter((rec) => rec.severidad === "alta").length;
+  const urgentes = typeof plan.urgentes_pendientes === "number"
+    ? plan.urgentes_pendientes
+    : plan.recomendaciones.filter((rec) => rec.severidad === "alta").length;
+  const resueltosTxt = plan.hallazgos_resueltos
+    ? ` Ya gestionaste ${plan.hallazgos_resueltos} ${plan.hallazgos_resueltos === 1 ? "hallazgo" : "hallazgos"}.`
+    : "";
   elemento("plan-estado").textContent = plan.listo_para_firmar
-    ? "El informe tiene todo lo necesario y no hay hallazgos urgentes. Revíselo antes de firmar."
-    : "Antes de firmar el informe faltan " + faltan + (faltan === 1 ? " documento" : " documentos") +
-      " y hay " + urgentes + (urgentes === 1 ? " recomendación urgente" : " recomendaciones urgentes") +
-      ". Consiga los documentos en el orden de la lista y atienda primero lo urgente.";
+    ? `El informe tiene todo lo necesario y no hay hallazgos urgentes pendientes. Revísalo antes de firmar.${resueltosTxt}`
+    : `Antes de firmar el informe faltan ${faltan} ${faltan === 1 ? "documento" : "documentos"} y hay ${urgentes} ${urgentes === 1 ? "recomendación urgente pendiente" : "recomendaciones urgentes pendientes"}. Consigue los documentos en el orden de la lista y atiende primero lo urgente.${resueltosTxt}`;
   contenedor.hidden = false;
 }

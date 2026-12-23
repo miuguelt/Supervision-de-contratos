@@ -135,17 +135,20 @@ def crear_router_garantias(
             except RepositorioNoDisponible as error:
                 obtener_memoria().guardar(guardado)
                 aviso = str(error)
+        from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
+        from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
+
+        gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
             "analisis": guardado.identificador,
             "aviso_persistencia": aviso,
             "secop": a_dict(datos),
             "expediente": a_dict(expediente_enriquecido),
             "informe": a_dict(informe),
-            "hallazgos": a_dict(hallazgos),
-            "conteo_severidad": resumen(hallazgos),
-            "conteo_perspectiva": resumen_por_perspectiva(hallazgos),
+            "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
+            **resumen_hallazgos(hallazgos, guardado.metadatos),
             "pendientes": list(informe.pendientes()),
-            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos),
+            "cobertura": calcular_cobertura(expediente_enriquecido, informe, hallazgos, gestion=gestion),
         }
 
     @router.post("/api/analisis/{clave}/garantias/{indice}/aplicar-verificacion")
