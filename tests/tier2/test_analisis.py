@@ -158,7 +158,12 @@ def test_la_precarga_deja_pendiente_lo_que_no_esta_en_el_expediente(expediente_m
 
     assert informe.pendientes() == ("PERIODO DEL INFORME",)
     assert informe.avance_financiero == ()
-    assert informe.seguridad_social == ()
+    # Cuando el expediente real incluye una planilla PILA anexada (p. ej. en
+    # INFORME_ADICION_CONTRATO_DEPORTES.pdf), la precarga debe reflejarla; si no, queda vacía.
+    if expediente.aportes_seguridad_social:
+        assert informe.seguridad_social == expediente.aportes_seguridad_social
+    else:
+        assert informe.seguridad_social == ()
 
 
 def test_la_precarga_toma_el_numero_de_contrato_cuando_existe(expediente_minimo) -> None:
@@ -351,9 +356,14 @@ def test_el_borrador_del_expediente_real_tiene_actividades_acordes_y_sin_falsos_
     assert "conducta" not in especifica_1.actividad.lower()
     assert "suministró y entregó" in especifica_1.actividad.lower() or "especificaciones" in especifica_1.actividad.lower()
 
-    # La obligación SST de ingreso de personal NO se marca verificada con soportes precontractuales.
+    # La obligación SST de ingreso de personal NO se marca verificada con soportes precontractuales;
+    # solo pasa a NINGUNO cuando existe una planilla PILA real en el expediente.
     ob_sst = next(o for o in obligaciones if o.grupo is GrupoObligacion.SEGURIDAD_SALUD)
-    assert ob_sst.resaltado is EstadoResaltado.POR_CONFIRMAR
+    if resultado.expediente.aportes_seguridad_social:
+        assert ob_sst.resaltado is EstadoResaltado.NINGUNO
+        assert "planilla" in ob_sst.evidencia.lower()
+    else:
+        assert ob_sst.resaltado is EstadoResaltado.POR_CONFIRMAR
     assert "SUBSANACION SST" not in ob_sst.evidencia
     assert "20_Horas" not in ob_sst.evidencia
     assert "ResolucionLicencia" not in ob_sst.evidencia

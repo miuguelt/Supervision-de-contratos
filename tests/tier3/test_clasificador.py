@@ -96,6 +96,26 @@ def test_clasificar_por_nombre_documentos_ejecucion(nombre: str, esperado: TipoD
             "COMPAÑIA MUNDIAL DE SEGUROS S.A. ASEGURADO SENA. GARANTIZAR EL PAGO DE LOS PERJUICIOS DERIVADOS.",
             TipoDocumento.POLIZA,
         ),
+        (
+            "Resumen General de Pago. DATOS GENERALES DE LA LIQUIDACION. LIQUIDACION DETALLADA DE APORTES. SALUD PENSION RIESGOS.",
+            TipoDocumento.PLANILLA_SEGURIDAD_SOCIAL,
+        ),
+        (
+            "LA CONTRALORIA DELEGADA PARA RESPONSABILIDAD FISCAL. BOLETIN DE RESPONSABLES FISCALES SIBOR. NO SE ENCUENTRA REPORTADO.",
+            TipoDocumento.ANTECEDENTES,
+        ),
+        (
+            "Sistema Registro Nacional de Medidas Correctivas RNMC. De conformidad con la Ley 1801 de 2016.",
+            TipoDocumento.ANTECEDENTES,
+        ),
+        (
+            "Consulta en linea de Antecedentes Penales y Requerimientos Judiciales. NO TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES.",
+            TipoDocumento.ANTECEDENTES,
+        ),
+        (
+            "Consulta en linea de inhabilidades por delitos sexuales. Ley 1918 de 2018. NO REGISTRA INHABILIDAD.",
+            TipoDocumento.ANTECEDENTES,
+        ),
     ],
 )
 def test_clasificar_por_contenido_documentos_ejecucion(texto: str, esperado: TipoDocumento) -> None:

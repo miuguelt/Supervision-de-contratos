@@ -12,11 +12,22 @@ from fastapi.responses import FileResponse, JSONResponse
 from app.adaptadores.serializacion import a_dict
 from app.dominio.borrador_informe import completar_borrador
 from app.dominio.evidencias_obligaciones import enriquecer_obligaciones
+from app.dominio.modelos import TipoDocumento
+from app.dominio.normalizacion import a_fecha
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.dominio.tramite_modificacion import preparar_tramite
 from app.puertos.repositorio import RepositorioNoDisponible
+from app.servicios.analisis import _antecedentes_para_informe
 from app.servicios.anexo_analisis import generar_anexo
+from app.servicios.extraccion_campos import _deduplicar_antecedentes, _deduplicar_aportes, _extraer_anexos_en_desconocido
+from app.servicios.extraccion_ejecucion import (
+    es_pagina_antecedente,
+    es_pagina_pila,
+    leer_antecedentes,
+    leer_planilla_seguridad_social,
+)
 from app.servicios.generador_informe import generar_informe
+from app.servicios.ingesta import clasificar_documentos
 from app.servicios.sincronia import CANDADO_ANALISIS
 
 
@@ -69,14 +80,97 @@ def crear_router_informes(
                     ) from error
             return repositorio.eliminar(clave) or obtener_memoria().eliminar(clave)
 
+    def _sincronizar_seguridad_y_antecedentes(guardado: Any) -> tuple[Any, Any, bool]:
+        """Relee planillas PILA y certificados si el informe no los tiene diligenciados."""
+        exp = guardado.expediente
+        inf = guardado.informe
+        falta_ss = not inf.seguridad_social
+        falta_ant = not any(a_fecha(linea) is not None for linea in inf.antecedentes_verificados)
+        if not falta_ss and not falta_ant:
+            return exp, inf, False
+
+        aportes = list(exp.aportes_seguridad_social)
+        antecedentes = list(exp.antecedentes)
+        releido_disco = False
+        carpeta = guardado.metadatos.get("carpeta", "")
+        necesita_disco = (falta_ss and not aportes) or (
+            falta_ant and not any(c.fecha is not None for c in antecedentes)
+        )
+        if necesita_disco and carpeta:
+            expedientes = obtener_expedientes()
+            if expedientes.existe(carpeta):
+                rutas = expedientes.archivos(carpeta)
+                if rutas:
+                    clasificados = clasificar_documentos(rutas)
+                    for doc_cls in clasificados:
+                        if falta_ss and doc_cls.tipo is TipoDocumento.PLANILLA_SEGURIDAD_SOCIAL:
+                            aporte = leer_planilla_seguridad_social(doc_cls)
+                            if aporte is not None:
+                                aportes.append(aporte)
+                                releido_disco = True
+                        elif falta_ant and doc_cls.tipo is TipoDocumento.ANTECEDENTES:
+                            leidos = leer_antecedentes(doc_cls)
+                            if leidos:
+                                antecedentes.extend(leidos)
+                                releido_disco = True
+                        elif doc_cls.tipo is TipoDocumento.DESCONOCIDO:
+                            anexos_pila, anexos_ant = _extraer_anexos_en_desconocido(
+                                doc_cls.documento,
+                                es_pagina_pila=es_pagina_pila,
+                                es_pagina_antecedente=es_pagina_antecedente,
+                                leer_pila=leer_planilla_seguridad_social,
+                                leer_ant=leer_antecedentes,
+                            )
+                            if falta_ss and anexos_pila:
+                                aportes.extend(anexos_pila)
+                                releido_disco = True
+                            if falta_ant and anexos_ant:
+                                antecedentes.extend(anexos_ant)
+                                releido_disco = True
+
+        aportes_dedup = _deduplicar_aportes(aportes)
+        antecedentes_dedup = _deduplicar_antecedentes(antecedentes)
+        nuevo_exp = exp
+        nuevo_inf = inf
+        cambio = False
+        if falta_ss and aportes_dedup:
+            nuevo_exp = replace(nuevo_exp, aportes_seguridad_social=aportes_dedup)
+            nuevo_inf = replace(nuevo_inf, seguridad_social=aportes_dedup)
+            cambio = True
+        if falta_ant and any(c.fecha is not None for c in antecedentes_dedup):
+            nuevo_exp = replace(nuevo_exp, antecedentes=antecedentes_dedup)
+            nuevo_inf = replace(
+                nuevo_inf,
+                antecedentes_verificados=_antecedentes_para_informe(nuevo_exp),
+            )
+            cambio = True
+        return nuevo_exp, nuevo_inf, cambio or releido_disco
+
     @router.post("/api/analisis/{clave}/borrador-completo")
     def regenerar_borrador_completo(clave: str) -> dict[str, Any]:
         guardado = buscar_analisis(clave)
         leido = guardado.informe.garantias
         expediente_poliza, informe_poliza, _ = sincronizar_polizas_si_faltantes(guardado, guardado.informe)
+        exp_ss, inf_ss, cambio_ss = _sincronizar_seguridad_y_antecedentes(guardado)
         with CANDADO_ANALISIS:
             guardado = _releer_con_poliza(clave, leido, expediente_poliza, informe_poliza)
             expediente_base, informe_base = guardado.expediente, guardado.informe
+            if cambio_ss:
+                if not informe_base.seguridad_social and inf_ss.seguridad_social:
+                    expediente_base = replace(
+                        expediente_base,
+                        aportes_seguridad_social=exp_ss.aportes_seguridad_social,
+                    )
+                    informe_base = replace(informe_base, seguridad_social=inf_ss.seguridad_social)
+                if (
+                    not any(a_fecha(linea) is not None for linea in informe_base.antecedentes_verificados)
+                    and any(a_fecha(linea) is not None for linea in inf_ss.antecedentes_verificados)
+                ):
+                    expediente_base = replace(expediente_base, antecedentes=exp_ss.antecedentes)
+                    informe_base = replace(
+                        informe_base,
+                        antecedentes_verificados=inf_ss.antecedentes_verificados,
+                    )
             expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_base)
             enriquecido = informe_base
             enriquecido.obligaciones = enriquecer_obligaciones(expediente_enriquecido, enriquecido.obligaciones)
@@ -114,10 +208,35 @@ def crear_router_informes(
         expediente_poliza, informe_poliza, poliza_actualizada = sincronizar_polizas_si_faltantes(
             guardado, guardado.informe
         )
-        if poliza_actualizada:
+        exp_ss, inf_ss, ss_actualizada = _sincronizar_seguridad_y_antecedentes(guardado)
+        if poliza_actualizada or ss_actualizada:
             with CANDADO_ANALISIS:
                 guardado = _releer_con_poliza(clave, leido, expediente_poliza, informe_poliza)
                 expediente_base, informe_sincronizado = guardado.expediente, guardado.informe
+                if ss_actualizada:
+                    if not informe_sincronizado.seguridad_social and inf_ss.seguridad_social:
+                        expediente_base = replace(
+                            expediente_base,
+                            aportes_seguridad_social=exp_ss.aportes_seguridad_social,
+                        )
+                        informe_sincronizado = replace(
+                            informe_sincronizado, seguridad_social=inf_ss.seguridad_social
+                        )
+                    if (
+                        not any(
+                            a_fecha(linea) is not None
+                            for linea in informe_sincronizado.antecedentes_verificados
+                        )
+                        and any(
+                            a_fecha(linea) is not None
+                            for linea in inf_ss.antecedentes_verificados
+                        )
+                    ):
+                        expediente_base = replace(expediente_base, antecedentes=exp_ss.antecedentes)
+                        informe_sincronizado = replace(
+                            informe_sincronizado,
+                            antecedentes_verificados=inf_ss.antecedentes_verificados,
+                        )
                 expediente_enriquecido = expediente_enriquecido_desde_informe(expediente_base, informe_sincronizado)
                 obligaciones_act = enriquecer_obligaciones(expediente_enriquecido, informe_sincronizado.obligaciones)
                 informe_final = replace(informe_sincronizado, obligaciones=obligaciones_act)

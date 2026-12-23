@@ -28,6 +28,7 @@ from app.dominio.modelos import (
     FacturaExpediente,
     Garantia,
     ModificacionContrato,
+    NotaEntradaExtraida,
     Origen,
     SoporteEjecucion,
     TipoDocumento,
@@ -845,6 +846,130 @@ def leer_factura(clasificado: DocumentoClasificado) -> FacturaExpediente | None:
     )
 
 
+_RE_FILA_LIQUIDACION_PILA = re.compile(
+    r"\b(\d{4}-\d{2})\s+(?:\d{4}-\d{2}\s+)?(?:\d{5,15}\s+)?(\d{5,15})\s+"
+    r"[A-Z]{1,2}\s+"
+    r"(\d{4}[/-]\d{2}[/-]\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\s+"
+    r"(\d{4}[/-]\d{2}[/-]\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b"
+)
+_RE_PERIODO_VALIDO = re.compile(
+    r"\d{4}|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre",
+    re.IGNORECASE,
+)
+_RE_TOTAL_AFILIADOS_SOI = re.compile(
+    r"Total\s+Afiliados\s*\(\s*\d+\s*\)\s+"
+    r"(\$[\d.,]+)\s+(\$[\d.,]+)\s+"  # Pensión: IBC, Aporte
+    r"(\$[\d.,]+)\s+(\$[\d.,]+)\s+"  # Salud: IBC, Aporte
+    r"(\$[\d.,]+)\s+(\$[\d.,]+)\s+"  # CCF: IBC, Aporte
+    r"(\$[\d.,]+)\s+(\$[\d.,]+)\s+"  # Riesgos (ARL): IBC, Aporte
+    r"(\$[\d.,]+)\s+(\$[\d.,]+)",  # Parafiscales: IBC, Aporte
+    re.IGNORECASE,
+)
+
+_PATRONES_FECHA_CONSULTA: tuple[str, ...] = (
+    r"Fecha\s*(?:de\s*)?(?:consulta|expedici[óo]n|generaci[óo]n)[:\s]*([^\n]{6,40})",
+    r"siendo\s+las\s+[^\n]{3,25}?\s+horas?\s+del\s+([^\n,;]{6,35})",
+    r"a\s+la\s+fecha\s*[,:]?\s*([^\n]{6,40})",
+    r"\bhoy\s+(?:[a-záéíóúñ]+\s+)?(\d{1,2}\s+de\s+[a-záéíóúñ]+\s+(?:del?\s+)?\d{4})",
+    r"Bogot[áa]\s+D\.?\s*C\.?\s*,\s*(\d{1,2}\s+de\s+[a-záéíóúñ]+\s+(?:del?\s+)?\d{4})",
+)
+
+_RE_DOC_ANTECEDENTE = re.compile(
+    r"(?:C[ée]dula\s+(?:de\s+ciudadan[ií]a\s+)?(?:n[úu]mero|No\.?|Nro\.?|N[°º]\.?)|"
+    r"NIT(?:\s*,\s*sin\s+d[ií]gito\s+de\s+verificaci[óo]n)?[:\s]*(?:n[úu]mero|No\.?|Nro\.?|N[°º]\.?)?|"
+    r"No\.?\s*Identificaci[óo]n|"
+    r"C\.?C\.?|Documento|Identificaci[óo]n|C[ée]dula)"
+    r"[:\s.#]*([\d.,-]{5,18})",
+    re.IGNORECASE,
+)
+
+
+def es_pagina_pila(texto: str) -> bool:
+    """Detecta si una página aislada corresponde a una planilla PILA real."""
+    clave = clave_rotulo(texto)
+    if not clave:
+        return False
+    if "DATOS GENERALES DE LA LIQUIDACION" in clave and (
+        "LIQUIDACION DETALLADA DE APORTES" in clave
+        or "RESUMEN GENERAL DE PAGO" in clave
+        or "RESUMEN DE PAGO" in clave
+    ):
+        return True
+    return (
+        "PLANILLA INTEGRADA DE LIQUIDACION DE APORTES" in clave
+        and "NUMERO DE PLANILLA" in clave
+    )
+
+
+def es_pagina_antecedente(texto: str) -> bool:
+    """Detecta si una página aislada corresponde a un certificado oficial de antecedentes."""
+    clave = clave_rotulo(texto)
+    if not clave:
+        return False
+    return (
+        "BOLETIN DE RESPONSABLES FISCALES" in clave
+        or "NO SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL" in clave
+        or "SISTEMA DE INFORMACION DE REGISTRO DE SANCIONES" in clave
+        or ("PROCURADURIA GENERAL DE LA NACION" in clave and "CERTIFICADO DE ANTECEDENTES" in clave)
+        or "NO TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES" in clave
+        or "REQUERIMIENTOS JUDICIALES" in clave
+        or ("REGISTRO NACIONAL DE MEDIDAS CORRECTIVAS" in clave and "LEY 1801 DE 2016" in clave)
+        or ("DELITOS SEXUALES" in clave and "LEY 1918 DE 2018" in clave)
+        or ("DEUDORES ALIMENTARIOS MOROSOS" in clave and "REDAM" in clave)
+    )
+
+
+def _extraer_liquidacion_pila_soi(texto: str) -> tuple[str, str, date | None]:
+    """Extrae periodo, planilla y fecha de pago desde filas columnares SOI/PILA."""
+    candidato = colapsar_espacios(texto)
+    coinc = _RE_FILA_LIQUIDACION_PILA.search(candidato)
+    if coinc is None:
+        return "", "", None
+    periodo = coinc.group(1).strip()
+    planilla = coinc.group(2).strip()
+    fecha_pago = a_fecha(coinc.group(4)) or a_fecha(coinc.group(3))
+    return periodo, planilla, fecha_pago
+
+
+def _conceptos_pila(texto: str) -> str:
+    """Determina los subsistemas efectivamente pagados sin marcar columnas en $0."""
+    m_tot = _RE_TOTAL_AFILIADOS_SOI.search(colapsar_espacios(texto))
+    if m_tot is not None:
+        partes_montos: list[str] = []
+        if (a_decimal(m_tot.group(4)) or Decimal("0")) > 0:
+            partes_montos.append("SALUD")
+        if (a_decimal(m_tot.group(2)) or Decimal("0")) > 0:
+            partes_montos.append("PENSIÓN")
+        if (a_decimal(m_tot.group(8)) or Decimal("0")) > 0:
+            partes_montos.append("ARL")
+        if (
+            (a_decimal(m_tot.group(6)) or Decimal("0")) > 0
+            or (a_decimal(m_tot.group(10)) or Decimal("0")) > 0
+        ):
+            partes_montos.append("PARAFISCALES")
+        if partes_montos:
+            return ", ".join(partes_montos)
+
+    clave = clave_rotulo(texto)
+    # Si la página tiene la tabla columnar SOI, solo contar parafiscales cuando no sea cabecera en $0.
+    es_soi = "DATOS GENERALES DE LA LIQUIDACION" in clave
+    partes_conceptos = [
+        nombre
+        for marca, nombre in (
+            ("SALUD", "SALUD"),
+            ("EPS", "SALUD"),
+            ("PENSION", "PENSIÓN"),
+            ("AFP", "PENSIÓN"),
+            ("ARL", "ARL"),
+            ("RIESGOS LABORALES", "ARL"),
+            ("CAJA", "PARAFISCALES"),
+            ("PARAFISCAL", "PARAFISCALES"),
+        )
+        if marca in clave and not (es_soi and nombre == "PARAFISCALES")
+    ]
+    return ", ".join(dict.fromkeys(partes_conceptos)) if partes_conceptos else "SALUD, PENSIÓN Y ARL"
+
+
 def leer_planilla_seguridad_social(
     clasificado: DocumentoClasificado,
 ) -> AporteSeguridadSocial | None:
@@ -852,20 +977,35 @@ def leer_planilla_seguridad_social(
     documento = clasificado.documento
     texto = f"{documento.texto()}\n{_texto_de_tablas(documento)}"
 
+    periodo_soi, planilla_soi, fecha_soi = _extraer_liquidacion_pila_soi(texto)
+    if not planilla_soi:
+        for tabla in documento.tablas:
+            for fila in tabla.filas:
+                fila_txt = " ".join(c.strip() for c in fila if c.strip())
+                p_soi, n_soi, f_soi = _extraer_liquidacion_pila_soi(fila_txt)
+                if n_soi:
+                    periodo_soi, planilla_soi, fecha_soi = p_soi, n_soi, f_soi
+                    break
+            if planilla_soi:
+                break
+
     m_planilla = re.search(
         r"(?:N[úu]mero\s+de\s+planilla|Planilla\s*(?:integrada\s*)?(?:N[úu]mero|Nro\.?|No\.?|#))[:\s#-]*(\d{5,15})",
         texto,
         re.IGNORECASE,
     )
-    planilla = m_planilla.group(1).strip() if m_planilla else ""
+    planilla = m_planilla.group(1).strip() if m_planilla else planilla_soi
 
     m_periodo = re.search(
-        r"(?:Per[ií]odo\s*(?:de\s*)?(?:cotizaci[óo]n|pago|liquidaci[óo]n|reportado)?|"
+        r"(?:Per[ií]odo\s*(?:de\s*)?(?:cotizaci[óo]n|pago|liquidaci[óo]n|reportado)|"
         r"Mes\s+reportado)[:\s]*([A-Za-zÁÉÍÓÚÑáéíóúñ0-9 /-]{3,35}?)(?=\s+(?:Planilla|Fecha|Valor|Estado|NIT|\n)|$)",
         texto,
         re.IGNORECASE,
     )
-    periodo = colapsar_espacios(m_periodo.group(1)) if m_periodo else ""
+    periodo_raw = colapsar_espacios(m_periodo.group(1)) if m_periodo else ""
+    periodo = periodo_raw if _RE_PERIODO_VALIDO.search(periodo_raw) else ""
+    if not periodo and periodo_soi:
+        periodo = periodo_soi
     if not periodo:
         m_mes = re.search(
             r"\b((?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)"
@@ -879,22 +1019,11 @@ def leer_planilla_seguridad_social(
         r"Fecha\s*(?:de\s*)?(?:pago|recaudo)[:\s]*([^\n]{6,35})", texto
     )
     if fecha_pago is None:
+        fecha_pago = fecha_soi
+    if fecha_pago is None:
         fecha_pago = a_fecha(texto)
 
-    clave = clave_rotulo(texto)
-    partes_conceptos = [
-        nombre
-        for marca, nombre in (
-            ("SALUD", "SALUD"),
-            ("PENSION", "PENSIÓN"),
-            ("ARL", "ARL"),
-            ("RIESGOS LABORALES", "ARL"),
-            ("CAJA", "PARAFISCALES"),
-            ("PARAFISCAL", "PARAFISCALES"),
-        )
-        if marca in clave
-    ]
-    conceptos = ", ".join(dict.fromkeys(partes_conceptos)) if partes_conceptos else "SALUD, PENSIÓN Y ARL"
+    conceptos = _conceptos_pila(texto)
 
     if not planilla and not periodo:
         return None
@@ -948,12 +1077,24 @@ _MARCAS_CON_NOVEDAD = (
 )
 _MARCAS_SIN_NOVEDAD = (
     "NO SE ENCUENTRA REPORTADO",
+    "NO REGISTRA SANCIONES NI INHABILIDADES VIGENTES",
+    "NO REGISTRA INHABILIDAD",
     "NO REGISTRA",
+    "NO TIENE MEDIDAS CORRECTIVAS PENDIENTES",
     "NO TIENE ASUNTOS PENDIENTES",
     "NO PRESENTA INHABILIDAD",
     "SIN NOVEDAD",
     "NO POSEE",
 )
+
+
+def _fecha_consulta_antecedente(texto_pagina: str) -> date | None:
+    """Extrae la fecha de consulta priorizando fórmulas oficiales antes del respaldo general."""
+    for patron in _PATRONES_FECHA_CONSULTA:
+        hallada = _primera_fecha(patron, texto_pagina)
+        if hallada is not None:
+            return hallada
+    return a_fecha(texto_pagina)
 
 
 def leer_antecedentes(clasificado: DocumentoClasificado) -> tuple[CertificadoAntecedente, ...]:
@@ -966,16 +1107,13 @@ def leer_antecedentes(clasificado: DocumentoClasificado) -> tuple[CertificadoAnt
         clave = clave_rotulo(texto_pagina)
         if not clave:
             continue
-        doc_m = re.search(
-            r"(?:C\.?C\.?|NIT|Documento|Identificaci[óo]n|C[ée]dula)[:\s.]*([\d.,-]{5,18})",
-            texto_pagina,
-            re.IGNORECASE,
+        doc_m = _RE_DOC_ANTECEDENTE.search(texto_pagina)
+        doc_consultado = (
+            colapsar_espacios(doc_m.group(1)).replace(" ", "").rstrip(".,;:")
+            if doc_m
+            else ""
         )
-        doc_consultado = colapsar_espacios(doc_m.group(1)).replace(" ", "") if doc_m else ""
-        fecha = _primera_fecha(
-            r"Fecha\s*(?:de\s*)?(?:consulta|expedici[óo]n|generaci[óo]n)[:\s]*([^\n]{6,40})",
-            texto_pagina,
-        ) or a_fecha(texto_pagina)
+        fecha = _fecha_consulta_antecedente(texto_pagina)
 
         tiene_negacion = any(m in clave for m in _MARCAS_SIN_NOVEDAD)
         tiene_novedad = any(m in clave for m in _MARCAS_CON_NOVEDAD)
@@ -984,10 +1122,17 @@ def leer_antecedentes(clasificado: DocumentoClasificado) -> tuple[CertificadoAnt
         for tipo, entidad, marcas in _TIPOS_ANTECEDENTES:
             if tipo in vistos:
                 continue
-            # Evitar confundir judicial con medidas_correctivas o delitos_sexuales si mencionan POLICIA NACIONAL.
+            # Evitar confundir judicial con medidas_correctivas o delitos_sexuales
+            # por enlaces del pie de página o menciones a POLICIA NACIONAL.
             if tipo == "judicial" and (
-                ("MEDIDAS CORRECTIVAS" in clave or "DELITOS SEXUALES" in clave)
-                and "JUDICIAL" not in clave
+                (
+                    "MEDIDAS CORRECTIVAS" in clave
+                    or "RNMC" in clave
+                    or "DELITOS SEXUALES" in clave
+                    or "LEY 1918" in clave
+                )
+                and "ANTECEDENTES PENALES" not in clave
+                and "REQUERIMIENTOS JUDICIALES" not in clave
             ):
                 continue
             if any(marca in clave for marca in marcas):
@@ -1127,6 +1272,107 @@ def leer_informe_contratista(clasificado: DocumentoClasificado) -> SoporteEjecuc
 def leer_soporte_ejecucion(clasificado: DocumentoClasificado) -> SoporteEjecucion | None:
     """Extrae certificaciones bancarias, RUT y soportes SST o ambientales."""
     return _leer_soporte_comun(clasificado, clasificado.tipo)
+
+
+def leer_certificacion_seguridad_social(
+    clasificado: DocumentoClasificado,
+) -> SoporteEjecucion | None:
+    """Extrae fecha y resumen de una certificación firmada de seguridad social y parafiscales."""
+    base = _leer_soporte_comun(clasificado, TipoDocumento.CERTIFICACION_SEGURIDAD_SOCIAL)
+    if base is None:
+        return None
+    texto = _texto_plano(clasificado.documento)
+    fecha = _primera_fecha(
+        r"(?:se\s+expide\s+(?:a\s+los|el)|fecha(?:\s+de\s+expedici[óo]n)?)[:\s]*([^\n.]{6,55})",
+        texto,
+    )
+    if fecha is None:
+        m_dias = re.search(
+            r"a\s+los\s+\(?(\d{1,2})\)?\s+d[ií]as\s+del\s+mes\s+de\s+([a-záéíóúñ]+)\s+(?:de|del)\s+(\d{4})",
+            texto,
+            re.IGNORECASE,
+        )
+        if m_dias:
+            fecha = a_fecha(f"{m_dias.group(1)} de {m_dias.group(2)} de {m_dias.group(3)}")
+    return replace(base, fecha=fecha or base.fecha)
+
+
+def leer_nota_entrada_almacen(
+    clasificado: DocumentoClasificado,
+) -> tuple[NotaEntradaExtraida, ...]:
+    """Extrae una o más notas de entrada de almacén (Mov. 102, 202, 204 o 208) de un PDF."""
+    documento = clasificado.documento
+    grupos: dict[tuple[int, str], dict[str, Any]] = {}
+    for num_pagina, texto_pagina in enumerate(documento.paginas, start=1):
+        if not texto_pagina or not texto_pagina.strip():
+            continue
+        clave_pag = clave_rotulo(texto_pagina)
+        if "NOTA DE ENTRADA" not in clave_pag and "ALMACEN" not in clave_pag:
+            continue
+        m_mov = re.search(r"Movimiento\s+(\d{3})\b", texto_pagina, re.IGNORECASE)
+        m_tx = re.search(r"Transa[ct]?i[óo]n\s+No\.?\s*(\d{3,12})\b", texto_pagina, re.IGNORECASE)
+        if not m_mov or not m_tx:
+            continue
+        codigo = int(m_mov.group(1))
+        numero_nota = m_tx.group(1).strip()
+        clave = (codigo, numero_nota)
+        info = grupos.setdefault(
+            clave,
+            {
+                "nombre_movimiento": "",
+                "fecha": None,
+                "valor_total": None,
+                "numero_contrato": "",
+                "nit_proveedor": "",
+                "pagina": num_pagina,
+            },
+        )
+        if not info["nombre_movimiento"]:
+            m_nom = re.search(
+                r"\b(\d{3}\s+(?:NOTA\s+DE\s+ENTRADA[^\n]{0,60}|DEVOLUTIVOS\s*-\s*NOTA\s+DE\s+ENTRADA[^\n]{0,40}))",
+                texto_pagina,
+                re.IGNORECASE,
+            )
+            if m_nom:
+                info["nombre_movimiento"] = colapsar_espacios(m_nom.group(1))[4:].strip()
+        if info["fecha"] is None:
+            info["fecha"] = _primera_fecha(
+                r"Fecha\s+(?:Movimiento|Ratificaci[óo]n)[:\s]*(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{2}-\d{2})",
+                texto_pagina,
+            ) or _primera_fecha(r"FECHA\s+(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})", texto_pagina)
+        if not info["numero_contrato"]:
+            m_cto = re.search(r"\bCO1\.PCCNTR\.\d+\b", texto_pagina)
+            if m_cto:
+                info["numero_contrato"] = m_cto.group(0)
+        if not info["nit_proveedor"]:
+            m_ori = re.search(
+                r"ORIGEN[\s\S]{0,160}?\b(\d{6,15})\b", texto_pagina, re.IGNORECASE
+            )
+            if m_ori and m_ori.group(1) not in {"899999034"}:
+                info["nit_proveedor"] = m_ori.group(1)
+        m_son = re.search(
+            r"SON:[^\n$]{5,240}\$\s*([\d.,]{4,20})",
+            texto_pagina,
+            re.IGNORECASE,
+        )
+        if m_son:
+            valor = a_decimal(m_son.group(1))
+            if valor is not None and valor > Decimal("0"):
+                info["valor_total"] = valor
+
+    return tuple(
+        NotaEntradaExtraida(
+            numero_nota=numero_nota,
+            codigo_movimiento=codigo,
+            nombre_movimiento=str(info["nombre_movimiento"]),
+            fecha=info["fecha"],
+            valor_total=info["valor_total"],
+            numero_contrato=str(info["numero_contrato"]),
+            nit_proveedor=str(info["nit_proveedor"]),
+            origen=Origen(documento.nombre, int(info["pagina"])),
+        )
+        for (codigo, numero_nota), info in grupos.items()
+    )
 
 
 def leer_certificacion_bancaria(

@@ -64,6 +64,11 @@
           <span class="nav-vista__texto">Pago</span>
           <span class="menu-insignia" id="menu-conteo-pago" hidden>0/6</span>
         </a>
+        <a class="nav-vista" href="#/autorizacion-pago" data-vista-destino="vista-autorizacion-pago" id="menu-enlace-autorizacion" aria-disabled="true">
+          <span class="nav-vista__paso" aria-hidden="true">7</span>
+          <span class="nav-vista__texto">Autorización</span>
+          <span class="menu-insignia" id="menu-conteo-autorizacion" hidden>0/0</span>
+        </a>
       </nav>
     </div>
 
@@ -1857,7 +1862,7 @@
 
     <section class="vista" id="vista-pago" hidden aria-labelledby="titulo-pago">
       <header class="vista-encabezado region-prosa">
-        <p class="vista-encabezado__ceja">Paso 6 de 6 · Formatos SENA y SIIF Nación</p>
+        <p class="vista-encabezado__ceja">Paso 6 de 7 · Formatos SENA y SIIF Nación</p>
         <h1 id="titulo-pago">Trámite de pago</h1>
         <p class="prosa">
           Ruta guiada de los seis hitos del instructivo de pagos 2026: facturación electrónica,
@@ -1868,6 +1873,21 @@
       </header>
       <p class="aviso" id="aviso-pago" role="status" aria-live="polite"></p>
       <div id="pago-contenido" class="region-prosa"></div>
+    </section>
+
+    <section class="vista" id="vista-autorizacion-pago" hidden aria-labelledby="titulo-autorizacion-pago">
+      <header class="vista-encabezado region-prosa">
+        <p class="vista-encabezado__ceja">Paso 7 de 7 · Paquete completo de autorización</p>
+        <h1 id="titulo-autorizacion-pago">Autorización de pago</h1>
+        <p class="prosa">
+          Arma el paquete listo para radicar ante Subdirección y Recursos Financieros con los
+          documentos que ya están en el repositorio del contrato. Solo te pide lo que falte,
+          guarda todo archivo nuevo sin duplicar por huella y verifica que las cifras, cédulas
+          y fechas coincidan entre sí.
+        </p>
+      </header>
+      <p class="aviso" id="aviso-autorizacion-pago" role="status" aria-live="polite"></p>
+      <div id="autorizacion-pago-contenido" class="region-prosa"></div>
     </section>
 
   </main>

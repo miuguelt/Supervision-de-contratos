@@ -180,7 +180,7 @@ def _antecedentes_para_informe(expediente: Expediente) -> tuple[str, ...]:
         if cert is not None and cert.fecha is not None:
             estado = "sin novedad" if cert.sin_novedad else "con novedad"
             lineas.append(
-                f"{rotulo} — verificado el {formatear_fecha(cert.fecha)} ({estado})"
+                f"{rotulo} — fecha de consulta: {formatear_fecha(cert.fecha)} ({estado})"
             )
         else:
             lineas.append(rotulo)

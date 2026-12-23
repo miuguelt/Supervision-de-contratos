@@ -5,6 +5,7 @@ import { cargarCatalogo, cargarFuentes, cargarSalud, comprobarFuentes, crearResp
 import { cargarEstadoAuth, conectarEventosAuth } from "./modulos/auth.js";
 import { agregarDocumentos, analizarEjemploPrecontractual, cargarArchivos, cargarEjemplo, descargarEjemploCompleto, descargarEjemploPrecontractual, pintarDocumentos } from "./modulos/cargar.js";
 import { actualizarDashboardDetalle, agregarDocumentosAContrato, cargarHistorico, contratosFiltradosYOrdenados, eliminarContratosEnLote, limpiarCarpetasHuerfanas, pintarContratos } from "./modulos/dashboard.js";
+import { conectarEventosAutorizacionPago } from "./modulos/autorizacion_pago.js";
 import { conectarEventosEntrega } from "./modulos/entrega.js";
 import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
@@ -615,7 +616,7 @@ function conectarEventos() {
         "Certificación de registro nacional de medidas correctivas",
       ];
       estado.informe.antecedentes_verificados = base.map(
-        (rotulo) => `${rotulo} — verificado el ${fechaHoy} (sin novedad)`
+        (rotulo) => `${rotulo} — fecha de consulta: ${fechaHoy} (sin novedad)`
       );
       const nodo = elemento("antecedentes-verificados");
       if (nodo) nodo.value = estado.informe.antecedentes_verificados.join("\n");
@@ -1024,6 +1025,7 @@ async function iniciar() {
   conectarEventos();
   conectarEventosAuth();
   conectarEventosPagos();
+  conectarEventosAutorizacionPago();
   sincronizarAccesibilidadMenu();
   activarBloqueInforme("bloque-aspectos");
   const rutaInicial = (window.location.hash || "").replace(/^#\/?/, "");

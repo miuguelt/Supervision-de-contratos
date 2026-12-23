@@ -265,6 +265,18 @@ class TramitePago:
     recibidas_ids: tuple[str, ...] = ()
     # Claves de los datos que el sistema propuso y el supervisor todavía no confirma.
     campos_por_confirmar: tuple[str, ...] = ()
+    # Mapeo manual o explícito de rol de autorización -> nombre de archivo en el repositorio.
+    asignaciones_autorizacion: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ConfiguracionAutorizacionPago:
+    """Destinatarios editables del correo de autorización de pago (sin correos fijos en código)."""
+
+    nombre_subdireccion: str = ""
+    correo_subdireccion: str = ""
+    nombre_recursos_financieros: str = "Grupo de Recursos Financieros"
+    correo_recursos_financieros: str = ""
 
 
 @dataclass(frozen=True)
@@ -275,6 +287,9 @@ class GestionPagosContrato:
     tramites: tuple[TramitePago, ...] = ()
     siif_registrado_supervisor: bool = False
     validaciones_prefactura: tuple[ResultadoValidacionPrefactura, ...] = ()
+    configuracion_autorizacion: ConfiguracionAutorizacionPago = field(
+        default_factory=ConfiguracionAutorizacionPago
+    )
 
 
 @dataclass(frozen=True)

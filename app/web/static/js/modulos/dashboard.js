@@ -770,6 +770,8 @@ export function actualizarResumenMenu() {
   if (enlaceEntrega) enlaceEntrega.setAttribute("aria-disabled", String(!hayContratoEntrega));
   const enlacePago = elemento("menu-enlace-pago");
   if (enlacePago) enlacePago.setAttribute("aria-disabled", String(!hayContratoEntrega));
+  const enlaceAut = elemento("menu-enlace-autorizacion");
+  if (enlaceAut) enlaceAut.setAttribute("aria-disabled", String(!hayContratoEntrega));
   const nodoEntrega = elemento("menu-conteo-entrega");
   if (nodoEntrega) {
     const resEnt = (estado.entrega && estado.entrega.resumen) || null;

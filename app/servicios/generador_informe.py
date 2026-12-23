@@ -412,10 +412,20 @@ def _llenar_seguridad_social(tabla: Table, informe: InformeSupervision) -> None:
     for indice, aporte in enumerate(informe.seguridad_social):
         fila = molde if indice == 0 else clonar_fila(tabla, molde)
         celdas = celdas_unicas(fila)
+        fecha_txt = formatear_fecha(aporte.fecha_pago)
+        planilla_txt = aporte.planilla.strip()
+        if planilla_txt and fecha_txt and fecha_txt not in planilla_txt:
+            planilla_col = f"Planilla nro. \n\n{planilla_txt} del {fecha_txt}"
+        elif planilla_txt:
+            planilla_col = f"Planilla nro. \n\n{planilla_txt}"
+        elif fecha_txt:
+            planilla_col = f"Pago del {fecha_txt}"
+        else:
+            planilla_col = MARCA_PENDIENTE
         valores = (
             aporte.conceptos,
             f"Periodo reportado:\n\n{aporte.periodo}",
-            f"Planilla nro. \n\n{aporte.planilla}",
+            planilla_col,
         )
         for celda, valor in zip(celdas, valores):
             escribir_celda(celda, valor)

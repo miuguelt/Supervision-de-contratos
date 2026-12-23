@@ -954,6 +954,101 @@ def test_extrae_redam_delitos_sexuales_designacion_y_liquidacion() -> None:
     assert expediente.fecha_liquidacion == date(2026, 12, 28)
 
 
+def test_extrae_pila_soi_y_fechas_reales_de_consulta_en_antecedentes() -> None:
+    from app.servicios.analisis import _antecedentes_para_informe
+
+    pila_soi = _clasificado(
+        TipoDocumento.PLANILLA_SEGURIDAD_SOCIAL,
+        (
+            "Resumen General de Pago\n"
+            "DATOS GENERALES DE LA LIQUIDACION\n"
+            "Periodo Clave Tipo Fecha Pago Pensión Salud Pago Planilla Planilla Limite Pago Banco Dias Mora Valor\n"
+            "2026-11 2026-11 886171034 9514562449 I 2026/12/04 2026/12/03 BANCOLOMBIA 0 $508,300\n"
+            "LIQUIDACION DETALLADA DE APORTES PENSION SALUD CCF RIESGOS PARAFISCALES\n"
+            "Total Afiliados( 1) $1,750,905 $280,200 $1,750,905 $218,900 $0 $0 $1,750,905 $9,200 $0 $0\n",
+        ),
+        nombre="pila_soi.pdf",
+    )
+    aporte = leer_planilla_seguridad_social(pila_soi)
+    assert aporte is not None
+    assert aporte.periodo == "2026-11"
+    assert aporte.planilla == "9514562449"
+    assert aporte.fecha_pago == date(2026, 12, 3)
+    assert aporte.conceptos == "SALUD, PENSIÓN, ARL"
+
+    doc_ant = _clasificado(
+        TipoDocumento.ANTECEDENTES,
+        (
+            "Bogotá DC, 13 de noviembre del 2026\n"
+            "La PROCURADURIA GENERAL DE LA NACIÓN certifica SIRI\n"
+            "Cédula de ciudadanía número 1098732015: NO REGISTRA SANCIONES NI INHABILIDADES VIGENTES",
+            "LA CONTRALORÍA DELEGADA PARA RESPONSABILIDAD FISCAL\n"
+            "Boletín de Responsables Fiscales 'SIBOR', hoy viernes 13 de noviembre de 2026, a las 09:35:29\n"
+            "NO SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL.\nNo. Identificación 1098732015",
+            "Sistema Registro Nacional de Medidas Correctivas RNMC\n"
+            "Que a la fecha, 13/11/2026 09:45:04 a. m. el ciudadano con Cédula de Ciudadanía Nº. 1098732015\n"
+            "NO TIENE MEDIDAS CORRECTIVAS PENDIENTES POR CUMPLIR. Ley 1801 de 2016",
+            "Consulta en línea de Antecedentes Penales y Requerimientos Judiciales\n"
+            "Que siendo las 09:43:40 AM horas del 13/11/2026, Cédula de Ciudadanía Nº 1098732015\n"
+            "NO TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES.\n"
+            "En cumplimiento de la Sentencia SU-458 del 21 de junio de 2012",
+            "CONSULTA EN LÍNEA DE INHABILIDADES POR DELITOS SEXUALES Ley 1918 de 2018\n"
+            "Que siendo las 09:25:35 horas del 10/11/2026, cédula de ciudadanía No. 1098732015,\n"
+            "NO REGISTRA INHABILIDAD.\nConsulta Antecedentes Judiciales",
+        ),
+        nombre="certificados.pdf",
+    )
+    leidos = {a.tipo: a for a in leer_antecedentes(doc_ant)}
+    assert set(leidos) == {
+        "disciplinario",
+        "fiscal",
+        "medidas_correctivas",
+        "judicial",
+        "delitos_sexuales",
+    }
+    assert leidos["disciplinario"].fecha == date(2026, 11, 13)
+    assert leidos["disciplinario"].documento_consultado == "1098732015"
+    assert leidos["fiscal"].fecha == date(2026, 11, 13)
+    assert leidos["medidas_correctivas"].fecha == date(2026, 11, 13)
+    assert leidos["medidas_correctivas"].documento_consultado == "1098732015"
+    assert leidos["judicial"].fecha == date(2026, 11, 13)
+    assert leidos["delitos_sexuales"].documento_consultado == "1098732015"
+
+    exp, _ = construir_expediente((pila_soi, doc_ant))
+    lineas = _antecedentes_para_informe(exp)
+    assert lineas == (
+        "Certificación de antecedentes fiscales — fecha de consulta: 13/11/2026 (sin novedad)",
+        "Certificación de antecedentes penales — fecha de consulta: 13/11/2026 (sin novedad)",
+        "Certificación de antecedentes disciplinarios — fecha de consulta: 13/11/2026 (sin novedad)",
+        "Certificación de registro nacional de medidas correctivas — fecha de consulta: 13/11/2026 (sin novedad)",
+    )
+
+
+def test_extrae_anexos_pila_y_antecedentes_de_pdf_informe_real() -> None:
+    ruta = os.path.join("doc", "INFORME_ADICION_CONTRATO_DEPORTES.pdf")
+    if not os.path.exists(ruta):
+        pytest.skip("Falta doc/INFORME_ADICION_CONTRATO_DEPORTES.pdf en este entorno.")
+    from app.adaptadores.clasificador import clasificar
+    from app.adaptadores.extractores import leer_documento
+    from app.servicios.analisis import _antecedentes_para_informe
+
+    doc = leer_documento(ruta, con_tablas=True)
+    tipo, codigo = clasificar(doc)
+    assert tipo is TipoDocumento.DESCONOCIDO
+    assert codigo == "GCCON-F-031"
+
+    exp, _ = construir_expediente((DocumentoClasificado(doc, tipo, codigo),))
+    assert len(exp.aportes_seguridad_social) == 1
+    aporte = exp.aportes_seguridad_social[0]
+    assert aporte.planilla == "9514562449"
+    assert aporte.periodo == "2026-11"
+    assert aporte.fecha_pago == date(2026, 12, 3)
+    assert aporte.conceptos == "SALUD, PENSIÓN, ARL"
+
+    lineas = _antecedentes_para_informe(exp)
+    assert all("fecha de consulta: 13/11/2026 (sin novedad)" in linea for linea in lineas)
+
+
 def test_leer_poliza_extrae_anexo_y_codigo_seguridad_de_caratula_e_imagen() -> None:
     caratula = _clasificado(
         TipoDocumento.POLIZA,

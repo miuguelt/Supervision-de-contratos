@@ -121,6 +121,8 @@ class TipoDocumento(str, Enum):
     APROBACION_GARANTIA = "aprobacion_garantia"
     FACTURA = "factura"
     PLANILLA_SEGURIDAD_SOCIAL = "planilla_seguridad_social"
+    CERTIFICACION_SEGURIDAD_SOCIAL = "certificacion_seguridad_social"
+    NOTA_ENTRADA_ALMACEN = "nota_entrada_almacen"
     ACTA_RECIBO = "acta_recibo"
     INFORME_CONTRATISTA = "informe_contratista"
     ACTA_INICIO = "acta_inicio"
@@ -653,6 +655,7 @@ class Expediente:
     aportes_seguridad_social: tuple["AporteSeguridadSocial", ...] = ()
     antecedentes: tuple["CertificadoAntecedente", ...] = ()
     soportes_ejecucion: tuple["SoporteEjecucion", ...] = ()
+    notas_entrada_almacen: tuple["NotaEntradaExtraida", ...] = ()
     modificaciones: tuple["ModificacionContrato", ...] = ()
     fecha_acta_inicio: date | None = None
     fecha_liquidacion: date | None = None
@@ -769,6 +772,20 @@ class ModificacionContrato:
     valor: Decimal | None = None
     nueva_fecha_terminacion: date | None = None
     justificacion: str = ""
+    origen: Origen | None = None
+
+
+@dataclass(frozen=True)
+class NotaEntradaExtraida:
+    """Nota de entrada al almacén extraída de un PDF oficial del SENA (Mov. 102/202/204/208)."""
+
+    numero_nota: str = ""
+    codigo_movimiento: int = 102
+    nombre_movimiento: str = ""
+    fecha: date | None = None
+    valor_total: Decimal | None = None
+    numero_contrato: str = ""
+    nit_proveedor: str = ""
     origen: Origen | None = None
 
 

@@ -3,6 +3,7 @@
 import { pintarFuentes } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
 import { actualizarCopilotoContrato, actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
+import { cargarAutorizacionPago } from "./autorizacion_pago.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
 import { abrirFormatoPago, cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
@@ -32,6 +33,8 @@ export const MAPA_SECCION_A_VISTA = {
   "vista-entrega": "vista-entrega",
   "seccion-pago": "vista-pago",
   "vista-pago": "vista-pago",
+  "seccion-autorizacion-pago": "vista-autorizacion-pago",
+  "vista-autorizacion-pago": "vista-autorizacion-pago",
 };
 
 function esVistaEscritorioMenu() {
@@ -252,6 +255,7 @@ export function cargarDatosDeVistaActiva() {
   const idVista = document.querySelector("main .vista--activa")?.id;
   if (idVista === "vista-entrega") cargarEntrega({ silencioso: true });
   if (idVista === "vista-pago") cargarPagos({ silencioso: true });
+  if (idVista === "vista-autorizacion-pago") cargarAutorizacionPago({ silencioso: true });
 }
 
 function marcarEnlaceActivo(idSeccion) {
@@ -483,6 +487,14 @@ function obtenerIndiceNavegacion() {
       ir: () => {
         mostrarVista("vista-pago");
         abrirFormatoPago("grf-f-089");
+      },
+    });
+    entradas.push({
+      grupo: "Autorización de pago",
+      titulo: "Paso 7 · Autorización de pago y paquete completo (.zip)",
+      palabras: "autorizacion pago paquete fv gf gc correo subdireccion recursos financieros zip",
+      ir: () => {
+        mostrarVista("vista-autorizacion-pago");
       },
     });
     for (const bloque of construirBloquesInformeResumen()) {

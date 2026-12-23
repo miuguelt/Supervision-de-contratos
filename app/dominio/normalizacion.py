@@ -65,9 +65,9 @@ _UNIDADES = (
 
 _RE_MONTO = re.compile(r"-?\d[\d.,\s]*\d|-?\d")
 _RE_FECHA_NUMERICA = re.compile(r"\b(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})\b")
-_RE_FECHA_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_RE_FECHA_ISO = re.compile(r"\b(\d{4})[-/](\d{2})[-/](\d{2})\b")
 _RE_FECHA_LETRAS = re.compile(
-    r"\b(\d{1,2})\s+de\s+([a-záéíóúñ]+)\s+(?:de\s+)?(\d{4})\b", re.IGNORECASE
+    r"\b(\d{1,2})\s+de\s+([a-záéíóúñ]+)\s+(?:del?\s+)?(\d{4})\b", re.IGNORECASE
 )
 _RE_ESPACIOS = re.compile(r"\s+")
 _RE_CONSONANTE_AISLADA = re.compile(

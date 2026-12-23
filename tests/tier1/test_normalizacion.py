@@ -99,6 +99,8 @@ def test_a_porcentaje_reutiliza_la_lectura_de_montos() -> None:
     [
         ("19/06/2026", date(2026, 6, 19)),
         ("2026-06-19", date(2026, 6, 19)),
+        ("2026/12/03", date(2026, 12, 3)),
+        ("13 de noviembre del 2026", date(2026, 11, 13)),
         ("19 de junio de 2026", date(2026, 6, 19)),
         ("6/05/2027 6:00:00 PM", date(2027, 5, 6)),
         ("19 de JUNIO 2026", date(2026, 6, 19)),

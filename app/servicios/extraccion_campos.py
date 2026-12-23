@@ -898,7 +898,11 @@ def leer_registro_presupuestal(
         estado=_tras_rotulo(texto, r"Estado:", r"[A-Za-zÁÉÍÓÚÑáéíóúñ]+"),
         cdp_numero=_tras_rotulo(texto, r"CDP No:?", r"\d{1,10}"),
         tercero=colapsar_espacios(_tras_rotulo(texto, r"Raz[óo]n Social:", r"[^\n]+")),
-        nit_tercero=_tras_rotulo(texto, r"Identificaci[óo]n:\s*NIT", r"\d{6,15}"),
+        nit_tercero=_tras_rotulo(
+            texto,
+            r"Identificaci[óo]n:\s*(?:NIT|C[ée]dula\s+de\s+Ciudadan[ií]a)",
+            r"\d{6,15}",
+        ),
         contrato=_tras_rotulo(texto, r"N[úu]mero:", r"CO1\.PCCNTR\.\d+"),
         dependencia=principal.dependencia,
         fuente=principal.fuente,
@@ -1571,16 +1575,20 @@ def construir_expediente(
     número de ofertas recibidas y las fechas de las cotizaciones, que usan las reglas.
     """
     from app.servicios.extraccion_ejecucion import (
+        es_pagina_antecedente,
+        es_pagina_pila,
         leer_acta_inicio,
         leer_acta_liquidacion,
         leer_acta_recibo,
         leer_antecedentes,
         leer_aprobacion_garantia,
         leer_certificacion_bancaria,
+        leer_certificacion_seguridad_social,
         leer_designacion_supervisor,
         leer_factura,
         leer_informe_contratista,
         leer_modificacion_contrato,
+        leer_nota_entrada_almacen,
         leer_planilla_seguridad_social,
         leer_poliza,
         leer_soporte_ejecucion,
@@ -1610,6 +1618,7 @@ def construir_expediente(
     aportes: list[AporteSeguridadSocial] = []
     antecedentes: list[CertificadoAntecedente] = []
     soportes: list[SoporteEjecucion] = []
+    notas_almacen = []
     modificaciones: list[ModificacionContrato] = []
 
     obligaciones_respaldo: list[tuple[int, tuple[Obligacion, ...]]] = []
@@ -1706,6 +1715,12 @@ def construir_expediente(
             soporte = leer_certificacion_bancaria(clasificado)
             if soporte is not None:
                 soportes.append(soporte)
+        elif clasificado.tipo is TipoDocumento.CERTIFICACION_SEGURIDAD_SOCIAL:
+            soporte = leer_certificacion_seguridad_social(clasificado)
+            if soporte is not None:
+                soportes.append(soporte)
+        elif clasificado.tipo is TipoDocumento.NOTA_ENTRADA_ALMACEN:
+            notas_almacen.extend(leer_nota_entrada_almacen(clasificado))
         elif clasificado.tipo in (
             TipoDocumento.RUT,
             TipoDocumento.SOPORTE_SST_AMBIENTAL,
@@ -1717,6 +1732,16 @@ def construir_expediente(
             modificacion = leer_modificacion_contrato(clasificado)
             if modificacion is not None:
                 modificaciones.append(modificacion)
+        elif clasificado.tipo is TipoDocumento.DESCONOCIDO:
+            anexos_pila, anexos_ant = _extraer_anexos_en_desconocido(
+                documento,
+                es_pagina_pila=es_pagina_pila,
+                es_pagina_antecedente=es_pagina_antecedente,
+                leer_pila=leer_planilla_seguridad_social,
+                leer_ant=leer_antecedentes,
+            )
+            aportes.extend(anexos_pila)
+            antecedentes.extend(anexos_ant)
 
     if not acumulado.get("obligaciones") and obligaciones_respaldo:
         obligaciones_respaldo.sort(key=lambda par: par[0])
@@ -1748,9 +1773,10 @@ def construir_expediente(
         else None
     )
     expediente.facturas = tuple(facturas)
-    expediente.aportes_seguridad_social = tuple(aportes)
+    expediente.aportes_seguridad_social = _deduplicar_aportes(aportes)
     expediente.antecedentes = _deduplicar_antecedentes(antecedentes)
     expediente.soportes_ejecucion = tuple(soportes)
+    expediente.notas_entrada_almacen = tuple(notas_almacen)
     expediente.modificaciones = tuple(modificaciones)
     if garantias_por_doc:
         con_total = [(g, t) for g, t in garantias_por_doc if t is not None]
@@ -1790,6 +1816,78 @@ def construir_expediente(
     return expediente, extras
 
 
+def _extraer_anexos_en_desconocido(
+    documento: DocumentoLeido,
+    *,
+    es_pagina_pila,
+    es_pagina_antecedente,
+    leer_pila,
+    leer_ant,
+) -> tuple[list[AporteSeguridadSocial], list[CertificadoAntecedente]]:
+    """Extrae planillas PILA y certificados embebidos en PDF combinados (p. ej. GCCON-F-031)."""
+    aportes_hallados: list[AporteSeguridadSocial] = []
+    antecedentes_hallados: list[CertificadoAntecedente] = []
+    for num_pagina, texto_pagina in enumerate(documento.paginas, start=1):
+        if not texto_pagina or not texto_pagina.strip():
+            continue
+        es_pila = es_pagina_pila(texto_pagina)
+        es_ant = es_pagina_antecedente(texto_pagina)
+        if not es_pila and not es_ant:
+            continue
+        tablas_pagina = tuple(t for t in documento.tablas if t.pagina == num_pagina)
+        sub_doc = DocumentoLeido(
+            nombre=documento.nombre,
+            paginas=(texto_pagina,),
+            tablas=tablas_pagina,
+            ruta=documento.ruta,
+        )
+        if es_pila:
+            aporte = leer_pila(
+                DocumentoClasificado(sub_doc, TipoDocumento.PLANILLA_SEGURIDAD_SOCIAL)
+            )
+            if aporte is not None:
+                aportes_hallados.append(aporte)
+        if es_ant:
+            leidos = leer_ant(DocumentoClasificado(sub_doc, TipoDocumento.ANTECEDENTES))
+            for cert in leidos:
+                origen = (
+                    replace(cert.origen, pagina=num_pagina)
+                    if cert.origen is not None
+                    else Origen(documento.nombre, num_pagina)
+                )
+                antecedentes_hallados.append(replace(cert, origen=origen))
+    return aportes_hallados, antecedentes_hallados
+
+
+def _deduplicar_aportes(
+    aportes: list[AporteSeguridadSocial],
+) -> tuple[AporteSeguridadSocial, ...]:
+    """Deduplica planillas PILA por (planilla, periodo) conservando la lectura más completa."""
+    por_clave: dict[tuple[str, str], AporteSeguridadSocial] = {}
+    for aporte in aportes:
+        clave = (aporte.planilla.strip(), aporte.periodo.strip())
+        previo = por_clave.get(clave)
+        if previo is None:
+            por_clave[clave] = aporte
+            continue
+        mejor_fecha = previo.fecha_pago or aporte.fecha_pago
+        mejor_conceptos = (
+            aporte.conceptos
+            if len(aporte.conceptos.split(",")) > len(previo.conceptos.split(","))
+            and "PARAFISCALES" not in aporte.conceptos
+            else previo.conceptos
+        )
+        # Preferir el detalle de conceptos sin falso positivo de parafiscales en cabecera.
+        if "PARAFISCALES" in previo.conceptos and "PARAFISCALES" not in aporte.conceptos:
+            mejor_conceptos = aporte.conceptos
+        por_clave[clave] = replace(
+            previo,
+            fecha_pago=mejor_fecha,
+            conceptos=mejor_conceptos,
+        )
+    return tuple(por_clave.values())
+
+
 def _deduplicar_antecedentes(
     antecedentes: list[CertificadoAntecedente],
 ) -> tuple[CertificadoAntecedente, ...]:
@@ -1799,9 +1897,25 @@ def _deduplicar_antecedentes(
         if previo is None:
             por_tipo[cert.tipo] = cert
             continue
-        if (previo.fecha is None and cert.fecha is not None) or (
-            previo.sin_novedad and not cert.sin_novedad
+        reemplazar = False
+        if previo.sin_novedad and not cert.sin_novedad:
+            reemplazar = True
+        elif previo.fecha is None and cert.fecha is not None:
+            reemplazar = True
+        elif (
+            previo.fecha is not None
+            and cert.fecha is not None
+            and cert.fecha > previo.fecha
+            and (previo.sin_novedad or not cert.sin_novedad)
         ):
+            reemplazar = True
+        elif (
+            previo.fecha == cert.fecha
+            and not previo.documento_consultado
+            and cert.documento_consultado
+        ):
+            reemplazar = True
+        if reemplazar:
             por_tipo[cert.tipo] = cert
     return tuple(por_tipo.values())
 

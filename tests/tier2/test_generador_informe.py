@@ -318,12 +318,22 @@ def test_la_seguridad_social_admite_varios_periodos(tmp_path) -> None:
     informe = InformeSupervision(
         seguridad_social=(
             AporteSeguridadSocial(periodo="Mes de Junio", planilla="8642267119"),
-            AporteSeguridadSocial(periodo="Mes de Julio", planilla="8642267120"),
+            AporteSeguridadSocial(
+                periodo="2026-11",
+                planilla="9514562449",
+                fecha_pago=date(2026, 12, 3),
+            ),
+            AporteSeguridadSocial(
+                periodo="2026-12",
+                planilla="",
+                fecha_pago=date(2026, 12, 20),
+            ),
         )
     )
     volcado = volcar_documento(generar_informe(informe, str(tmp_path / "informe.docx")).ruta)
     assert "Mes de Junio" in volcado
-    assert "Mes de Julio" in volcado
+    assert "9514562449 del 03/12/2026" in volcado
+    assert "Pago del 20/12/2026" in volcado
 
 
 def test_la_firma_de_apoyo_se_llena_como_el_formato(tmp_path) -> None:
