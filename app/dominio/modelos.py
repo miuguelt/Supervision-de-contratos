@@ -585,6 +585,8 @@ class RegistroPresupuestal:
     numero_cuenta: str = ""
     ordenador_nombre: str = ""
     ordenador_cargo: str = ""
+    # Cuándo se imprimió el reporte: distingue la versión vigente de una anterior del mismo RP.
+    fecha_reporte: date | None = None
 
 
 @dataclass(frozen=True)

@@ -210,7 +210,10 @@ def advertencias_de_diagnostico(
                 severidad=Severidad.INFORMATIVA,
                 mensaje=f"Saldo disponible por fuente del certificado — {detalle_fuentes}.",
                 recomendacion=(
-                    "Verifique que el nuevo registro presupuestal afecte la dependencia con "
+                    "El registro presupuestal vigente ya incluye esta adición. Verifique que el "
+                    "reporte del SIIF corresponda al otrosí."
+                    if diagnostico.adicion_ya_comprometida
+                    else "Verifique que el nuevo registro presupuestal afecte la dependencia con "
                     "saldo suficiente."
                 ),
                 fuente="Certificado de disponibilidad presupuestal",

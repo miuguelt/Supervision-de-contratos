@@ -652,6 +652,21 @@ def _ordenador_del_gasto(
     return rp.ordenador_nombre, rp.ordenador_cargo, True
 
 
+def _formatear_rubros_rp(rp: RegistroPresupuestal | None) -> str:
+    """Devuelve «<código dependencia> <posición del gasto>» por cada línea del RP."""
+    if not rp:
+        return ""
+    partes: dict[str, None] = {}
+    for linea in rp.lineas:
+        posicion = linea.posicion_gasto.strip()
+        if not posicion:
+            continue
+        cod_dep = linea.dependencia.split()[0] if linea.dependencia.strip() else ""
+        etiqueta = f"{cod_dep} {posicion}" if cod_dep else posicion
+        partes[etiqueta] = None
+    return ", ".join(partes)
+
+
 def precargar_tramite_pago(
     expediente: Expediente,
     informe: InformeSupervision,
@@ -700,8 +715,7 @@ def precargar_tramite_pago(
     anio_rp = str(rp.fecha.year) if rp and rp.fecha else str(hoy.year)
     rubro_cdp = expediente.cdp.rubro.strip() if expediente.cdp else ""
     lectura_antigua = es_codigo_pci(rubro_cdp)
-    posiciones = dict.fromkeys(linea.posicion_gasto for linea in rp.lineas) if rp else {}
-    rubro = "; ".join(posiciones) or ("" if lectura_antigua else rubro_cdp)
+    rubro = _formatear_rubros_rp(rp) or ("" if lectura_antigua else rubro_cdp)
     valor_vigente = valor_vigente_contrato(expediente, informe)
     fecha_suscripcion = expediente.fecha_suscripcion
     # El informe ya suma las prórrogas a la fecha de terminación del expediente.

@@ -7,7 +7,7 @@ del periodo, para poder contrastarlos contra lo que el supervisor escribió.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import astuple, replace
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -16,29 +16,33 @@ from app.dominio.modelos import RegistroFinanciero, RegistroPresupuestal
 CENTESIMA = Decimal("0.01")
 
 
+def _vigencia_del_reporte(registro: RegistroPresupuestal) -> tuple[date, Decimal]:
+    """Orden entre versiones: el reporte más reciente y, sin fecha que decida, el mayor valor."""
+    valor = registro.valor_actual if registro.valor_actual is not None else registro.valor_inicial
+    return registro.fecha_reporte or date.min, valor or Decimal(0)
+
+
 def deduplicar_registros_presupuestales(
     registros: tuple[RegistroPresupuestal, ...],
 ) -> tuple[RegistroPresupuestal, ...]:
-    """Descarta copias idénticas del mismo registro encontradas en varios soportes."""
-    unicos: dict[tuple[object, ...], RegistroPresupuestal] = {}
+    """Deja una sola versión de cada compromiso: la vigente.
+
+    Una adición no expide otro registro: el SIIF actualiza el mismo número, y su nuevo valor ya
+    incluye el anterior. Sumar los dos reportes contaría dos veces el valor inicial. El número se
+    reinicia cada vigencia, así que se compara junto con el año. Un registro sin número solo se
+    descarta si es una copia idéntica.
+    """
+    vigentes: dict[object, RegistroPresupuestal] = {}
     for registro in registros:
-        clave = (
-            registro.numero,
-            registro.fecha,
-            registro.valor_inicial,
-            registro.valor_actual,
-            registro.saldo_por_obligar,
-            registro.estado,
-            registro.cdp_numero,
-            registro.tercero,
-            registro.nit_tercero,
-            registro.contrato,
-            registro.dependencia,
-            registro.fuente,
-            registro.lineas,
+        clave: object = (
+            (registro.numero, registro.fecha.year if registro.fecha else None)
+            if registro.numero
+            else astuple(registro)
         )
-        unicos.setdefault(clave, registro)
-    return tuple(unicos.values())
+        previo = vigentes.get(clave)
+        if previo is None or _vigencia_del_reporte(registro) > _vigencia_del_reporte(previo):
+            vigentes[clave] = registro
+    return tuple(vigentes.values())
 
 
 def saldo(valor_actual: Decimal | None, valor_ejecutado: Decimal | None) -> Decimal | None:

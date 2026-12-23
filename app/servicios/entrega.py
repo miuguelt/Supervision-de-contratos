@@ -37,6 +37,7 @@ from app.dominio.modelos import (
 )
 from app.dominio.normalizacion import colapsar_espacios
 from app.puertos.repositorio import AnalisisGuardado
+from app.servicios.archivos_en_uso import eliminar_aunque_este_en_uso
 from app.servicios.ingesta import CARPETA_ENTREGAS, Expedientes, nombre_seguro
 from app.servicios.respaldos import sha256_bytes
 
@@ -289,7 +290,7 @@ def eliminar_archivo_evidencia(
         return
     ruta = ruta_archivo_evidencia(expedientes, carpeta, archivo)
     if os.path.isfile(ruta):
-        os.remove(ruta)
+        eliminar_aunque_este_en_uso(ruta)
 
 
 ZONA_COLOMBIA = timezone(timedelta(hours=-5))

@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.puertos.repositorio import RepositorioNoDisponible
+from app.servicios.archivos_en_uso import eliminar_aunque_este_en_uso
 from app.servicios.inventario_documentos import NOMBRE_INVENTARIO
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -1545,7 +1546,9 @@ def test_abrir_un_contrato_no_clasifica_y_dice_si_falta_el_inventario(
     from app import main
 
     carpeta, clave = _expediente_con_un_xml(cliente, "sin-inventario.xml")
-    os.remove(os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO))
+    eliminar_aunque_este_en_uso(
+        os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
+    )
     veces = _contar_clasificaciones(main, monkeypatch)
 
     respuesta = cliente.get(f"/api/analisis/{clave}")
@@ -1576,7 +1579,7 @@ def test_la_segunda_fase_construye_el_inventario_una_sola_vez(cliente, monkeypat
 
     carpeta, clave = _expediente_con_un_xml(cliente, "segunda-fase.xml")
     ruta = os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
-    os.remove(ruta)
+    eliminar_aunque_este_en_uso(ruta)
     veces = _contar_clasificaciones(main, monkeypatch)
 
     primera = cliente.get(f"/api/analisis/{clave}/documentos")
@@ -1634,7 +1637,7 @@ def test_la_vista_previa_no_escribe_inventario(cliente) -> None:
 
     carpeta, _ = _expediente_con_un_xml(cliente, "solo-vista.xml")
     ruta = os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
-    os.remove(ruta)
+    eliminar_aunque_este_en_uso(ruta)
 
     vista = cliente.get(
         f"/api/expedientes/{carpeta}/archivos/solo-vista.xml/vista-previa?tipo=poliza"
@@ -1665,6 +1668,7 @@ def test_el_inventario_se_borra_y_reescribe_aunque_el_respaldo_lo_tenga_abierto(
     """Regresión: si el respaldo lo estaba copiando, el inventario viejo quedaba en disco."""
     import threading
 
+    from app.servicios import archivos_en_uso
     from app.servicios import inventario_documentos as inventario
 
     ruta = inventario.ruta_inventario(str(tmp_path))
@@ -1680,7 +1684,7 @@ def test_el_inventario_se_borra_y_reescribe_aunque_el_respaldo_lo_tenga_abierto(
 
     nuevo.write_text("nuevo", encoding="utf-8")
     con_el_archivo_abierto(
-        lambda: inventario._insistir_si_esta_en_uso(lambda: os.replace(nuevo, ruta))
+        lambda: archivos_en_uso.insistir_si_esta_en_uso(lambda: os.replace(nuevo, ruta))
     )
     with open(ruta, encoding="utf-8") as archivo:
         assert archivo.read() == "nuevo"
@@ -1688,7 +1692,51 @@ def test_el_inventario_se_borra_y_reescribe_aunque_el_respaldo_lo_tenga_abierto(
     assert not os.path.exists(ruta)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Solo Windows bloquea el borrado de un archivo abierto.")
+@pytest.mark.parametrize("borrado", ["documento", "soporte", "soportes", "evidencia"])
+def test_un_archivo_se_borra_aunque_el_respaldo_lo_tenga_abierto(tmp_path, borrado) -> None:
+    """Regresión: borrar un archivo mientras el respaldo lo copiaba respondía 500."""
+    import threading
+
+    from app.servicios.entrega import eliminar_archivo_evidencia, ruta_archivo_evidencia
+    from app.servicios.ingesta import CARPETA_FUENTES, Expedientes
+
+    expedientes = Expedientes(str(tmp_path))
+    carpeta = expedientes.ruta("contrato")
+    ruta, borrar = {
+        "documento": (
+            os.path.join(carpeta, CARPETA_FUENTES, "acta.xml"),
+            lambda: expedientes.eliminar_archivo("contrato", "acta.xml"),
+        ),
+        "soporte": (
+            os.path.join(expedientes._ruta_modificacion("contrato"), "acta.xml"),
+            lambda: expedientes.eliminar_fuente_modificacion("contrato", "acta.xml"),
+        ),
+        "soportes": (
+            os.path.join(expedientes._ruta_modificacion("contrato"), "acta.xml"),
+            lambda: expedientes.limpiar_fuentes_modificacion("contrato"),
+        ),
+        "evidencia": (
+            ruta_archivo_evidencia(expedientes, "contrato", "acta.xml"),
+            lambda: eliminar_archivo_evidencia(expedientes, "contrato", "acta.xml"),
+        ),
+    }[borrado]
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as archivo:
+        archivo.write("<acta/>")
+
+    abierto = open(ruta, encoding="utf-8")
+    cierre = threading.Timer(0.2, abierto.close)
+    cierre.start()
+    try:
+        borrar()
+    finally:
+        cierre.join()
+    assert not os.path.exists(ruta)
+
+
 def test_un_inventario_retenido_del_todo_no_tumba_la_peticion(tmp_path, monkeypatch) -> None:
+    from app.servicios import archivos_en_uso
     from app.servicios import inventario_documentos as inventario
 
     intentos: list[str] = []
@@ -1697,11 +1745,11 @@ def test_un_inventario_retenido_del_todo_no_tumba_la_peticion(tmp_path, monkeypa
         intentos.append(ruta)
         raise PermissionError("en uso")
 
-    monkeypatch.setattr(inventario, "PAUSA_ARCHIVO_EN_USO_SEG", 0)
-    monkeypatch.setattr(inventario.os, "remove", negar)
+    monkeypatch.setattr(archivos_en_uso, "PAUSA_ARCHIVO_EN_USO_SEG", 0)
+    monkeypatch.setattr(archivos_en_uso.os, "remove", negar)
 
     assert inventario.eliminar_inventario(str(tmp_path)) is False
-    assert len(intentos) == inventario.INTENTOS_ARCHIVO_EN_USO
+    assert len(intentos) == archivos_en_uso.INTENTOS_ARCHIVO_EN_USO
 
 
 def test_el_precalentamiento_construye_los_inventarios_que_faltan(cliente) -> None:
@@ -1709,7 +1757,7 @@ def test_el_precalentamiento_construye_los_inventarios_que_faltan(cliente) -> No
 
     carpeta, _ = _expediente_con_un_xml(cliente, "precalentado.xml")
     ruta = os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
-    os.remove(ruta)
+    eliminar_aunque_este_en_uso(ruta)
 
     assert main._precalentar_inventarios(5) >= 1
     assert os.path.isfile(ruta)
@@ -1722,7 +1770,7 @@ def test_el_precalentamiento_apagado_no_hace_nada(cliente) -> None:
 
     carpeta, _ = _expediente_con_un_xml(cliente, "sin-precalentar.xml")
     ruta = os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
-    os.remove(ruta)
+    eliminar_aunque_este_en_uso(ruta)
 
     assert main._precalentar_inventarios(0) == 0
     assert not os.path.isfile(ruta)
@@ -1764,7 +1812,9 @@ def test_un_contrato_sin_lista_guardada_nombra_los_archivos_de_la_carpeta(client
     from app import main
 
     carpeta, _ = _expediente_con_un_xml(cliente, "huerfano.xml")
-    os.remove(os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO))
+    eliminar_aunque_este_en_uso(
+        os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
+    )
     clave = _analisis_propio(main, {"estado": "analizado", "carpeta": carpeta})
 
     datos = cliente.get(f"/api/analisis/{clave}").json()
@@ -1779,7 +1829,9 @@ def test_la_segunda_fase_reemplaza_los_tipos_desconocidos(cliente) -> None:
     from app import main
 
     carpeta, _ = _expediente_con_un_xml(cliente, "porclasificar.xml")
-    os.remove(os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO))
+    eliminar_aunque_este_en_uso(
+        os.path.join(main.expedientes.ruta(carpeta), "salidas", NOMBRE_INVENTARIO)
+    )
     clave = _analisis_propio(main, {"estado": "analizado", "carpeta": carpeta})
     assert cliente.get(f"/api/analisis/{clave}").json()["documentos"][0]["tipo"] == "desconocido"
 

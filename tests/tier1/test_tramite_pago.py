@@ -546,7 +546,7 @@ def test_sin_factura_ni_entrega_propone_y_pide_confirmar() -> None:
     acta, com = tramite.acta_recibo, tramite.comunicacion_obligacion
     assert acta.ciudad_municipio == "Vélez, Santander"
     assert acta.fecha_vencimiento == date(2027, 2, 15)  # Ya incluye la prórroga.
-    assert acta.rubro_presupuestal == "C-1 ADQUISICIÓN"
+    assert acta.rubro_presupuestal == "954642 C-1 ADQUISICIÓN"
     assert (acta.cantidad_consumo, acta.cantidad_devolutivos) == (42, 0)
     assert com.valor_antes_iva == acta.valor_total == Decimal("1000000")
     assert tramite.tipo_pago == TipoPago.TOTAL
@@ -564,7 +564,16 @@ def test_varias_lineas_solo_se_reparten_si_se_paga_todo_lo_registrado() -> None:
     rp = RegistroPresupuestal(numero="1", lineas=(_LINEA_BIENESTAR, _LINEA_CAMPESENA))
     completo = _precargar(_expediente_con_rp(registro_presupuestal=rp))
     assert [f.valor_pac for f in completo.comunicacion_obligacion.filas_rp] == [600000, 400000]
-    assert completo.acta_recibo.rubro_presupuestal == "C-1 ADQUISICIÓN; C-2 ADQUISICIÓN"
+    assert completo.acta_recibo.rubro_presupuestal == (
+        "954642 C-1 ADQUISICIÓN, 954645 C-2 ADQUISICIÓN"
+    )
+
+    sin_dep = AfectacionPresupuestal(dependencia="", posicion_gasto="C-3 ADQUISICIÓN")
+    vacia = AfectacionPresupuestal(dependencia="954645", posicion_gasto="")
+    rp_mix = RegistroPresupuestal(numero="2", lineas=(sin_dep, vacia))
+    assert _precargar(_expediente_con_rp(registro_presupuestal=rp_mix)).acta_recibo.rubro_presupuestal == (
+        "C-3 ADQUISICIÓN"
+    )
 
     factura = FacturaExpediente(numero="F-1", valor=Decimal("250000"))
     parcial = _precargar(_expediente_con_rp(registro_presupuestal=rp, facturas=(factura,)))

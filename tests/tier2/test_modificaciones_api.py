@@ -13,6 +13,9 @@ from app.adaptadores.volcado_docx import volcar_documento
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CARPETA_MUESTRA = os.path.join(RAIZ, "doc")
+# Reporte del SIIF posterior a la adición. Estas pruebas la tramitan, así que parten del
+# expediente anterior: con él, el valor adicionado ya estaría comprometido.
+RP_YA_ADICIONADO = "COMPROMISO_389026_1_.pdf"
 
 pytestmark = pytest.mark.tier2
 
@@ -87,7 +90,7 @@ def cliente(tmp_path_factory):
     importlib.reload(main)
 
 
-def _ejemplo_analizado_aparte(cliente) -> dict:
+def _ejemplo_analizado_aparte(cliente, rp_ya_adicionado: bool = False) -> dict:
     """Analiza el ejemplo en un contrato propio de la prueba.
 
     La aplicación reutiliza el contrato del mismo proceso, y aquí las pruebas comparten la base:
@@ -98,6 +101,9 @@ def _ejemplo_analizado_aparte(cliente) -> dict:
     with pytest.MonkeyPatch.context() as parche:
         parche.setattr(main, "_contratos_que_pueden_recibir", lambda _propietario: [])
         carga = cliente.post("/api/expedientes/ejemplo").json()
+        for ruta in main.expedientes.archivos(carga["expediente"]):
+            if os.path.basename(ruta) == RP_YA_ADICIONADO and not rp_ya_adicionado:
+                os.remove(ruta)
         analisis = cliente.post(f"/api/expedientes/{carga['expediente']}/analizar", json={})
     assert analisis.status_code == 200, analisis.text
     return analisis.json()
@@ -1041,3 +1047,29 @@ def test_descarga_originales_cotizaciones_y_soportes_modificacion(cliente) -> No
     assert datos_limpio["documentos_modificacion"] == []
     assert datos_limpio["detalle_modificacion"]["activa"] is False
     assert datos_limpio["detalle_modificacion"]["items"] == []
+
+
+def test_la_adicion_que_el_rp_real_ya_incluye_no_queda_sin_respaldo(cliente) -> None:
+    if not os.path.exists(os.path.join(CARPETA_MUESTRA, RP_YA_ADICIONADO)):
+        pytest.skip("No está el reporte del SIIF posterior a la adición.")
+    analisis = _ejemplo_analizado_aparte(cliente, rp_ya_adicionado=True)
+    aplicado = cliente.post(
+        f"/api/analisis/{analisis['analisis']}/modificacion/aplicar",
+        json={
+            "detalle": {
+                "activa": True,
+                "tipo": "adicion_valor",
+                "estado_tramite": "solicitud_previa",
+                "area_solicitante": "Bienestar al Aprendiz",
+                "necesidad_tecnica": "Ampliar la dotación de formación.",
+                "valor_modificacion": "5158907",
+            },
+            "fecha_corte": "2026-12-15",
+        },
+    )
+    assert aplicado.status_code == 200, aplicado.text
+    datos = aplicado.json()
+    assert Decimal(datos["diagnostico"]["saldo_cdp_total"]) == Decimal("1522900")
+    assert datos["diagnostico"]["adicion_ya_comprometida"] is True
+    assert datos["diagnostico"]["cumple_cdp"] is True
+    assert "CDP-SALDO" not in {a["codigo"] for a in datos["advertencias"]}

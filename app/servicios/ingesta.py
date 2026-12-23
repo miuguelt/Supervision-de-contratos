@@ -28,6 +28,7 @@ import rarfile
 from app.adaptadores.clasificador import clasificar, clasificar_por_nombre, requiere_tablas
 from app.adaptadores.extractores import leer_documento
 from app.dominio.modelos import TipoDocumento
+from app.servicios.archivos_en_uso import eliminar_aunque_este_en_uso
 from app.servicios.extraccion_campos import DocumentoClasificado
 from app.servicios.huellas import sha256_archivo
 
@@ -621,7 +622,7 @@ class Expedientes:
             base_abs = os.path.abspath(base)
             objetivo = os.path.abspath(os.path.join(base_abs, limpio))
             if os.path.commonpath([base_abs, objetivo]) == base_abs and os.path.isfile(objetivo):
-                os.remove(objetivo)
+                eliminar_aunque_este_en_uso(objetivo)
                 return True
         return False
 
@@ -646,7 +647,7 @@ class Expedientes:
             return ""
         objetivo = os.path.abspath(os.path.join(base_mod, nombre))
         if os.path.commonpath([base_mod, objetivo]) == base_mod and os.path.isfile(objetivo):
-            os.remove(objetivo)
+            eliminar_aunque_este_en_uso(objetivo)
             return os.path.basename(objetivo)
         return ""
 
@@ -655,7 +656,7 @@ class Expedientes:
         eliminados: list[str] = []
         for ruta in self.fuentes_modificacion(identificador):
             if os.path.isfile(ruta):
-                os.remove(ruta)
+                eliminar_aunque_este_en_uso(ruta)
                 eliminados.append(os.path.basename(ruta))
         return tuple(eliminados)
 

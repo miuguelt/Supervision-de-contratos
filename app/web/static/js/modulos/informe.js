@@ -2885,6 +2885,9 @@ export function pintarDiagnosticoModificacionLocal(diagServidor = null) {
       formatearPesosLocal(parsearMontoLocal(diagServidor.saldo_cdp_total) ?? 0),
       diagServidor.cumple_cdp === false ? "alerta" : "ok"
     );
+    if (diagServidor.adicion_ya_comprometida) {
+      agregarMetrica("Registro presupuestal", "Ya incluye esta adición", "ok");
+    }
   }
   caja.append(rejillaMetricas);
 

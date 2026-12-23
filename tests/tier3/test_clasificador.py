@@ -117,29 +117,60 @@ def test_tipos_con_tablas_incluyen_los_documentos_de_ejecucion() -> None:
     assert requiere_tablas(TipoDocumento.ANTECEDENTES) is False
 
 
-def test_clasificacion_de_los_archivos_de_muestra_no_cambia() -> None:
-    if not os.path.isdir(CARPETA_MUESTRA):
-        pytest.skip("No existe la carpeta doc/.")
-    from app.servicios.ingesta import clasificar_documentos, rutas_admitidas
+def _muestra_por_contenido() -> list[tuple[str, ...]]:
+    """Rutas de ``doc/`` agrupadas por contenido, en un orden que no cambia entre procesos.
 
-    clasificados = {
-        c.documento.nombre: (c.tipo, c.codigo_formato)
-        for c in clasificar_documentos(rutas_admitidas(CARPETA_MUESTRA))
-    }
-    assert len(clasificados) >= 21
-    assert clasificados["CO1_PCCNTR_10147763.pdf"][0] is TipoDocumento.CONTRATO
-    assert clasificados["CO1_PCCNTR_10147763_En ejecución.pdf"][0] is TipoDocumento.CONTRATO
-    assert (
-        clasificados["BB-MÍNIMA_CUANTÍA_CO1.PCCNTR.10147763 GRAN COMERCIALIZADORA _2026.pdf"][0]
-        is TipoDocumento.CERTIFICADO_REPOSITORIO
-    )
-    if "CUM_100087722_0 VELEZ.pdf" in clasificados:
-        assert clasificados["CUM_100087722_0 VELEZ.pdf"][0] is TipoDocumento.POLIZA
-    if "CertificadoComercial38781120261109103141.pdf" in clasificados:
-        assert (
-            clasificados["CertificadoComercial38781120261109103141.pdf"][0]
-            is TipoDocumento.CERTIFICACION_BANCARIA
-        )
+    Cada grupo es un caso aparte para que xdist los reparta: en una sola prueba, el
+    reconocimiento óptico de toda la carpeta ocupaba casi todo el tiempo del push. Las copias
+    idénticas van juntas porque la lectura se guarda por huella y así se leen una vez.
+    """
+    if not os.path.isdir(CARPETA_MUESTRA):
+        return []
+    from app.servicios.huellas import sha256_archivo
+    from app.servicios.ingesta import rutas_admitidas
+
+    grupos: dict[str, list[str]] = {}
+    for ruta in sorted(rutas_admitidas(CARPETA_MUESTRA)):
+        grupos.setdefault(sha256_archivo(ruta), []).append(ruta)
+    return [tuple(rutas) for rutas in grupos.values()]
+
+
+_MUESTRA = _muestra_por_contenido()
+_TIPOS_OBLIGATORIOS = {
+    "CO1_PCCNTR_10147763.pdf": TipoDocumento.CONTRATO,
+    "CO1_PCCNTR_10147763_En ejecución.pdf": TipoDocumento.CONTRATO,
+    "BB-MÍNIMA_CUANTÍA_CO1.PCCNTR.10147763 GRAN COMERCIALIZADORA _2026.pdf": (
+        TipoDocumento.CERTIFICADO_REPOSITORIO
+    ),
+}
+_TIPOS_SI_ESTAN = {
+    "CUM_100087722_0 VELEZ.pdf": TipoDocumento.POLIZA,
+    "CertificadoComercial38781120261109103141.pdf": TipoDocumento.CERTIFICACION_BANCARIA,
+}
+
+
+@pytest.mark.skipif(not _MUESTRA, reason="No existe la carpeta doc/.")
+def test_la_muestra_conserva_los_archivos_que_se_verifican() -> None:
+    nombres = {os.path.basename(ruta) for rutas in _MUESTRA for ruta in rutas}
+    assert len(nombres) >= 21
+    assert _TIPOS_OBLIGATORIOS.keys() <= nombres
+
+
+@pytest.mark.skipif(not _MUESTRA, reason="No existe la carpeta doc/.")
+@pytest.mark.parametrize("numero", range(len(_MUESTRA)))
+def test_clasificacion_de_los_archivos_de_muestra_no_cambia(numero: int) -> None:
+    from app.servicios.ingesta import clasificar_documentos
+
+    rutas = _MUESTRA[numero]
+    clasificados = {c.documento.nombre: c.tipo for c in clasificar_documentos(rutas)}
+
+    assert clasificados.keys() == {os.path.basename(ruta) for ruta in rutas}
+    for nombre, tipo in clasificados.items():
+        esperado = (_TIPOS_OBLIGATORIOS | _TIPOS_SI_ESTAN).get(nombre, tipo)
+        assert tipo is esperado, nombre
+
+
+def test_un_texto_sin_codigo_no_tiene_formato() -> None:
     assert codigo_formato(DocumentoLeido(nombre="sin.pdf", paginas=("texto",))) is None
 
 

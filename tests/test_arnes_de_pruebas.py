@@ -9,6 +9,8 @@ lista de dependencias que vigila también se verifica.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from tests import conftest
@@ -98,6 +100,29 @@ def test_sin_xdist_no_se_limitan_los_hilos() -> None:
     conftest._moderar_la_carga(entorno, "linux")
 
     assert entorno == {}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="El ahorro de energía es de Windows.")
+def test_la_prioridad_reducida_no_activa_el_ahorro_de_energia() -> None:
+    """Con el ahorro activo, las mismas pruebas tardaban el triple y el push se vencía."""
+    import ctypes
+
+    nucleo = ctypes.WinDLL("kernel32")
+    nucleo.GetCurrentProcess.restype = ctypes.c_void_p
+    nucleo.GetPriorityClass.argtypes = (ctypes.c_void_p,)
+    nucleo.GetProcessInformation.argtypes = (
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+    )
+    proceso = nucleo.GetCurrentProcess()
+    estado = (ctypes.c_ulong * 3)(1, 0, 0)
+
+    assert nucleo.GetPriorityClass(proceso) == 0x00004000
+    if not nucleo.GetProcessInformation(proceso, 4, estado, ctypes.sizeof(estado)):
+        pytest.skip("Esta versión de Windows no informa el ahorro de energía.")
+    assert (estado[1], estado[2]) == (1, 0)
 
 
 def test_sin_expediente_de_muestra_la_prueba_se_omite(monkeypatch, tmp_path) -> None:

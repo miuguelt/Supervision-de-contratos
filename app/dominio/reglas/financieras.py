@@ -408,7 +408,9 @@ def fi_07_tope_y_respaldo_modificacion(contexto: ContextoAnalisis) -> Iterator[H
             FI_07,
             Severidad.INFORMATIVA,
             "Saldo disponible por fuente del CDP: " + "; ".join(insuficientes) + ".",
-            "Verificar que el nuevo registro presupuestal afecte la dependencia con saldo suficiente.",
+            "El registro presupuestal vigente ya incluye esta adición; verificar que corresponda al otrosí."
+            if diag.adicion_ya_comprometida
+            else "Verificar que el nuevo registro presupuestal afecte la dependencia con saldo suficiente.",
             (),
         )
 

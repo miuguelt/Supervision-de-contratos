@@ -279,6 +279,25 @@ def test_el_registro_presupuestal_trae_el_compromiso_que_respalda_el_contrato() 
     assert registro.contrato == "CO1.PCCNTR.10147763"
 
 
+@pytest.mark.parametrize(
+    ("impreso", "esperada"),
+    [
+        ("\n24/11/2026 12:00:00 p. m.\n", date(2026, 11, 24)),
+        ("\n2026-12-14-5:12 p. m.\n", date(2026, 12, 14)),
+        (" sin fecha\n", None),
+    ],
+)
+def test_el_registro_presupuestal_trae_la_fecha_en_que_se_imprimio(impreso, esperada) -> None:
+    """Distingue la versión vigente: la fecha de registro no cambia al adicionar el compromiso."""
+    base = TEXTO_REGISTRO.partition("Fecha y Hora Sistema:")[0]
+    registro = leer_registro_presupuestal(
+        documento("compromiso.pdf", f"{base}\nFecha y Hora Sistema:{impreso}")
+    )
+    assert registro is not None
+    assert registro.fecha == date(2026, 11, 24)
+    assert registro.fecha_reporte == esperada
+
+
 def test_el_registro_presupuestal_distingue_su_numero_del_de_la_cuenta_bancaria() -> None:
     """El formato del SIIF repite el rótulo «Número» en la cuenta bancaria del tercero."""
     registro = leer_registro_presupuestal(documento("compromiso.pdf", TEXTO_REGISTRO))
@@ -429,7 +448,9 @@ def test_el_registro_presupuestal_del_expediente_real_respalda_el_valor_del_cont
 
     assert expediente.registro_presupuestal is not None
     assert expediente.registro_presupuestal.numero == "389026"
-    assert expediente.registro_presupuestal.valor_inicial == expediente.valor_adjudicado
+    # El reporte vigente puede incluir una adición, y hay una sola versión de cada compromiso.
+    assert expediente.registro_presupuestal.valor_actual >= expediente.valor_adjudicado
+    assert [r.numero for r in expediente.registros_presupuestales] == ["389026"]
     assert expediente.cdp is not None
     assert expediente.registro_presupuestal.cdp_numero == expediente.cdp.numero
 

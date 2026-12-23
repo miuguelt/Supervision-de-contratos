@@ -6,6 +6,7 @@ contrato $112.090.000, facturado $57.762.500, saldo $54.327.500 y ejecución del
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -78,9 +79,38 @@ def test_copias_identicas_de_un_registro_presupuestal_se_cuentan_una_vez() -> No
 
     assert deduplicar_registros_presupuestales((rp, rp, otro)) == (rp, otro)
     assert deduplicar_registros_presupuestales(()) == ()
-    assert deduplicar_registros_presupuestales(
-        (rp, RegistroPresupuestal(**{**rp.__dict__, "valor_actual": Decimal("9000000")}))
-    ) == (rp, RegistroPresupuestal(**{**rp.__dict__, "valor_actual": Decimal("9000000")}))
+
+
+def test_de_un_registro_presupuestal_actualizado_cuenta_solo_la_version_vigente() -> None:
+    inicial = RegistroPresupuestal(
+        numero="389026",
+        fecha=date(2026, 11, 24),
+        valor_inicial=Decimal("10318193"),
+        valor_actual=Decimal("10318193"),
+        fecha_reporte=date(2026, 11, 24),
+    )
+    adicionado = replace(
+        inicial, valor_actual=Decimal("15477100"), fecha_reporte=date(2026, 12, 14)
+    )
+    assert deduplicar_registros_presupuestales((inicial, adicionado)) == (adicionado,)
+    assert deduplicar_registros_presupuestales((adicionado, inicial)) == (adicionado,)
+
+    # Una reducción posterior también manda, aunque su valor sea menor.
+    reducido = replace(inicial, valor_actual=Decimal("9000000"), fecha_reporte=date(2026, 12, 20))
+    assert deduplicar_registros_presupuestales((adicionado, reducido)) == (reducido,)
+
+    # Los análisis guardados antes no traen la fecha del reporte: decide el mayor valor.
+    sin_fecha = replace(inicial, fecha_reporte=None)
+    mayor = replace(sin_fecha, valor_inicial=Decimal("15477100"), valor_actual=None)
+    assert deduplicar_registros_presupuestales((sin_fecha, mayor)) == (mayor,)
+
+    # El número se reinicia cada vigencia, y sin número no se sabe si es el mismo compromiso.
+    otra_vigencia = replace(inicial, fecha=date(2025, 11, 24))
+    assert len(deduplicar_registros_presupuestales((inicial, otra_vigencia))) == 2
+    uno = RegistroPresupuestal(valor_actual=Decimal(1))
+    dos = RegistroPresupuestal(valor_actual=Decimal(2))
+    vacio = RegistroPresupuestal()
+    assert deduplicar_registros_presupuestales((uno, uno, dos, vacio)) == (uno, dos, vacio)
 
 
 def test_recalculo_acumula_las_facturas() -> None:

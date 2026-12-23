@@ -910,6 +910,11 @@ def leer_registro_presupuestal(
             _tras_rotulo(seccion_ordenador, r"Nombre:", r"[^\n:]+(?=\n|$)")
         ),
         ordenador_cargo=colapsar_espacios(_tras_rotulo(seccion_ordenador, r"Cargo:", r"[^:]+")),
+        fecha_reporte=a_fecha(
+            _tras_rotulo(
+                texto, r"Fecha y Hora Sistema:", r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}"
+            )
+        ),
     )
 
 

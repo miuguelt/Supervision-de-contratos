@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 
+from app.dominio.bitacora_modificaciones import advertencias_de_diagnostico
 from app.dominio.modelos import (
     AdvertenciaModificacion,
     AfectacionPresupuestal,
@@ -920,3 +921,61 @@ def test_la_modificacion_formalizada_no_cambia_la_certificacion_por_advertencias
         advertencias=(_advertencia("FACTURA-EXCEDE-VALOR"),),
     )
     assert "autorizo el pago conforme lo pactado" in actualizado.certificacion
+
+
+# --------------------------------------------------------------------------------------
+# Adición que el registro presupuestal ya incluye
+# --------------------------------------------------------------------------------------
+
+
+def _adicion_con_rp(comprometido: str, valor: str = "5158907", **cambios):
+    exp = _expediente_base()
+    rp = replace(exp.registros_presupuestales[0], valor_actual=Decimal(comprometido))
+    detalle = DetalleJustificacionModificacion(
+        activa=True, tipo=TipoModificacion.ADICION_VALOR, valor_modificacion=Decimal(valor)
+    )
+    exp = replace(exp, registros_presupuestales=(rp,), **cambios)
+    return exp, detalle, analizar_viabilidad_modificacion(exp, _informe_base(), detalle)
+
+
+def test_una_adicion_ya_incluida_en_el_rp_no_vuelve_a_exigir_saldo() -> None:
+    exp, detalle, diag = _adicion_con_rp("15477100")
+    assert diag.saldo_cdp_total == Decimal("1522900")
+    assert diag.adicion_ya_comprometida is True
+    assert diag.cumple_cdp is True
+    textos = " ".join(diag.advertencias_criticas)
+    assert "supera el saldo disponible" not in textos
+    assert "El RP vigente ya incluye esta adición." in textos
+    derivadas = {
+        a.codigo: a for a in advertencias_de_diagnostico(detalle, diag, datetime(2026, 12, 23))
+    }
+    assert "CDP-SALDO" not in derivadas
+    assert "ya incluye esta adición" in derivadas["CDP-FUENTES"].recomendacion
+    informe = replace(_informe_base(), detalle_modificacion=detalle)
+    (aviso,) = FI_07.evaluador(ContextoAnalisis(exp, informe))
+    assert aviso.severidad is Severidad.INFORMATIVA
+    assert "ya incluye esta adición" in aviso.recomendacion
+
+
+@pytest.mark.parametrize("comprometido", ["10318193", "14000000", "16000000"])
+def test_un_rp_que_no_cuadra_con_la_adicion_si_exige_saldo(comprometido) -> None:
+    """Un exceso por otro valor puede ser de otra modificación."""
+    _, _, diag = _adicion_con_rp(comprometido)
+    assert diag.adicion_ya_comprometida is False
+    assert diag.cumple_cdp is (Decimal("5158907") <= Decimal("17000000") - Decimal(comprometido))
+    assert "Verificar que el nuevo RP" in " ".join(diag.advertencias_criticas)
+
+
+def test_sin_valor_del_contrato_no_se_sabe_si_el_rp_incluye_la_adicion() -> None:
+    exp, detalle, _ = _adicion_con_rp("15477100", valor_adjudicado=None)
+    diag = analizar_viabilidad_modificacion(exp, None, detalle)
+    assert diag.adicion_ya_comprometida is False
+    assert diag.cumple_cdp is False
+
+
+def test_la_adicion_previa_tambien_cuenta_al_comparar_con_el_rp() -> None:
+    previa = ModificacionContrato(tipo="Adición en valor", valor=Decimal("1000000"))
+    _, _, diag = _adicion_con_rp("16477100", modificaciones=(previa,))
+    assert diag.adicion_ya_comprometida is True
+    _, _, sin_registrar = _adicion_con_rp("15477100", modificaciones=(previa,))
+    assert sin_registrar.adicion_ya_comprometida is False

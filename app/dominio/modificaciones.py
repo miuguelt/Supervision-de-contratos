@@ -31,6 +31,7 @@ from app.dominio.modelos import (
     ItemModificacion,
     ItemPrecio,
     Obligacion,
+    RegistroPresupuestal,
     Severidad,
     TipoModificacion,
 )
@@ -487,6 +488,8 @@ class DiagnosticoModificacion:
     cumple_cdp: bool | None
     saldos_por_fuente: tuple[SaldoFuenteCdp, ...]
     advertencias_criticas: tuple[str, ...]
+    # El registro presupuestal vigente ya incluye esta adición: no se le pide saldo otra vez.
+    adicion_ya_comprometida: bool = False
 
 
 def _indice_contrato_por_numero(expediente: Expediente) -> dict[int, ItemPrecio]:
@@ -604,20 +607,31 @@ def consolidar_solicitudes_items(
     return tuple(resultado)
 
 
+def _registros_vigentes(expediente: Expediente) -> tuple[RegistroPresupuestal, ...]:
+    return deduplicar_registros_presupuestales(
+        expediente.registros_presupuestales
+        or ((expediente.registro_presupuestal,) if expediente.registro_presupuestal else ())
+    )
+
+
+def _total_comprometido(registros: tuple[RegistroPresupuestal, ...]) -> Decimal:
+    return sum(
+        (
+            r.valor_actual if r.valor_actual is not None else (r.valor_inicial or Decimal("0"))
+            for r in registros
+        ),
+        Decimal("0"),
+    )
+
+
 def _saldos_cdp(
     expediente: Expediente,
 ) -> tuple[Decimal | None, tuple[SaldoFuenteCdp, ...]]:
     cdp = expediente.cdp
     if cdp is None:
         return None, ()
-    registros = deduplicar_registros_presupuestales(
-        expediente.registros_presupuestales
-        or ((expediente.registro_presupuestal,) if expediente.registro_presupuestal else ())
-    )
-    comprometido_total = sum(
-        (r.valor_actual if r.valor_actual is not None else (r.valor_inicial or Decimal("0")))
-        for r in registros
-    )
+    registros = _registros_vigentes(expediente)
+    comprometido_total = _total_comprometido(registros)
     base_cdp = cdp.saldo if cdp.saldo is not None else cdp.valor_total
     if base_cdp is None:
         return None, ()
@@ -768,10 +782,22 @@ def analizar_viabilidad_modificacion(
                 )
 
     saldo_cdp, saldos_fuente = _saldos_cdp(expediente)
+    # Solo se reconoce si lo comprometido es justo el contrato con esta adición. Un exceso por
+    # otro valor puede ser de otra modificación, y entonces sí hay que exigir saldo.
+    ya_comprometida = (
+        es_adicion_economica
+        and valor_mod > 0
+        and valor_inicial is not None
+        and abs(
+            _total_comprometido(_registros_vigentes(expediente))
+            - (valor_inicial + adiciones_previas + valor_mod)
+        )
+        <= Decimal("1")
+    )
     cumple_cdp = (
         None
         if saldo_cdp is None or not es_adicion_economica or valor_mod <= 0
-        else valor_mod <= saldo_cdp
+        else ya_comprometida or valor_mod <= saldo_cdp
     )
 
     advertencias: list[str] = []
@@ -801,8 +827,12 @@ def analizar_viabilidad_modificacion(
             for s in saldos_fuente
         )
         advertencias.append(
-            f"Distribución presupuestal del CDP por fuente — {detalle_fuentes}. Verificar que el "
-            "nuevo RP afecte la dependencia con saldo disponible."
+            f"Distribución presupuestal del CDP por fuente — {detalle_fuentes}. "
+            + (
+                "El RP vigente ya incluye esta adición."
+                if ya_comprometida
+                else "Verificar que el nuevo RP afecte la dependencia con saldo disponible."
+            )
         )
     advertencias.extend(dif_precios)
 
@@ -823,6 +853,7 @@ def analizar_viabilidad_modificacion(
         cumple_cdp=cumple_cdp,
         saldos_por_fuente=saldos_fuente,
         advertencias_criticas=tuple(advertencias),
+        adicion_ya_comprometida=ya_comprometida,
     )
 
 

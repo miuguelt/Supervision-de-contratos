@@ -27,18 +27,16 @@ from __future__ import annotations
 
 import json
 import os
-import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
+from app.servicios.archivos_en_uso import eliminar_aunque_este_en_uso, insistir_si_esta_en_uso
 from app.servicios.ingesta import CARPETA_SALIDAS
 
 # Súbala a mano cuando cambie el clasificador o la forma del resumen.
 VERSION_INVENTARIO = 1
-INTENTOS_ARCHIVO_EN_USO = 20
-PAUSA_ARCHIVO_EN_USO_SEG = 0.05
 NOMBRE_INVENTARIO = "inventario-documentos.json"
 
 # Las claves exactas que produce la interfaz para cada documento. Un resumen con una clave de
@@ -157,22 +155,6 @@ def leer_inventario(carpeta_expediente: str, rutas: Sequence[str]) -> Resumen | 
     return documentos
 
 
-def _insistir_si_esta_en_uso(accion: Callable[[], None]) -> None:
-    """Repite la acción por un momento si otro hilo tiene abierto el archivo.
-
-    El respaldo en segundo plano abre los archivos del almacén para copiarlos. En Windows, un
-    archivo abierto no se puede borrar ni reemplazar, así que un inventario viejo se quedaba
-    en disco según el instante en que coincidieran.
-    """
-    for _ in range(INTENTOS_ARCHIVO_EN_USO - 1):
-        try:
-            accion()
-            return
-        except PermissionError:
-            time.sleep(PAUSA_ARCHIVO_EN_USO_SEG)
-    accion()
-
-
 def escribir_inventario(
     carpeta_expediente: str, rutas: Sequence[str], documentos: Resumen
 ) -> bool:
@@ -205,7 +187,7 @@ def escribir_inventario(
             json.dump(contenido, archivo, ensure_ascii=False)
             archivo.flush()
             os.fsync(archivo.fileno())
-        _insistir_si_esta_en_uso(lambda: os.replace(temporal, destino))
+        insistir_si_esta_en_uso(lambda: os.replace(temporal, destino))
         return True
     except (OSError, ValueError, TypeError):
         return False
@@ -220,7 +202,7 @@ def escribir_inventario(
 def eliminar_inventario(carpeta_expediente: str) -> bool:
     """Borra el inventario. Devuelve si había uno que borrar."""
     try:
-        _insistir_si_esta_en_uso(lambda: os.remove(ruta_inventario(carpeta_expediente)))
+        eliminar_aunque_este_en_uso(ruta_inventario(carpeta_expediente))
         return True
     except OSError:
         return False

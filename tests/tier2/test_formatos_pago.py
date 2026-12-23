@@ -93,7 +93,7 @@ def test_gil_f_010_preserva_estructura_imagenes_extlst_y_formulas(tmp_path) -> N
     assert ws["C21"].value == 1250000
     assert ws["C30"].value == 2
     assert ws["H30"].value == 15
-    assert ws["C33"].value == "Ficha 2890123 — ADSO"
+    assert ws["B34"].value == "Ficha 2890123 — ADSO"
 
 
 def test_grf_f_087_preserva_dibujos_formulas_y_serial_fechas(tmp_path) -> None:
@@ -247,7 +247,7 @@ def test_gil_f_010_vacio_marca_las_casillas_y_no_rompe_la_formula(tmp_path) -> N
     )
     assert "Rubro presupuestal" in generar_gil_f_010(datos, str(salida)).campos_pendientes
     ws = _hoja(salida, "Formato GIL-F-010")
-    for celda in ("H10", "C12", "H12", "H17", "C18", "C19", "C21", "C22", "C30", "H30", "C33", "C41", "H43"):
+    for celda in ("H10", "C12", "H12", "H17", "C18", "C19", "C21", "C22", "C30", "H30", "B34", "C41", "H43"):
         assert ws[celda].value == "POR DILIGENCIAR", celda
     assert ws["C13"].value is None
     assert "VLOOKUP" in str(ws["G13"].value)

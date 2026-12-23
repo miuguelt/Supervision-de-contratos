@@ -24,6 +24,10 @@ def _moderar_la_carga(entorno, plataforma: str) -> None:
     trece minutos. Con xdist cada trabajador usa un hilo, porque el paralelismo ya lo ponen
     los procesos. En Windows, además, las pruebas ceden el turno a los demás programas.
 
+    Windows 11 le suma a la prioridad reducida el ahorro de energía, que triplicaba la
+    duración de las pruebas y vencía el plazo del push. Por eso se desactiva aparte: ceder el
+    turno no exige correr más lento cuando el equipo está libre.
+
     Debe ocurrir antes de importar la aplicación: esas bibliotecas leen el límite al cargarse.
     """
     if entorno.get("PYTEST_XDIST_WORKER"):
@@ -41,7 +45,23 @@ def _moderar_la_carga(entorno, plataforma: str) -> None:
         nucleo = ctypes.WinDLL("kernel32")
         nucleo.GetCurrentProcess.restype = ctypes.c_void_p
         nucleo.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
-        nucleo.SetPriorityClass(nucleo.GetCurrentProcess(), prioridad_reducida)
+        proceso = nucleo.GetCurrentProcess()
+        nucleo.SetPriorityClass(proceso, prioridad_reducida)
+
+        # PROCESS_POWER_THROTTLING_STATE: versión, controles que se fijan y su estado. Controlar
+        # la velocidad de ejecución con estado cero apaga el ahorro. Un Windows que no lo admita
+        # responde falso y las pruebas siguen igual.
+        limite_de_energia = 4
+        sin_ahorro = (ctypes.c_ulong * 3)(1, 1, 0)
+        nucleo.SetProcessInformation.argtypes = (
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+        )
+        nucleo.SetProcessInformation(
+            proceso, limite_de_energia, sin_ahorro, ctypes.sizeof(sin_ahorro)
+        )
 
 
 _moderar_la_carga(os.environ, sys.platform)

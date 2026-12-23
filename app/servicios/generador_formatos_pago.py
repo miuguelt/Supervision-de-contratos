@@ -120,7 +120,7 @@ def generar_gil_f_010(
         "C20": _o_pendiente(datos.nit_cedula),
         "C22": _o_pendiente(formatear_fecha_corta_ddmmyyyy(datos.fecha_vencimiento)),
         "C23": _o_pendiente(datos.objeto),
-        "C33": _o_pendiente(datos.observaciones_fichas),
+        "B34": _o_pendiente(datos.observaciones_fichas),
         "C40": _o_pendiente(datos.supervisor_nombre),
         "C41": _o_pendiente(datos.supervisor_identificacion),
         "C42": _o_pendiente(datos.supervisor_correo),
@@ -157,12 +157,13 @@ def generar_gil_f_010(
         recalcular_al_abrir=True,
         dibujo_xml="xl/drawings/drawing1.xml",
         cuadros_texto=_CUADROS_CLASIFICACION_GIL010.get(datos.clasificacion),
-        ajustar_texto=("C18", "C23", "C33"),
+        ajustar_texto=("C18", "C23", "B34"),
         fuente_como={"H10": "H12"},  # La plantilla trae ese renglón con letra blanca.
         combinar=("C18:J18",),
         altos_fila={
-            fila: _alto_para(textos[f"C{fila}"], _LETRAS_RENGLON_GIL010, 13)
-            for fila in (18, 23, 33)
+            18: _alto_para(textos["C18"], _LETRAS_RENGLON_GIL010, 13),
+            23: _alto_para(textos["C23"], _LETRAS_RENGLON_GIL010, 13),
+            34: _alto_para(textos["B34"], _LETRAS_RENGLON_GIL010, 13),
         },
     )
     return ResultadoFormatoPago(

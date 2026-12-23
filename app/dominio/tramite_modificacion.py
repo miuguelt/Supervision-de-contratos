@@ -245,7 +245,9 @@ def _parrafo_verificacion(
             f"supera ese tope en {formatear_pesos_oo(diagnostico.exceso_tope_50)}, de modo que "
             "el otrosí no es viable por el valor completo"
         )
-    if diagnostico.cumple_cdp is True:
+    if diagnostico.adicion_ya_comprometida:
+        partes.append("el registro presupuestal vigente ya incluye el valor de la adición")
+    elif diagnostico.cumple_cdp is True:
         partes.append(
             f"el certificado de disponibilidad presupuestal tiene un saldo de "
             f"{formatear_pesos_oo(diagnostico.saldo_cdp_total)}, suficiente para la modificación"

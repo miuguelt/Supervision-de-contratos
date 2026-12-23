@@ -230,6 +230,7 @@ def test_el_correo_que_excede_el_tope_lo_dice_con_el_exceso_en_pesos() -> None:
     [
         ({"cumple_cdp": False}, "no alcanza para la modificación"),
         ({"cumple_cdp": None}, "queda por verificar"),
+        ({"adicion_ya_comprometida": True}, "vigente ya incluye el valor de la adición"),
         (
             {"diferencias_precio": ("El ítem 6 difiere del adjudicado.",)},
             "1 ítem presenta un precio unitario distinto al adjudicado",
