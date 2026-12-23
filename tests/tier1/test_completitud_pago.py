@@ -261,7 +261,7 @@ def test_el_contexto_descuenta_los_otros_pagos() -> None:
         ),
     )
     assert contexto_del_pago(exp, InformeSupervision(), (_completo(),)) == ContextoPago(
-        Decimal("3810"), rp, "BBVA", "1"
+        Decimal("3810"), rp, "BBVA", "1", valor_inicial=Decimal("5000"), es_pago_unico=False
     )
     assert contexto_del_pago(Expediente(), InformeSupervision(), ()).saldo_disponible is None
 
@@ -386,3 +386,44 @@ def test_confirmar_o_editar_un_dato_lo_saca_de_la_lista() -> None:
     assert conservar_por_confirmar(antes, antes, ("banco",)) == ("banco",)
     editado = _con(antes, "acta_recibo", cantidad_consumo=11)
     assert conservar_por_confirmar(antes, editado, claves) == ("banco", "clave_retirada")
+
+
+def test_pago_unico_con_valor_inicial_y_adicion_ofrece_actualizar() -> None:
+    tramite = _con(
+        _completo(),
+        "comunicacion_obligacion",
+        valor_antes_iva=Decimal("10318193"),
+        valor_iva=Decimal("0"),
+    )
+    tramite = _con(tramite, "acta_recibo", valor_total=Decimal("10318193"))
+    contexto = ContextoPago(
+        saldo_disponible=Decimal("15477100"),
+        valor_inicial=Decimal("10318193"),
+        es_pago_unico=True,
+    )
+    resultado = evaluar_completitud(tramite, contexto)
+    aviso = next(f for f in resultado.faltantes if f.clave == "pago_sin_adicion")
+    assert aviso.estado is EstadoDatoPago.REVISAR
+    assert ("comunicacion_obligacion.valor_antes_iva", "15477100") in aviso.sugerencias
+    assert ("acta_recibo.valor_total", "15477100") in aviso.sugerencias
+    assert "$15.477.100" in aviso.mensaje
+
+    # En contratos de servicios no se sugiere acta_recibo.
+    servicios = replace(tramite, naturaleza=NaturalezaContratoPago.SERVICIOS)
+    aviso_serv = next(
+        f for f in evaluar_completitud(servicios, contexto).faltantes if f.clave == "pago_sin_adicion"
+    )
+    assert aviso_serv.sugerencias == (("comunicacion_obligacion.valor_antes_iva", "15477100"),)
+
+    # No alerta si no es pago único, no hay adición o el monto ya coincide con el total vigente.
+    assert "pago_sin_adicion" not in {
+        f.clave for f in evaluar_completitud(tramite, replace(contexto, es_pago_unico=False)).faltantes
+    }
+    assert "pago_sin_adicion" not in {
+        f.clave
+        for f in evaluar_completitud(tramite, replace(contexto, saldo_disponible=Decimal("10318193"))).faltantes
+    }
+    ya_actualizado = _con(tramite, "comunicacion_obligacion", valor_antes_iva=Decimal("15477100"))
+    assert "pago_sin_adicion" not in {
+        f.clave for f in evaluar_completitud(ya_actualizado, contexto).faltantes
+    }

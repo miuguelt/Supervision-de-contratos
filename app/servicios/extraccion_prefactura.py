@@ -77,6 +77,10 @@ _RE_CORREO_SUELTO = re.compile(
     r"\bCorreo[:\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
     re.IGNORECASE,
 )
+_RE_MEDIO_PAGO = re.compile(
+    r"Medio\s+de\s+pago[:\s\n]+([^\n$]{3,40})",
+    re.IGNORECASE,
+)
 
 
 def _extraer_nombre_previo_a_nit(texto: str, nit_emisor: str) -> str:
@@ -205,6 +209,9 @@ def extraer_prefactura_desde_documento(
     if not items:
         sin_verificar.append("items")
 
+    m_medio = _RE_MEDIO_PAGO.search(combinado)
+    medio_pago = colapsar_espacios(m_medio.group(1)) if m_medio else ""
+
     return DatosPrefactura(
         archivo=nombre_archivo or documento.nombre,
         numero_prefactura=numero_prefactura,
@@ -222,6 +229,7 @@ def extraer_prefactura_desde_documento(
         cadena_observaciones_siif=cadena_observaciones_siif,
         correo_adquirente=correo_adquirente,
         direccion_adquirente=direccion_adquirente,
+        medio_pago=medio_pago,
     )
 
 

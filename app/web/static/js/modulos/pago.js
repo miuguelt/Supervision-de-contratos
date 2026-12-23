@@ -782,6 +782,7 @@ function renderizarChecklistAntiDevolucion(datos) {
   if (!rad) return "";
   const esServicios = (datos.naturaleza_predeterminada || datos.naturaleza_sugerida) === "servicios";
   const modPend = datos.modificacion_pendiente;
+  const activo = obtenerResumenActivo();
 
   const items = [
     {
@@ -808,11 +809,13 @@ function renderizarChecklistAntiDevolucion(datos) {
     },
     {
       titulo: "Pólizas y garantías",
-      ok: rad.garantias_registradas > 0,
-      detalle: rad.garantias_registradas > 0
-        ? `${rad.garantias_registradas} ${rad.garantias_registradas === 1 ? "póliza registrada" : "pólizas registradas"} en el informe.`
-        : "Sin pólizas registradas; verifica si el contrato exige garantías.",
-      accion: rad.garantias_registradas === 0 ? "ir-garantias" : "",
+      ok: rad.garantias_registradas > 0 && !(rad.modificacion_activa && rad.garantias_registradas < 2),
+      detalle: rad.garantias_registradas === 0
+        ? "Sin pólizas registradas; verifica si el contrato exige garantías."
+        : rad.modificacion_activa && rad.garantias_registradas < 2
+          ? `${rad.garantias_registradas} póliza registrada con modificación activa: confirma en SECOP II que el anexo modificatorio esté aprobado (no Pending).`
+          : `${rad.garantias_registradas} ${rad.garantias_registradas === 1 ? "póliza registrada" : "pólizas registradas"} en el informe.`,
+      accion: rad.garantias_registradas === 0 || (rad.modificacion_activa && rad.garantias_registradas < 2) ? "ir-garantias" : "",
       boton: "Revisar garantías",
     },
     {
@@ -824,6 +827,17 @@ function renderizarChecklistAntiDevolucion(datos) {
       accion: rad.pendientes_informe > 0 || rad.hallazgos_altos > 0 ? "ir-informe" : "",
       boton: "Revisar informe",
     },
+    ...(activo && activo.tramite && activo.tramite.es_persona_juridica
+      ? [{
+          titulo: "Parafiscales persona jurídica",
+          ok: Boolean(activo.tramite.vigencias && activo.tramite.vigencias.fecha_parafiscales),
+          detalle: activo.tramite.vigencias && activo.tramite.vigencias.fecha_parafiscales
+            ? `Certificación registrada (${activo.tramite.vigencias.fecha_parafiscales}). Verifica que esté firmada por representante legal o revisor fiscal (no mayor a 30 días).`
+            : "Exige certificación de aportes parafiscales (≤ 30 días) firmada por representante legal o revisor fiscal; no solo planilla de persona natural independiente.",
+          accion: "",
+          boton: "",
+        }]
+      : []),
   ];
   const okTotal = items.filter((i) => i.ok).length;
   const tarjetas = items
@@ -1155,6 +1169,7 @@ function renderizarContenidoHito(resumen, guia, prefacturaHtml = "") {
   } else if (hitoActivo === "paquetes_secop") {
     cuerpo = `
       ${renderizarBloqueInformesGc(clave)}
+      ${correos.proveedor_secop ? renderizarBloqueCorreo("Correo al proveedor tras notas de almacén (cargue FV_, GF_ y GC_ en SECOP II)", correos.proveedor_secop, "proveedor_secop") : ""}
       <h3>Lista de chequeo y ensamblado de paquetes SECOP II</h3>
       ${renderizarPaquetesSecop(resumen)}
       <h3 style="margin-top:1.2rem;">Formato GRF-F-087 — Relación de notas de entrada</h3>

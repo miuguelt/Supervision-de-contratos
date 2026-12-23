@@ -33,49 +33,42 @@
           <span class="nav-vista__texto">Mis contratos</span>
         </a>
 
-        <p class="barra-lateral__rotulo barra-lateral__rotulo--grupo">Expediente</p>
+        <p class="barra-lateral__rotulo barra-lateral__rotulo--grupo">Flujo del contrato</p>
         <a class="nav-vista" href="#/cargar" data-vista-destino="vista-cargar">
           <span class="nav-vista__paso" aria-hidden="true">1</span>
-          <span class="nav-vista__texto">Cargar documentos</span>
-          <span class="menu-insignia" id="menu-conteo-documentos">0</span>
+          <span class="nav-vista__texto">Cargar</span>
+          <span class="menu-insignia" id="menu-conteo-documentos" title="Documentos cargados">0</span>
         </a>
         <a class="nav-vista" href="#/analizar" data-vista-destino="vista-analizar">
           <span class="nav-vista__paso" aria-hidden="true">2</span>
-          <span class="nav-vista__texto">Analizar expediente</span>
-          <span class="menu-insignia menu-insignia--alta" id="menu-conteo-altos" hidden>0</span>
+          <span class="nav-vista__texto">Analizar</span>
+          <span class="menu-insignia menu-insignia--alta" id="menu-conteo-altos" title="Hallazgos críticos" hidden>0</span>
         </a>
         <a class="nav-vista" href="#/hallazgos" data-vista-destino="vista-hallazgos" id="menu-enlace-hallazgos" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">!</span>
-          <span class="nav-vista__texto">Alertas y hallazgos</span>
-          <span class="menu-insignia" id="menu-conteo-hallazgos" hidden>0</span>
+          <span class="nav-vista__paso" aria-hidden="true">3</span>
+          <span class="nav-vista__texto">Hallazgos</span>
+          <span class="menu-insignia" id="menu-conteo-hallazgos" title="Alertas en total" hidden>0</span>
         </a>
-
-        <p class="barra-lateral__rotulo barra-lateral__rotulo--grupo">Misiones</p>
         <a class="nav-vista" href="#/informe" data-vista-destino="vista-informe" id="menu-enlace-informe" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">F</span>
-          <span class="nav-vista__texto">Hacer informe</span>
-          <span class="menu-insignia menu-insignia--media" id="menu-conteo-pendientes" hidden>0</span>
+          <span class="nav-vista__paso" aria-hidden="true">4</span>
+          <span class="nav-vista__texto">Informe</span>
+          <span class="menu-insignia menu-insignia--media" id="menu-conteo-pendientes" title="Campos pendientes" hidden>0</span>
         </a>
         <a class="nav-vista" href="#/entrega" data-vista-destino="vista-entrega" id="menu-enlace-entrega" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">✓</span>
-          <span class="nav-vista__texto">Recibir bienes</span>
-          <span class="menu-insignia" id="menu-conteo-entrega" hidden>0/0</span>
+          <span class="nav-vista__paso" aria-hidden="true">5</span>
+          <span class="nav-vista__texto">Entrega</span>
+          <span class="menu-insignia" id="menu-conteo-entrega" title="Elementos recibidos" hidden>0/0</span>
         </a>
-        <button type="button" class="nav-vista nav-vista--boton" id="acceso-sidebar-modificacion" data-acceso-bloque="bloque-modificacion">
-          <span class="nav-vista__paso" aria-hidden="true">+</span>
-          <span class="nav-vista__texto">Tramitar adición</span>
-          <span class="menu-insignia" id="sidebar-estado-modificacion" hidden>Activa</span>
-        </button>
         <a class="nav-vista" href="#/pago" data-vista-destino="vista-pago" id="menu-enlace-pago" aria-disabled="true">
-          <span class="nav-vista__paso" aria-hidden="true">$</span>
-          <span class="nav-vista__texto">Tramitar pago</span>
+          <span class="nav-vista__paso" aria-hidden="true">6</span>
+          <span class="nav-vista__texto">Pago</span>
           <span class="menu-insignia" id="menu-conteo-pago" hidden>0/6</span>
         </a>
       </nav>
     </div>
 
-    <div class="barra-lateral__seccion barra-lateral__seccion--accesos" aria-label="Accesos rápidos del contrato">
-      <p class="barra-lateral__rotulo">Consultas</p>
+    <div class="barra-lateral__seccion barra-lateral__seccion--accesos" aria-label="Documentos y consultas">
+      <p class="barra-lateral__rotulo">Documentos y consultas</p>
       <div class="barra-lateral__utilidades">
         <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
                 id="acceso-sidebar-visor">
@@ -89,11 +82,16 @@
                 id="acceso-sidebar-obligaciones" data-acceso-bloque="bloque-ejecucion">
           <span class="barra-lateral__util-texto">Obligaciones</span>
         </button>
+        <button type="button" class="boton boton--compacto barra-lateral__util-btn barra-lateral__acceso"
+                id="acceso-sidebar-modificacion" data-acceso-bloque="bloque-modificacion">
+          <span class="barra-lateral__util-texto">Prórroga o adición</span>
+          <span class="menu-insignia" id="sidebar-estado-modificacion" hidden>Activa</span>
+        </button>
       </div>
     </div>
 
     <div class="barra-lateral__pie" aria-label="Herramientas del sistema">
-      <p class="barra-lateral__rotulo">Soporte y copias</p>
+      <p class="barra-lateral__rotulo">Utilidades</p>
       <div class="barra-lateral__utilidades">
         <button type="button" class="boton boton--compacto barra-lateral__util-btn" id="boton-abrir-sistema" aria-haspopup="dialog" aria-controls="modal-sistema">
           <span class="punto-estado" id="punto-estado-sistema" aria-hidden="true"></span>
@@ -137,35 +135,59 @@
             <span class="encabezado__pista-movil" id="movil-contrato-pista" hidden>Sin contrato activo</span>
           </div>
 
-          <div class="buscador-rapido" role="search" aria-label="Buscar sección o campo">
-            <input type="search" id="buscador-navegacion" autocomplete="off"
-                   aria-controls="resultados-buscador-navegacion" aria-expanded="false"
-                   placeholder="Ir rápido a…">
-            <button type="button" class="boton boton--compacto" id="limpiar-buscador-navegacion"
-                    hidden aria-label="Limpiar búsqueda rápida">×</button>
-            <div class="menu-buscador__resultados" id="resultados-buscador-navegacion" hidden aria-live="polite"></div>
-          </div>
-
           <div class="barra-superior__botones">
-            <div class="dev-auth-barra" id="dev-auth-barra" hidden>
-              <label class="dev-auth-barra__etiqueta" for="selector-perfil-dev">Modo local</label>
-              <select class="dev-auth-barra__selector" id="selector-perfil-dev" aria-label="Cambiar perfil local de desarrollo"></select>
+            <div class="buscador-desplegable" id="buscador-desplegable">
+              <button type="button" class="boton boton--compacto buscador-desplegable__boton"
+                      id="boton-abrir-buscador" aria-expanded="false" aria-controls="panel-buscador-rapido">
+                <svg class="icono" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+                  <path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <span>Buscar…</span>
+              </button>
+              <div class="buscador-desplegable__panel" id="panel-buscador-rapido" hidden>
+                <div class="buscador-rapido" role="search" aria-label="Buscar sección o campo">
+                  <input type="search" id="buscador-navegacion" autocomplete="off"
+                         aria-controls="resultados-buscador-navegacion" aria-expanded="false"
+                         placeholder="Ir rápido a una sección o campo…">
+                  <button type="button" class="boton boton--compacto" id="limpiar-buscador-navegacion"
+                          hidden aria-label="Limpiar búsqueda rápida">×</button>
+                  <div class="menu-buscador__resultados" id="resultados-buscador-navegacion" hidden aria-live="polite"></div>
+                </div>
+              </div>
             </div>
+
             <button type="button" class="boton boton--compacto" id="boton-abrir-acceso"
                     aria-haspopup="dialog" aria-controls="modal-acceso">
-              Iniciar sesión / Crear cuenta
+              Iniciar sesión
             </button>
-            <div class="usuario-barra" id="usuario-barra" hidden>
-              <span class="usuario-barra__identidad" id="usuario-barra-nombre"></span>
-              <span class="usuario-barra__rol" id="usuario-barra-rol"></span>
-              <button type="button" class="boton boton--compacto" id="boton-gestionar-usuarios"
-                      hidden aria-haspopup="dialog" aria-controls="modal-usuarios">
-                Usuarios
+            <div class="menu-cuenta" id="usuario-barra" hidden>
+              <button type="button" class="boton boton--compacto menu-cuenta__trigger"
+                      id="menu-cuenta-trigger" aria-expanded="false" aria-controls="menu-cuenta-panel">
+                <span class="menu-cuenta__avatar" id="usuario-barra-avatar" aria-hidden="true">U</span>
+                <span class="menu-cuenta__nombre-corto" id="usuario-barra-nombre-corto">Cuenta</span>
               </button>
-              <button type="button" class="boton boton--compacto" id="boton-cerrar-sesion">
-                Salir
-              </button>
+              <div class="menu-cuenta__panel" id="menu-cuenta-panel" hidden>
+                <div class="menu-cuenta__cabecera">
+                  <span class="menu-cuenta__correo" id="usuario-barra-nombre"></span>
+                  <span class="usuario-barra__rol" id="usuario-barra-rol"></span>
+                </div>
+                <div class="dev-auth-barra" id="dev-auth-barra" hidden>
+                  <label class="dev-auth-barra__etiqueta" for="selector-perfil-dev">Modo local</label>
+                  <select class="dev-auth-barra__selector" id="selector-perfil-dev" aria-label="Cambiar perfil local de desarrollo"></select>
+                </div>
+                <div class="menu-cuenta__acciones">
+                  <button type="button" class="boton boton--compacto" id="boton-gestionar-usuarios"
+                          hidden aria-haspopup="dialog" aria-controls="modal-usuarios">
+                    Usuarios
+                  </button>
+                  <button type="button" class="boton boton--compacto" id="boton-cerrar-sesion">
+                    Salir
+                  </button>
+                </div>
+              </div>
             </div>
+
             <button type="button" class="boton boton--principal boton--compacto" id="boton-nuevo-contrato">
               + Nuevo
             </button>
@@ -210,29 +232,142 @@
     <section class="vista vista--activa" id="vista-dashboard" aria-labelledby="titulo-dashboard">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Centro de control</p>
-          <h1 id="titulo-dashboard">Dashboard de contratos</h1>
-          <p class="prosa">
-            Selecciona un contrato para consultar el avance de sus etapas y bloques del informe,
-            o inicia un expediente nuevo desde aquí.
-          </p>
+          <p class="vista__ceja">Inicio</p>
+          <h1 id="titulo-dashboard">Mis contratos</h1>
         </div>
         <div class="acciones">
           <button type="button" class="boton boton--principal" id="boton-nuevo-contrato-dash">
             + Nuevo contrato
           </button>
           <button type="button" class="boton" id="boton-abrir-guia-dash">
-            Ejemplos y guía SECOP II
+            Guía y ejemplos
           </button>
         </div>
       </div>
 
       <div class="dashboard-grid">
-        <!-- MAESTRO: LISTA DE CONTRATOS -->
+        <!-- ARRIBA: RESUMEN DEL CONTRATO ACTIVO (A ANCHO COMPLETO) -->
+        <section class="dashboard-detalle" aria-label="Avance del contrato seleccionado">
+          <div class="tarjeta dashboard-vacio" id="dashboard-vacio" aria-labelledby="titulo-dash-vacio">
+            <h2 id="titulo-dash-vacio">Selecciona un contrato para ver su avance</h2>
+            <p class="prosa">
+              Elige cualquier contrato de la lista de abajo para continuar con sus documentos,
+              análisis, hallazgos e informe mensual, o inicia uno nuevo.
+            </p>
+            <div class="acciones">
+              <button type="button" class="boton boton--principal" id="boton-vacio-nuevo">
+                + Agregar nuevo contrato
+              </button>
+              <button type="button" class="boton" id="boton-vacio-ejemplo">
+                Cargar ejemplo de práctica
+              </button>
+            </div>
+          </div>
+
+          <div id="dashboard-activo" hidden>
+            <section class="tarjeta dashboard-ficha" id="panel-resumen" aria-labelledby="titulo-panel-resumen">
+              <div class="dashboard-ficha__cabeza">
+                <div>
+                  <p class="panel-resumen__ceja">Contrato activo</p>
+                  <h2 id="titulo-panel-resumen">Estado del expediente</h2>
+                  <p class="prosa" id="resumen-estado">Sin expediente activo.</p>
+                </div>
+                <div class="acciones">
+                  <button type="button" class="boton boton--compacto" id="dash-btn-agregar-soportes">
+                    + Agregar soportes
+                  </button>
+                  <a class="boton boton--principal boton--compacto" id="resumen-accion-siguiente" href="#/cargar"
+                     data-vista-destino="vista-cargar">Continuar</a>
+                </div>
+              </div>
+
+              <div class="progreso-global" aria-label="Progreso general del informe">
+                <div class="progreso-global__texto">
+                  <span>Avance del expediente</span>
+                  <strong id="dash-progreso-porcentaje">0 %</strong>
+                </div>
+                <div class="progreso-global__pista">
+                  <div class="progreso-global__relleno" id="dash-progreso-barra" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <p class="panel-resumen__siguiente" id="resumen-siguiente-texto">
+                Carga los documentos del contrato para empezar.
+              </p>
+
+              <div class="pago-aviso-adicion-dash region-prosa" id="dash-banner-adicion" hidden>
+                <div class="pago-aviso-adicion__texto">
+                  <p class="prosa" id="dash-banner-adicion-texto">
+                    Tienes una adición pendiente de aceptar en este contrato.
+                  </p>
+                </div>
+                <button type="button" class="boton boton--aceptar boton--compacto" id="dash-btn-aceptar-adicion">
+                  Aceptar adición ahora
+                </button>
+              </div>
+
+              <div class="panel-resumen__pasos" role="group" aria-label="Etapas del contrato">
+                <a class="resumen-paso" id="resumen-paso-carga" href="#/cargar" data-vista-destino="vista-cargar">
+                  <span class="resumen-paso__numero">1</span>
+                  <span class="resumen-paso__texto"><strong>Cargar</strong><small><span id="resumen-total-documentos">0</span> documentos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-carga-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-analisis" href="#/analizar" data-vista-destino="vista-analizar">
+                  <span class="resumen-paso__numero">2</span>
+                  <span class="resumen-paso__texto"><strong>Analizar</strong><small>Expediente y fuentes</small></span>
+                  <span class="resumen-paso__estado" id="resumen-analisis-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-hallazgos" href="#/hallazgos" data-vista-destino="vista-hallazgos" aria-disabled="true">
+                  <span class="resumen-paso__numero">3</span>
+                  <span class="resumen-paso__texto"><strong>Hallazgos</strong><small><span id="resumen-hallazgos-altos">0</span> críticos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-hallazgos-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-informe" href="#/informe" data-vista-destino="vista-informe" aria-disabled="true">
+                  <span class="resumen-paso__numero">4</span>
+                  <span class="resumen-paso__texto"><strong>Informe</strong><small id="resumen-informe-estado">Informe pendiente</small></span>
+                  <span class="resumen-paso__estado" id="resumen-informe-paso-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-entrega" href="#/entrega" data-vista-destino="vista-entrega" aria-disabled="true">
+                  <span class="resumen-paso__numero">5</span>
+                  <span class="resumen-paso__texto"><strong>Entrega</strong><small id="resumen-entrega-detalle">0 de 0 elementos</small></span>
+                  <span class="resumen-paso__estado" id="resumen-entrega-estado">Pendiente</span>
+                </a>
+                <a class="resumen-paso" id="resumen-paso-pago" href="#/pago" data-vista-destino="vista-pago" aria-disabled="true">
+                  <span class="resumen-paso__numero">6</span>
+                  <span class="resumen-paso__texto"><strong>Pago</strong><small id="resumen-pago-detalle">Formatos y SIIF</small></span>
+                  <span class="resumen-paso__estado" id="resumen-pago-estado">Pendiente</span>
+                </a>
+              </div>
+            </section>
+
+            <details class="tarjeta dashboard-bloques-desplegable" id="dashboard-bloques-details">
+              <summary id="titulo-dash-bloques">
+                <span class="dashboard-bloques-desplegable__titulo">
+                  Ver avance por secciones del informe
+                  <span class="tarjeta__insignia" id="dash-bloques-resumen">Sin análisis</span>
+                </span>
+                <span class="contrato-subdato">Formato GCCON-F-031</span>
+              </summary>
+              <div class="dashboard-bloques-desplegable__cuerpo">
+                <div class="dashboard-bloques-desplegable__cabeza">
+                  <p class="prosa">
+                    Haz clic en cualquier bloque para ir directamente a esa sección del informe.
+                  </p>
+                  <button type="button" class="boton boton--compacto" id="dash-btn-ir-informe" disabled>
+                    Abrir informe completo
+                  </button>
+                </div>
+                <div class="dashboard-bloques__grid" id="dashboard-bloques-grid"></div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- ABAJO: LISTA DE CONTRATOS A ANCHO COMPLETO -->
         <section class="dashboard-maestro tarjeta" aria-labelledby="titulo-historico" id="seccion-contratos">
           <div class="tarjeta__cabeza">
             <div class="tarjeta__titulo-grupo">
-              <h2 id="titulo-historico">Mis contratos</h2>
+              <h2 id="titulo-historico">Contratos guardados</h2>
               <span class="tarjeta__insignia" id="insignia-contratos">0 contratos</span>
             </div>
             <button type="button" class="boton boton--compacto" id="boton-abrir-respaldos-dash">
@@ -277,7 +412,7 @@
                      aria-label="Seleccionar todos los contratos visibles">
               <span id="resumen-lista-contratos">Mostrando 0 de 0</span>
             </label>
-            <button type="button" class="boton boton--compacto boton--peligro" id="boton-eliminar-seleccionados" disabled>
+            <button type="button" class="boton boton--compacto boton--peligro" id="boton-eliminar-seleccionados" hidden disabled>
               Eliminar seleccionados
             </button>
           </div>
@@ -302,148 +437,18 @@
             </table>
           </div>
         </section>
-
-        <!-- DETALLE: AVANCE DEL CONTRATO SELECCIONADO -->
-        <section class="dashboard-detalle" aria-label="Avance del contrato seleccionado">
-          <div class="tarjeta dashboard-vacio" id="dashboard-vacio">
-            <h2>Selecciona un contrato para ver su avance</h2>
-            <p class="prosa">
-              Haz clic en cualquier contrato de la lista izquierda para revisar el progreso de sus
-              documentos, análisis, hallazgos y los 10 bloques del informe GCCON-F-031, o crea uno nuevo.
-            </p>
-            <div class="acciones">
-              <button type="button" class="boton boton--principal" id="boton-vacio-nuevo">
-                + Agregar nuevo contrato
-              </button>
-              <button type="button" class="boton" id="boton-vacio-ejemplo">
-                Cargar ejemplo de práctica
-              </button>
-            </div>
-          </div>
-
-          <div id="dashboard-activo" hidden>
-            <section class="tarjeta dashboard-ficha" id="panel-resumen" aria-labelledby="titulo-panel-resumen">
-              <div class="dashboard-ficha__cabeza">
-                <div>
-                  <p class="panel-resumen__ceja">Contrato seleccionado</p>
-                  <h2 id="titulo-panel-resumen">Estado del expediente</h2>
-                  <p class="prosa" id="resumen-estado">Sin expediente activo.</p>
-                </div>
-                <div class="acciones">
-                  <button type="button" class="boton boton--compacto" id="dash-btn-agregar-soportes">
-                    + Agregar soportes
-                  </button>
-                  <a class="boton boton--principal boton--compacto" id="resumen-accion-siguiente" href="#/cargar"
-                     data-vista-destino="vista-cargar">Cargar documentos</a>
-                </div>
-              </div>
-
-              <div class="progreso-global" aria-label="Progreso general del informe">
-                <div class="progreso-global__texto">
-                  <span>Avance de ítems del expediente</span>
-                  <strong id="dash-progreso-porcentaje">0 %</strong>
-                </div>
-                <div class="progreso-global__pista">
-                  <div class="progreso-global__relleno" id="dash-progreso-barra" style="width: 0%"></div>
-                </div>
-              </div>
-
-              <p class="panel-resumen__siguiente" id="resumen-siguiente-texto">
-                Carga los documentos del contrato para empezar.
-              </p>
-
-              <div class="pago-aviso-adicion-dash region-prosa" id="dash-banner-adicion" hidden>
-                <div class="pago-aviso-adicion__texto">
-                  <p class="prosa" id="dash-banner-adicion-texto">
-                    Tienes una adición pendiente de aceptar en este contrato.
-                  </p>
-                </div>
-                <button type="button" class="boton boton--aceptar boton--compacto" id="dash-btn-aceptar-adicion">
-                  Aceptar adición ahora
-                </button>
-              </div>
-
-              <div class="panel-resumen__pasos" role="group" aria-label="Etapas del expediente">
-                <a class="resumen-paso" id="resumen-paso-carga" href="#/cargar" data-vista-destino="vista-cargar">
-                  <span class="resumen-paso__numero">1</span>
-                  <span class="resumen-paso__texto"><strong>Cargar</strong><small><span id="resumen-total-documentos">0</span> documentos</small></span>
-                  <span class="resumen-paso__estado" id="resumen-carga-estado">Pendiente</span>
-                </a>
-                <a class="resumen-paso" id="resumen-paso-analisis" href="#/analizar" data-vista-destino="vista-analizar">
-                  <span class="resumen-paso__numero">2</span>
-                  <span class="resumen-paso__texto"><strong>Analizar</strong><small>Expediente y fuentes</small></span>
-                  <span class="resumen-paso__estado" id="resumen-analisis-estado">Pendiente</span>
-                </a>
-                <a class="resumen-paso" id="resumen-paso-hallazgos" href="#/hallazgos" data-vista-destino="vista-hallazgos" aria-disabled="true">
-                  <span class="resumen-paso__numero">3</span>
-                  <span class="resumen-paso__texto"><strong>Revisar</strong><small><span id="resumen-hallazgos-altos">0</span> hallazgos altos</small></span>
-                  <span class="resumen-paso__estado" id="resumen-hallazgos-estado">Pendiente</span>
-                </a>
-                <a class="resumen-paso" id="resumen-paso-informe" href="#/informe" data-vista-destino="vista-informe" aria-disabled="true">
-                  <span class="resumen-paso__numero">4</span>
-                  <span class="resumen-paso__texto"><strong>Completar</strong><small id="resumen-informe-estado">Informe pendiente</small></span>
-                  <span class="resumen-paso__estado" id="resumen-informe-paso-estado">Pendiente</span>
-                </a>
-                <a class="resumen-paso" id="resumen-paso-entrega" href="#/entrega" data-vista-destino="vista-entrega" aria-disabled="true">
-                  <span class="resumen-paso__numero">5</span>
-                  <span class="resumen-paso__texto"><strong>Entrega</strong><small id="resumen-entrega-detalle">0 de 0 elementos</small></span>
-                  <span class="resumen-paso__estado" id="resumen-entrega-estado">Pendiente</span>
-                </a>
-                <a class="resumen-paso" id="resumen-paso-pago" href="#/pago" data-vista-destino="vista-pago" aria-disabled="true">
-                  <span class="resumen-paso__numero">6</span>
-                  <span class="resumen-paso__texto"><strong>Pago</strong><small id="resumen-pago-detalle">Formatos y SIIF</small></span>
-                  <span class="resumen-paso__estado" id="resumen-pago-estado">Pendiente</span>
-                </a>
-              </div>
-
-              <div class="panel-resumen__accesos" role="group" aria-label="Accesos directos del contrato">
-                <button type="button" class="boton boton--compacto" id="dash-btn-mision-informe" data-vista-destino="vista-informe">
-                  Diligenciar informe GCCON-F-031
-                </button>
-                <button type="button" class="boton boton--compacto" id="dash-btn-entrega" data-vista-destino="vista-entrega">
-                  Recibir bienes (Entrega)
-                </button>
-                <button type="button" class="boton boton--compacto" id="dash-btn-modificacion" data-acceso-bloque="bloque-modificacion">
-                  Tramitar adición (Sec. 7)
-                </button>
-                <button type="button" class="boton boton--compacto" id="dash-btn-mision-pago" data-vista-destino="vista-pago">
-                  Tramitar pago y SIIF
-                </button>
-                <button type="button" class="boton boton--compacto" id="dash-btn-visor">
-                  Centro documental y sanciones
-                </button>
-              </div>
-            </section>
-
-            <section class="tarjeta dashboard-bloques" aria-labelledby="titulo-dash-bloques">
-              <div class="tarjeta__cabeza">
-                <div class="tarjeta__titulo-grupo">
-                  <h3 id="titulo-dash-bloques">Avance por ítems del informe GCCON-F-031</h3>
-                  <span class="tarjeta__insignia" id="dash-bloques-resumen">Sin análisis</span>
-                </div>
-                <button type="button" class="boton boton--compacto" id="dash-btn-ir-informe" disabled>
-                  Abrir informe completo
-                </button>
-              </div>
-              <p class="prosa">
-                Haz clic en cualquier bloque para ir directamente a esa sección del informe.
-              </p>
-              <div class="dashboard-bloques__grid" id="dashboard-bloques-grid"></div>
-            </section>
-          </div>
-        </section>
       </div>
     </section>
 
     <!-- ==================== VISTA 1: CARGAR DOCUMENTOS ==================== -->
-    <section class="vista" id="vista-cargar" hidden aria-labelledby="titulo-cargar">
+    <section class="vista" id="vista-cargar" hidden aria-labelledby="titulo-cargar-vista">
       <div class="vista__cabecera">
         <div>
           <p class="vista__ceja">Paso 1 de 6</p>
-          <h1 id="titulo-cargar-vista">Cargar documentos del expediente</h1>
+          <h1 id="titulo-cargar-vista">Cargar documentos</h1>
         </div>
         <div class="acciones">
-          <button type="button" class="boton" data-vista-destino="vista-dashboard">← Volver al Dashboard</button>
+          <button type="button" class="boton" data-vista-destino="vista-dashboard">← Mis contratos</button>
           <button type="button" class="boton boton--principal" data-vista-destino="vista-analizar">Siguiente: 2. Analizar →</button>
         </div>
       </div>
@@ -451,7 +456,7 @@
     <section class="tarjeta" aria-labelledby="titulo-cargar" id="seccion-cargar" data-colapsable="true">
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">
-          <h2 id="titulo-cargar"><span class="paso">1</span> Cargar los documentos</h2>
+          <h2 id="titulo-cargar" class="salto-contenido">Cargar los documentos</h2>
           <span class="tarjeta__insignia" id="insignia-documentos">Sin archivos</span>
         </div>
         <button type="button" class="tarjeta__alternar" aria-expanded="true"
@@ -569,8 +574,8 @@
     <section class="vista" id="vista-analizar" hidden aria-labelledby="titulo-analizar-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 2 de 6</p>
-          <h1 id="titulo-analizar-vista">Análisis del expediente y fuentes</h1>
+          <p class="vista__ceja">Paso 2 de 6 · Expediente y fuentes públicas</p>
+          <h1 id="titulo-analizar-vista">Analizar expediente</h1>
         </div>
         <div class="acciones">
           <button type="button" class="boton" data-vista-destino="vista-cargar">← 1. Cargar</button>
@@ -581,7 +586,7 @@
     <section class="tarjeta" aria-labelledby="titulo-analizar" id="seccion-analizar" data-colapsable="true">
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">
-          <h2 id="titulo-analizar"><span class="paso">2</span> Analizar el expediente</h2>
+          <h2 id="titulo-analizar" class="salto-contenido">Analizar el expediente</h2>
           <span class="tarjeta__insignia" id="insignia-analizar">Pendiente</span>
         </div>
         <button type="button" class="tarjeta__alternar" aria-expanded="true"
@@ -694,8 +699,8 @@
     <section class="vista" id="vista-hallazgos" hidden aria-labelledby="titulo-hallazgos-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 3 de 6</p>
-          <h1 id="titulo-hallazgos-vista">Hallazgos del análisis</h1>
+          <p class="vista__ceja">Paso 3 de 6 · Revisión de alertas</p>
+          <h1 id="titulo-hallazgos-vista">Hallazgos</h1>
         </div>
         <div class="acciones">
           <button type="button" class="boton" data-vista-destino="vista-analizar">← 2. Analizar</button>
@@ -719,8 +724,8 @@
     <section class="tarjeta" aria-labelledby="titulo-hallazgos" id="seccion-hallazgos" data-colapsable="true" hidden>
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">
-          <h2 id="titulo-hallazgos"><span class="paso">3</span> Hallazgos del análisis</h2>
-          <span class="tarjeta__insignia" id="insignia-hallazgos">0 hallazgos</span>
+          <h2 id="titulo-hallazgos" class="salto-contenido">Hallazgos del análisis</h2>
+          <span class="tarjeta__insignia" id="insignia-hallazgos">0 en total</span>
         </div>
         <button type="button" class="tarjeta__alternar" aria-expanded="true"
                 aria-controls="cuerpo-hallazgos" data-alternar="seccion-hallazgos">
@@ -795,22 +800,21 @@
     <section class="vista" id="vista-informe" hidden aria-labelledby="titulo-informe-vista">
       <div class="vista__cabecera">
         <div>
-          <p class="vista__ceja">Paso 4 de 6</p>
-          <h1 id="titulo-informe-vista">Informe de supervisión GCCON-F-031</h1>
+          <p class="vista__ceja">Paso 4 de 6 · Formato GCCON-F-031</p>
+          <h1 id="titulo-informe-vista">Informe mensual</h1>
         </div>
         <div class="acciones">
           <button type="button" class="boton" id="informe-btn-items-xlsx">Descargar ítems (.xlsx)</button>
           <button type="button" class="boton" data-vista-destino="vista-hallazgos">← 3. Hallazgos</button>
           <button type="button" class="boton boton--principal" data-vista-destino="vista-entrega">Siguiente: 5. Entrega →</button>
-          <button type="button" class="boton" data-vista-destino="vista-dashboard">Dashboard</button>
         </div>
       </div>
 
       <div class="tarjeta vista-vacia" id="informe-vacio">
         <h2>El borrador del informe aún no está generado</h2>
         <p class="prosa">
-          Selecciona un contrato analizado en el Dashboard o ejecuta el análisis en el Paso 2 para
-          precargar y editar los 10 bloques del informe GCCON-F-031.
+          Selecciona un contrato analizado en Mis contratos o ejecuta el análisis en el Paso 2 para
+          precargar y editar las secciones del informe mensual (GCCON-F-031).
         </p>
         <div class="acciones">
           <button type="button" class="boton boton--principal" data-vista-destino="vista-analizar">
@@ -822,7 +826,7 @@
     <section class="tarjeta" aria-labelledby="titulo-informe" id="seccion-informe" data-colapsable="true" hidden>
       <div class="tarjeta__cabeza">
         <div class="tarjeta__titulo-grupo">
-          <h2 id="titulo-informe"><span class="paso">4</span> Informe de supervisión</h2>
+          <h2 id="titulo-informe" class="salto-contenido">Informe de supervisión</h2>
           <span class="tarjeta__insignia" id="insignia-informe">Borrador</span>
         </div>
         <button type="button" class="tarjeta__alternar" aria-expanded="true"
@@ -883,19 +887,34 @@
           </div>
         </section>
 
-        <nav class="informe-subtabs" id="informe-subtabs" aria-label="Bloques del informe GCCON-F-031" role="tablist">
-          <button type="button" class="informe-subtab informe-subtab--activa" role="tab" aria-selected="true" data-bloque-tab="bloque-aspectos">Aspectos generales</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-clasificacion">Clasificación</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-garantias">Garantías</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-ejecucion">Obligaciones</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-siga">SIGA</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-avance">Avance financiero</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-seguridad">Seguridad social</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-modificacion">Modificación (Sec. 7)</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-cierre">Cierre y firmas</button>
-          <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-trazabilidad">Origen de datos</button>
-        </nav>
+        <div class="informe-disposicion">
+          <aside class="informe-indice-lateral" id="informe-indice-lateral" aria-label="Secciones del informe">
+            <div class="informe-indice-lateral__cabeza">
+              <strong class="informe-indice-lateral__titulo">Secciones</strong>
+              <span class="tarjeta__insignia" id="informe-indice-avance">0/10 al día</span>
+              <button type="button" class="boton boton--compacto informe-indice-lateral__toggle"
+                      id="boton-toggle-indice-informe" aria-expanded="false" aria-controls="informe-subtabs">
+                Cambiar sección
+              </button>
+            </div>
+            <nav class="informe-subtabs" id="informe-subtabs" aria-label="Secciones del informe GCCON-F-031" role="tablist">
+              <p class="informe-subtab-grupo" role="presentation">General y pólizas</p>
+              <button type="button" class="informe-subtab informe-subtab--activa" role="tab" aria-selected="true" data-bloque-tab="bloque-aspectos">Aspectos generales</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-clasificacion">Clasificación</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-garantias">Garantías</button>
+              <p class="informe-subtab-grupo" role="presentation">Ejecución y finanzas</p>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-ejecucion">Obligaciones</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-siga">SIGA</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-avance">Avance financiero</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-seguridad">Seguridad social</button>
+              <p class="informe-subtab-grupo" role="presentation">Modificación y cierre</p>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-modificacion">Prórroga o adición</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-cierre">Cierre y firmas</button>
+              <button type="button" class="informe-subtab" role="tab" aria-selected="false" data-bloque-tab="bloque-trazabilidad">Origen de datos</button>
+            </nav>
+          </aside>
 
+          <div class="informe-panel-principal">
         <details class="bloque-colapsable bloque-colapsable--suave" id="bloque-trazabilidad">
           <summary class="bloque-colapsable__resumen">
             <span>¿De qué archivo se tomó cada dato del informe?</span>
@@ -1627,6 +1646,8 @@
             <ul class="pendientes" id="pendientes" hidden></ul>
           </form>
         </div>
+          </div>
+        </div>
       </div>
     </section>
     </section>
@@ -1636,7 +1657,7 @@
       <div class="vista__cabecera">
         <div>
           <p class="vista__ceja">Paso 5 de 6 · Recepción física y evidencias</p>
-          <h1 id="titulo-entrega">Verificación de entrega</h1>
+          <h1 id="titulo-entrega">Entrega de bienes</h1>
           <p class="prosa">
             Marca cada elemento recibido, anota cantidades u observaciones y adjunta fotos o soportes
             de recepción. También puedes compartir un enlace público para verificar en sitio.
@@ -1836,8 +1857,8 @@
 
     <section class="vista" id="vista-pago" hidden aria-labelledby="titulo-pago">
       <header class="vista-encabezado region-prosa">
-        <p class="vista-encabezado__ceja">Paso 6 de 6 · Trámite de pago</p>
-        <h1 id="titulo-pago">Trámite de pago y formatos SENA</h1>
+        <p class="vista-encabezado__ceja">Paso 6 de 6 · Formatos SENA y SIIF Nación</p>
+        <h1 id="titulo-pago">Trámite de pago</h1>
         <p class="prosa">
           Ruta guiada de los seis hitos del instructivo de pagos 2026: facturación electrónica,
           validación en SIIF Nación, ingreso a almacén, paquetes SECOP II, comunicación interna

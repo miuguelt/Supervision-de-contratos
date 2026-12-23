@@ -1604,6 +1604,7 @@ def construir_expediente(
     cotizaciones_docs: list[DocumentoClasificado] = []
     fecha_aprobacion_global = None
     total_asegurado_poliza: Decimal | None = None
+    garantias_por_doc: list[tuple[Garantia, Decimal | None]] = []
     documentos: list[DocumentoExpediente] = []
     facturas: list[FacturaExpediente] = []
     aportes: list[AporteSeguridadSocial] = []
@@ -1628,7 +1629,16 @@ def construir_expediente(
 
         lector = lectores_dict.get(clasificado.tipo)
         if lector is not None:
-            for clave, valor in lector(clasificado).items():
+            leido_doc = lector(clasificado)
+            total_doc = (
+                leido_doc.get("total_asegurado_poliza")
+                if isinstance(leido_doc.get("total_asegurado_poliza"), Decimal)
+                else None
+            )
+            garantias_doc_raw = leido_doc.get("garantias_constituidas")
+            if isinstance(garantias_doc_raw, tuple) and garantias_doc_raw:
+                garantias_por_doc.append((garantias_doc_raw[0], total_doc))
+            for clave, valor in leido_doc.items():
                 if clave == "ofertas_recibidas":
                     extras[clave] = valor
                     acumulado[clave] = valor
@@ -1643,7 +1653,7 @@ def construir_expediente(
                 elif clave == "fecha_aprobacion_global":
                     fecha_aprobacion_global = fecha_aprobacion_global or valor
                 elif clave == "total_asegurado_poliza":
-                    if total_asegurado_poliza is None and isinstance(valor, Decimal):
+                    if isinstance(valor, Decimal):
                         total_asegurado_poliza = valor
                 elif clave not in acumulado or not acumulado[clave]:
                     acumulado[clave] = valor
@@ -1742,11 +1752,28 @@ def construir_expediente(
     expediente.antecedentes = _deduplicar_antecedentes(antecedentes)
     expediente.soportes_ejecucion = tuple(soportes)
     expediente.modificaciones = tuple(modificaciones)
+    if garantias_por_doc:
+        con_total = [(g, t) for g, t in garantias_por_doc if t is not None]
+        if con_total:
+            mejor_doc = max(
+                con_total,
+                key=lambda par: (
+                    int(par[0].anexo) if par[0].anexo.strip().isdigit() else -1,
+                    par[0].fecha_expedicion or date.min,
+                ),
+            )
+            total_asegurado_poliza = mejor_doc[1]
     if expediente.garantias_constituidas:
+        from app.dominio.financiero import valor_actual_contrato
+
+        adiciones_valores = tuple(
+            m.valor for m in expediente.modificaciones if m.valor is not None and m.valor > 0
+        )
+        valor_vigente = valor_actual_contrato(expediente.valor_adjudicado, adiciones_valores)
         expediente.garantias_constituidas = tuple(
             validar_extraccion_poliza(
                 garantia,
-                valor_contrato=expediente.valor_adjudicado,
+                valor_contrato=valor_vigente,
                 garantias_exigidas=expediente.garantias_exigidas,
                 total_declarado=total_asegurado_poliza,
             )

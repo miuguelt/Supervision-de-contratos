@@ -160,6 +160,14 @@ def test_la_muestra_conserva_los_archivos_que_se_verifican() -> None:
     assert _TIPOS_OBLIGATORIOS.keys() <= nombres
 
 
+def test_clasificar_por_nombre_reconoce_poliza_con_prefijo_pol() -> None:
+    from app.adaptadores.clasificador import clasificar_por_nombre
+
+    assert clasificar_por_nombre("POL_51_10_100087722_1_FIRMADA.pdf") is TipoDocumento.POLIZA
+    assert clasificar_por_nombre("POLIZA_DE_CUMPLIMIENTO.pdf") is TipoDocumento.POLIZA
+    assert clasificar_por_nombre("POLITICA_DE_CALIDAD.pdf") is None
+
+
 @pytest.mark.skipif(not _MUESTRA, reason="No existe la carpeta doc/.")
 @pytest.mark.parametrize(
     "numero",

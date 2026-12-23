@@ -62,7 +62,7 @@ PATRONES_NOMBRE: tuple[tuple[str, TipoDocumento], ...] = (
         r"APROBACION\s+(?:DE\s+)?(?:LA\s+)?GARANTIA|APROBACION\s+(?:DE\s+)?POLIZA",
         TipoDocumento.APROBACION_GARANTIA,
     ),
-    (r"\bPOLIZA\b|GARANTIA\s+UNICA|\bCUM\s+\d{5,}", TipoDocumento.POLIZA),
+    (r"\bPOLIZA\b|GARANTIA\s+UNICA|\bCUM\s+\d{5,}|\bPOL\s*\d{2}\s*\d{2}\s*\d{5,}|\bPOL\s+\d{5,}", TipoDocumento.POLIZA),
     (r"\bFACTURA|FACTURA\s+ELECTRONICA|\bCUFE\b", TipoDocumento.FACTURA),
     (
         r"PLANILLA|\bPILA\b|SEGURIDAD\s+SOCIAL|APORTES\s+PARAFISCALES",

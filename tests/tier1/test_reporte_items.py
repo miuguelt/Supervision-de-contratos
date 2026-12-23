@@ -19,7 +19,10 @@ from app.dominio.modelos import (
     ItemPrecio,
     TipoModificacion,
 )
-from app.dominio.reporte_items import consolidar_items_contrato
+from app.dominio.reporte_items import (
+    consolidar_items_contrato,
+    detectar_descuadre_redondeo,
+)
 
 pytestmark = pytest.mark.tier1
 
@@ -408,3 +411,22 @@ def test_emparejamiento_por_descripcion_sin_numero_y_por_similitud_parcial() -> 
     resumen = consolidar_items_contrato(expediente, None, bitacora)
     assert len(resumen.filas) == 1
     assert resumen.filas[0].cantidad_vigente == Decimal("3")
+
+
+def test_detectar_descuadre_redondeo_cubre_todas_las_ramas() -> None:
+    from app.dominio.reporte_items import ResumenReporteItems
+
+    base = dict(
+        numero_contrato="C1",
+        numero_proceso="P1",
+        contratista="ACME",
+        nit_contratista="900",
+        objeto="Obj",
+        filas=(),
+        items_sin_precio=0,
+    )
+    assert detectar_descuadre_redondeo(ResumenReporteItems(**base, valor_vigente=None, total_calculado=Decimal("100"))) == ""
+    assert detectar_descuadre_redondeo(ResumenReporteItems(**base, valor_vigente=Decimal("100"), total_calculado=Decimal("100"))) == ""
+    assert "supera" in detectar_descuadre_redondeo(ResumenReporteItems(**base, valor_vigente=Decimal("15477100"), total_calculado=Decimal("15477104")))
+    assert "inferior" in detectar_descuadre_redondeo(ResumenReporteItems(**base, valor_vigente=Decimal("15477100"), total_calculado=Decimal("15477099")))
+    assert detectar_descuadre_redondeo(ResumenReporteItems(**{**base, "items_sin_precio": 1}, valor_vigente=Decimal("100"), total_calculado=Decimal("104"))) == ""

@@ -162,7 +162,7 @@ from app.dominio.entrega_elementos import (
     sincronizar_elementos_desde_expediente,
 )
 from app.dominio.plan_accion import plan_de_accion
-from app.dominio.tramite_pago import GestionPagosContrato
+from app.dominio.tramite_pago import GestionPagosContrato, valor_vigente_contrato
 from app.dominio.tramite_modificacion import preparar_tramite
 from app.dominio.reglas.catalogo import CATALOGO, evaluar, resumen, resumen_por_perspectiva
 from app.dominio.reglas.base import ContextoAnalisis
@@ -1875,6 +1875,17 @@ def _garantia_requiere_relectura(garantia: Garantia) -> bool:
     return False
 
 
+_RE_ANEXO_NOMBRE_POLIZA = re.compile(
+    r"(?:POL[_\s-]+\d+[_\s-]+\d+[_\s-]+\d+|CUM[_\s-]+\d+)[_\s-]+(\d{1,3})(?=[_\s.-]|$)",
+    re.IGNORECASE,
+)
+
+
+def _anexo_en_nombre_poliza(ruta: str) -> int | None:
+    coinc = _RE_ANEXO_NOMBRE_POLIZA.search(os.path.basename(ruta))
+    return int(coinc.group(1)) if coinc else None
+
+
 def _extraer_candidata_poliza(
     guardado: AnalisisGuardado,
     *,
@@ -1887,6 +1898,7 @@ def _extraer_candidata_poliza(
         return None, None
 
     leidas: list[Garantia] = []
+    totales_por_garantia: list[tuple[Garantia, Decimal]] = []
     docs_para_ia: list[Any] = []
     total_declarado: Decimal | None = None
     for ruta, tipo in archivos_poliza:
@@ -1896,26 +1908,37 @@ def _extraer_candidata_poliza(
         if documento.error:
             continue
         extraido = leer_poliza(DocumentoClasificado(documento, tipo, None))
-        if (
-            isinstance(extraido.get("total_asegurado_poliza"), Decimal)
-            and total_declarado is None
-        ):
-            total_declarado = extraido["total_asegurado_poliza"]  # type: ignore[assignment]
+        total_doc = extraido.get("total_asegurado_poliza")
         garantias_doc = extraido.get("garantias_constituidas")
         if isinstance(garantias_doc, tuple):
             leidas.extend(garantias_doc)
+            if isinstance(total_doc, Decimal) and garantias_doc:
+                totales_por_garantia.append((garantias_doc[0], total_doc))
+        elif isinstance(total_doc, Decimal):
+            total_declarado = total_doc
         if (
             documento.metadatos.get("paginas_en_imagen")
             or documento.metadatos.get("es_imagen") == "true"
         ):
             docs_para_ia.append(documento)
 
+    if totales_por_garantia:
+        mejor = max(
+            totales_por_garantia,
+            key=lambda par: (
+                int(par[0].anexo) if par[0].anexo.strip().isdigit() else -1,
+                par[0].fecha_expedicion or date.min,
+            ),
+        )
+        total_declarado = mejor[1]
+
+    valor_vigente = valor_vigente_contrato(guardado.expediente, guardado.informe)
     candidata = fusionar_garantias((), tuple(leidas))[0] if leidas else None
     candidata, total_declarado = reforzar_extraccion_poliza_con_pasada2(
         docs_para_ia,
         candidata,
         total_declarado,
-        valor_contrato=guardado.expediente.valor_adjudicado,
+        valor_contrato=valor_vigente,
         garantias_exigidas=guardado.expediente.garantias_exigidas,
     )
     lector_vision = _lector_poliza_vision()
@@ -1966,15 +1989,39 @@ def _extraer_candidata_poliza(
     return candidata, total_declarado
 
 
+def _hay_anexo_mas_reciente_en_disco(
+    archivos_poliza: list[tuple[str, TipoDocumento]], garantias: tuple[Garantia, ...]
+) -> bool:
+    """Detecta si en disco hay un archivo de póliza con anexo mayor al guardado."""
+    anexos_archivo = [
+        num
+        for ruta, _ in archivos_poliza
+        if (num := _anexo_en_nombre_poliza(ruta)) is not None
+    ]
+    if not anexos_archivo:
+        return False
+    mayor_en_disco = max(anexos_archivo)
+    anexos_actuales = [
+        int(g.anexo.strip()) for g in garantias if g.anexo.strip().isdigit()
+    ]
+    return not anexos_actuales or mayor_en_disco > max(anexos_actuales)
+
+
 def _sincronizar_polizas_si_faltantes(
     guardado: AnalisisGuardado,
     informe: InformeSupervision,
 ) -> tuple[Expediente, InformeSupervision, bool]:
-    """Relee la póliza en disco si un análisis antiguo conserva campos vacíos sin origen OCR."""
-    faltan_garantias = not informe.garantias or any(
-        _garantia_requiere_relectura(g) for g in informe.garantias
+    """Relee la póliza en disco si faltan datos o si hay un anexo más reciente."""
+    archivos_poliza = _archivos_poliza_del_analisis(guardado)
+    if not archivos_poliza:
+        return guardado.expediente, informe, False
+    hay_nuevo_anexo = _hay_anexo_mas_reciente_en_disco(archivos_poliza, informe.garantias)
+    faltan_garantias = (
+        not informe.garantias
+        or hay_nuevo_anexo
+        or any(_garantia_requiere_relectura(g) for g in informe.garantias)
     )
-    if not faltan_garantias or not _archivos_poliza_del_analisis(guardado):
+    if not faltan_garantias:
         return guardado.expediente, informe, False
 
     base = informe.garantias[0] if informe.garantias else None
@@ -1984,15 +2031,16 @@ def _sincronizar_polizas_si_faltantes(
     if candidata is None:
         return guardado.expediente, informe, False
 
+    valor_vigente = valor_vigente_contrato(guardado.expediente, informe)
     if informe.garantias:
         nuevas: list[Garantia] = []
         for g in informe.garantias:
-            if _garantia_requiere_relectura(g):
+            if hay_nuevo_anexo or _garantia_requiere_relectura(g):
                 fusionada = fusionar_garantias((g,), (candidata,))[0]
                 nuevas.append(
                     validar_extraccion_poliza(
                         fusionada,
-                        valor_contrato=guardado.expediente.valor_adjudicado,
+                        valor_contrato=valor_vigente,
                         garantias_exigidas=guardado.expediente.garantias_exigidas,
                         total_declarado=total_declarado,
                     )
@@ -2004,7 +2052,7 @@ def _sincronizar_polizas_si_faltantes(
         garantias_actualizadas = (
             validar_extraccion_poliza(
                 candidata,
-                valor_contrato=guardado.expediente.valor_adjudicado,
+                valor_contrato=valor_vigente,
                 garantias_exigidas=guardado.expediente.garantias_exigidas,
                 total_declarado=total_declarado,
             ),

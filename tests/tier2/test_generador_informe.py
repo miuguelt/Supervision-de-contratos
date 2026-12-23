@@ -38,7 +38,7 @@ from app.servicios.generador_informe import PLANTILLA_PREDETERMINADA, generar_in
 
 pytestmark = pytest.mark.tier2
 
-HUELLA_REFERENCIA = "8faae2740e890e718b8e9706a885a3d1c732b270fb56725f94fcc054b8851e65"
+HUELLA_REFERENCIA = "c4702f8a28af9a5359358aaf0b6aadc0c7cd4397ca93b2ea8702900c4a6b38f1"
 
 
 @pytest.fixture(autouse=True)
@@ -111,6 +111,7 @@ def test_la_clasificacion_elegida_queda_marcada(tmp_path) -> None:
         generar_informe(informe, str(tmp_path / "informe.docx")).ruta
     )
     assert "Pública Reservada | X" in volcado
+    assert volcado.count("CLASIFICACIÓN DE LA INFORMACIÓN") == 1
 
 
 def test_sin_clasificacion_no_se_marca_ninguna_casilla(tmp_path) -> None:

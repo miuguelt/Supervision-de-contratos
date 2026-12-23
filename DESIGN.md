@@ -21,8 +21,10 @@ Interfaz sobria, luminosa y de alta legibilidad para sesiones prolongadas de lec
 
 ## Arquitectura de disposición
 
-- **Escritorio (`>= 64rem`):** marco de aplicación con **barra lateral izquierda fija y colapsable** (`aside.barra-lateral`) para marca, navegación por pasos (`Dashboard` y pasos `1` al `5`) y utilidades (`Sistema`, `Respaldos`, `Guía y ejemplos`), más **cabecera superior limpia** con píldora del contrato activo, buscador rápido y botón `+ Nuevo`.
-- **Móvil y tableta (`< 64rem`):** la barra lateral funciona como cajón deslizable con velo de fondo y restauración de foco.
+- **Escritorio (`>= 68.75rem`, `1100 px`):** marco de aplicación con **barra lateral izquierda fija y colapsable** (`14.5rem` expandida, `4.25rem` colapsada) organizada en un flujo único **`1–6`** (`Cargar`, `Analizar`, `Hallazgos`, `Informe`, `Entrega`, `Pago`), grupo `Documentos y consultas` y utilidades al pie (`Sistema`, `Respaldos`, `Guía y ejemplos`). La **cabecera superior** concentra únicamente la píldora del contrato activo, un buscador desplegable (`Buscar…`, `Ctrl+K`), el menú desplegable de cuenta y `+ Nuevo`.
+- **Portátil estrecho, tableta y móvil (`< 68.75rem`):** la barra lateral se convierte automáticamente en cajón deslizable con botón «Menú», velo de fondo y restauración de foco.
+- **Dashboard (`#/dashboard`) apilado a ancho completo:** arriba el resumen compacto del contrato activo (progreso, 6 etapas en cuadrícula `3×2` y una sola acción principal; el detalle de las 10 secciones del informe permanece plegado por defecto), y abajo la lista de `Contratos guardados` sin scroll vertical interno, con filtros en una sola fila, `Eliminar seleccionados` visible solo con selección, acciones por fila (`Abrir` + menú `⋯`) y avisos flotantes (`#aviso-contratos` tipo toast).
+- **Vistas internas (`1`–`6`):** copiloto contextual de una sola línea, un solo título visible por vista y, en el **Informe mensual (`GCCON-F-031`)**, un **índice lateral fijo** (`14.5rem` en `>= 62rem`, desplegable en pantallas estrechas) que agrupa las 10 secciones en tres bloques (`General y pólizas`, `Ejecución y finanzas`, `Modificación y cierre`) con contador `n/10 al día`.
 
 ## Regla de ancho, composición y legibilidad (Regla 7.4)
 

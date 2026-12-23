@@ -306,10 +306,31 @@ export async function conProgreso(idAviso, mensaje, operacion) {
   }
 }
 
+const temporizadoresAviso = new Map();
+
 export function mostrarAviso(id, mensaje, esError = false) {
   const nodo = elemento(id);
+  if (!nodo) return;
+  if (temporizadoresAviso.has(id)) {
+    clearTimeout(temporizadoresAviso.get(id));
+    temporizadoresAviso.delete(id);
+  }
   nodo.textContent = mensaje;
   nodo.classList.toggle("aviso--error", Boolean(esError));
+  if (
+    id === "aviso-contratos" &&
+    mensaje &&
+    !esError &&
+    !nodo.classList.contains("aviso--trabajando")
+  ) {
+    const t = setTimeout(() => {
+      temporizadoresAviso.delete(id);
+      if (!nodo.classList.contains("aviso--trabajando")) {
+        nodo.textContent = "";
+      }
+    }, 5000);
+    temporizadoresAviso.set(id, t);
+  }
 }
 
 export function conPunto(texto) {

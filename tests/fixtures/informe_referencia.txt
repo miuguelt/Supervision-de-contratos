@@ -5,13 +5,10 @@
   | INFORME DE SUPERVISIÓN
   | CLASIFICACIÓN DE LA INFORMACIÓN
   | Pública |  | Pública Clasificada |  | Pública Reservada | 
-=== TABLA 2 (2x6) ===
-  | CLASIFICACIÓN DE LA INFORMACIÓN
-  | Pública |  | Pública Clasificada |  | Pública Reservada | 
 [P:Normal] INFORME DE SUPERVISIÓN – CONTRATOS DE BIENES Y SERVICIOS
 [P:Normal] CONTRATO NRO. CO1.PCCNTR.0000001 de 2026
 [P:Heading 1] ASPECTOS GENERALES
-=== TABLA 3 (17x2) ===
+=== TABLA 2 (17x2) ===
   | CONTRATANTE | Centro de Gestión Agroempresarial del Oriente
   | CONTRATO NRO. | CO1.PCCNTR.0000001 de 2026
   | FECHA DE SUSCRIPCIÓN | 19/06/2026
@@ -30,7 +27,7 @@
   | INFORME DE SUPERVISIÓN NRO. | 01
   | PERIODO DEL INFORME | Desde el 19/06/2026 al 29/07/2026
 [P:Heading 2] Garantías contractuales
-=== TABLA 4 (12x4) ===
+=== TABLA 3 (12x4) ===
   | GARANTÍA ÚNICA DE CUMPLIMIENTO
   | ASEGURADORA | SEGUROS DEL ESTADO
   | NRO. DE PÓLIZA | 00-00-000000001
@@ -43,7 +40,7 @@
   | Devolución del pago anticipado | N/A | N/A | N/A
   | Calidad y correcto funcionamiento de los bienes | 19/06/2026 | 18/06/2027 | $22.418.000
   | Calidad del servicio | 19/06/2026 | 18/06/2027 | $11.209.000
-=== TABLA 5 (9x4) ===
+=== TABLA 4 (9x4) ===
   | GARANTÍA DE RESPONSABILIDAD CIVIL EXTRACONTRACTUAL
   | ASEGURADORA | SEGUROS DEL ESTADO
   | NRO. DE PÓLIZA | 00-00-000000002
@@ -54,7 +51,7 @@
   | AMPARO | DESDE | HASTA | VALOR
   | Responsabilidad civil extracontractual | 19/06/2026 | 18/12/2026 | $350.181.000
 [P:Heading 1] EJECUCIÓN CONTRACTUAL
-=== TABLA 6 (20x3) ===
+=== TABLA 5 (20x3) ===
   | OBLIGACIONES | ACTIVIDADES REALIZADAS | PRODUCTO O EVIDENCIA
   | 1.Proveer el servicio de óptima calidad objeto del presente contrato, ejecutando los mantenimientos a los vehículos, tractores y aulas propuestos por el SENA y en las condiciones técnicas que permitan entregar cada vehículo en funcionamiento. | Las actividades realizadas fueron de optima calidad y cumplieron con las condiciones técnicas. | Informe de actividades realizadas anexo a este informe.
   | 2.Las actividades de mantenimiento deben ser adelantadas por personal calificado para cada una de ellas, para ello, el supervisor del contrato verificará qué personal ha dispuesto el contratista | Las actividades de mantenimiento fueron realizadas por personal calificado. | En documentos del proveedor se encuentra la hoja de vida del ingeniero mecánico.
@@ -85,12 +82,12 @@
 [P:Normal] * Certificado de afiliación a la ARL con el nivel de riesgo correspondiente a la actividad económica en concordancia al objeto contractual
 [P:Normal] **Nota: Este informe debe ser presentado tres (3) días antes de finalizar el contrato al supervisor de contrato, de acuerdo con el artículo 2.2.4.6.28 numeral 6 y Parágrafo del Decreto 1072/2015.
 [P:Heading 1] AVANCE FINANCIERO DEL CONTRATO
-=== TABLA 7 (3x6) ===
+=== TABLA 6 (3x6) ===
   | FECHA DEL INFORME | NRO. DE FACTURA | VALOR FACTURADO | VALOR EJECUTADO | SALDO DEL CONTRATO | PORCENTAJE DE EJECUCIÓN FINANCIERA
   | FECHA DEL INFORME | NRO. DE FACTURA | VALOR FACTURADO | VALOR EJECUTADO | SALDO DEL CONTRATO | PORCENTAJE DE EJECUCIÓN FINANCIERA
   | 30/07/2026 | 2210 | $ 57.762.500 | $ 57.762.500 | $ 54.327.500 | 51,53%
 [P:Heading 1] RELACIÓN DE PAGOS DE SEGURIDAD SOCIAL
-=== TABLA 8 (1x3) ===
+=== TABLA 7 (1x3) ===
   | SALUD, PENSIÓN Y ARL | Periodo reportado: / Mes de Junio | Planilla nro. / 9000000001 del 23/07/2026
 [P:Heading 1] MULTAS Y SANCIONES
 [P:Normal] A la fecha de presentación del presente informe, se certifica como supervisor del contrato y de acuerdo a la información reportada, que no se han presentado multas, indemnizaciones, reintegros ni sanciones.
@@ -107,6 +104,6 @@
 [P:Heading 1] OBSERVACIONES
 [P:Normal] El contratista ha cumplido con las obligaciones a la fecha.
 [P:Normal] Para constancia se firma a los treinta (30) días del mes de julio de 2026.
-=== TABLA 9 (1x2) ===
+=== TABLA 8 (1x2) ===
   | SUPERVISOR DE EJEMPLO / Supervisor(a) del contrato | N/A / Apoyo a la supervisión
 [P:Normal] Elaboró: Supervisor de Ejemplo – Supervisor

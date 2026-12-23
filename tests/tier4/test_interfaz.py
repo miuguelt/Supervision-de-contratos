@@ -750,12 +750,14 @@ def test_eliminacion_individual_y_en_lote_con_dialogo_modal_y_filtros(
     assert filas_antes >= 3
 
     # Cancelar en el diálogo modal no elimina el contrato.
+    pagina.locator("#historico details.menu-fila > summary").first.click()
     pagina.locator("#historico button", has_text="Eliminar").first.click()
     pagina.wait_for_selector("#dialogo-confirmacion:not([hidden])", timeout=10000)
     pagina.click("#confirmacion-cancelar")
     assert pagina.locator("#historico tr").count() == filas_antes
 
     # Confirmar eliminación individual borra la fila y cierra el diálogo.
+    pagina.locator("#historico details.menu-fila > summary").first.click()
     pagina.locator("#historico button", has_text="Eliminar").first.click()
     pagina.wait_for_selector("#dialogo-confirmacion:not([hidden])", timeout=10000)
     pagina.click("#confirmacion-aceptar")
@@ -766,9 +768,11 @@ def test_eliminacion_individual_y_en_lote_con_dialogo_modal_y_filtros(
     assert pagina.locator("#historico tr").count() == filas_antes - 1
 
     # Selección múltiple y eliminación en lote.
+    assert pagina.is_hidden("#boton-eliminar-seleccionados")
     casillas = pagina.locator("#historico input.seleccion-contrato")
     casillas.nth(0).check()
     casillas.nth(1).check()
+    assert pagina.is_visible("#boton-eliminar-seleccionados")
     assert not pagina.is_disabled("#boton-eliminar-seleccionados")
     pagina.click("#boton-eliminar-seleccionados")
     pagina.wait_for_selector("#dialogo-confirmacion:not([hidden])", timeout=10000)
@@ -778,6 +782,7 @@ def test_eliminacion_individual_y_en_lote_con_dialogo_modal_y_filtros(
         timeout=30000,
     )
     assert pagina.is_disabled("#boton-eliminar-seleccionados")
+    assert pagina.is_hidden("#boton-eliminar-seleccionados")
 
 
 SOLICITUD_PEGADA = (
@@ -2088,7 +2093,12 @@ def test_tarjetas_agrupadas_y_descarga_en_seccion_7_y_paso_1(pagina, tmp_path) -
 
 
 def test_buscador_rapido_navegacion_cuatro_estados(pagina) -> None:
-    """El buscador «Ir rápido a…» cumple los cuatro estados y abre la vista o modal destino."""
+    """El buscador «Buscar…» cumple los cuatro estados y abre la vista o modal destino."""
+    # Abrir el panel desplegable del buscador.
+    assert pagina.is_hidden("#panel-buscador-rapido")
+    pagina.click("#boton-abrir-buscador")
+    assert not pagina.is_hidden("#panel-buscador-rapido")
+
     # 1. Entrada vacía
     assert pagina.is_hidden("#resultados-buscador-navegacion")
     assert pagina.is_hidden("#limpiar-buscador-navegacion")
@@ -2111,15 +2121,18 @@ def test_buscador_rapido_navegacion_cuatro_estados(pagina) -> None:
     assert not pagina.is_hidden("#modal-guia")
     assert not pagina.is_hidden("#panel-guia-fuentes")
     assert pagina.is_hidden("#resultados-buscador-navegacion")
+    assert pagina.is_hidden("#panel-buscador-rapido")
     pagina.click("#cerrar-modal-guia")
 
     # 5. Navegación por teclado en el buscador
+    pagina.click("#boton-abrir-buscador")
     pagina.fill("#buscador-navegacion", "Ejemplos")
     pagina.press("#buscador-navegacion", "ArrowDown")
     pagina.press("#buscador-navegacion", "Enter")
     assert not pagina.is_hidden("#modal-guia")
     assert not pagina.is_hidden("#panel-guia-ejemplos")
     assert pagina.is_hidden("#resultados-buscador-navegacion")
+    assert pagina.is_hidden("#panel-buscador-rapido")
     pagina.click("#cerrar-modal-guia")
 
 

@@ -65,7 +65,10 @@ function renderizarDato(dato, indice, tramite, catalogos) {
     : `<strong class="pago-dato__etiqueta">${escaparHtml(dato.etiqueta)}</strong>`;
   let acciones = "";
   if (dato.sugerencias.length) {
-    acciones = `<button type="button" class="boton boton--compacto" data-dato-sugerencia="${escaparHtml(dato.clave)}">Usar ${escaparHtml(dato.sugerencias[0][1])}</button>`;
+    const sugerido = dato.clave === "pago_sin_adicion" && Number.isFinite(Number(dato.sugerencias[0][1]))
+      ? new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(dato.sugerencias[0][1]))
+      : dato.sugerencias[0][1];
+    acciones = `<button type="button" class="boton boton--compacto" data-dato-sugerencia="${escaparHtml(dato.clave)}">Usar ${escaparHtml(sugerido)}</button>`;
   } else if (!editable) {
     const codigo = FORMATO_DE_GRUPO[dato.destinos[0].split(".")[0]];
     acciones = `<button type="button" class="boton boton--compacto" data-dato-ir="${codigo}">Abrir ${codigo.toUpperCase()}</button>`;

@@ -254,6 +254,20 @@ def test_correos_total_y_pendientes() -> None:
     assert "BBVA" in correos.subdirector.cuerpo
     assert "lreyeso@sena.edu.co" == correos.almacen.para
     assert "#$36-02-00-068-954610;CO1.PCCNTR.10;sup@sena.edu.co#$" in correos.proveedor_siif.cuerpo
+    assert correos.proveedor_secop is not None
+    assert "FV_FE1_900111222_1234_JUL_2026.pdf" in correos.proveedor_secop.cuerpo
+    assert "persona jurídica" in correos.proveedor_secop.cuerpo
+
+    tramite_nat = TramitePago(
+        acta_recibo=DatosActaRecibo(valor_total=Decimal("1150"), supervisor_correo="sup@sena.edu.co"),
+        comunicacion_obligacion=com,
+        es_persona_juridica=False,
+        mes_cobro="JUL",
+        anio_cobro=2026,
+    )
+    correos_nat = construir_correos_tramite_pago(tramite_nat, date(2026, 7, 31))
+    assert correos_nat.proveedor_secop is not None
+    assert "persona jurídica" not in correos_nat.proveedor_secop.cuerpo
 
     # El valor del contrato es un dato distinto del valor del pago.
     assert "Valor del pago: $1.150\n" in correos.subdirector.cuerpo.replace("$ ", "$")

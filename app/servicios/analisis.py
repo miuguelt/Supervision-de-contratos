@@ -532,11 +532,15 @@ class ServicioAnalisis:
             if expediente.garantias_constituidas
             else None
         )
+        adiciones_valores = tuple(
+            m.valor for m in expediente.modificaciones if m.valor is not None and m.valor > 0
+        )
+        valor_vigente = valor_actual_contrato(expediente.valor_adjudicado, adiciones_valores)
         reforzada, total_ref = reforzar_extraccion_poliza_con_pasada2(
             docs_poliza,
             base,
             total_dec,
-            valor_contrato=expediente.valor_adjudicado,
+            valor_contrato=valor_vigente,
             garantias_exigidas=expediente.garantias_exigidas,
         )
         if total_ref is not None and total_dec is None:
@@ -553,7 +557,7 @@ class ServicioAnalisis:
         expediente.garantias_constituidas = tuple(
             validar_extraccion_poliza(
                 g,
-                valor_contrato=expediente.valor_adjudicado,
+                valor_contrato=valor_vigente,
                 garantias_exigidas=expediente.garantias_exigidas,
                 total_declarado=total_dec,
             )

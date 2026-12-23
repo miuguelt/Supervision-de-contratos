@@ -83,6 +83,8 @@ function pintarBarraUsuario() {
   const btnAbrir = elemento("boton-abrir-acceso");
   const barra = elemento("usuario-barra");
   const nombre = elemento("usuario-barra-nombre");
+  const nombreCorto = elemento("usuario-barra-nombre-corto");
+  const avatar = elemento("usuario-barra-avatar");
   const rol = elemento("usuario-barra-rol");
   const btnUsuarios = elemento("boton-gestionar-usuarios");
   if (!btnAbrir || !barra) return;
@@ -96,7 +98,10 @@ function pintarBarraUsuario() {
 
   btnAbrir.hidden = true;
   barra.hidden = false;
-  if (nombre) texto(nombre, estadoAuth.usuario.nombre || estadoAuth.usuario.correo);
+  const etiqueta = estadoAuth.usuario.nombre || estadoAuth.usuario.correo || "Cuenta";
+  if (nombre) texto(nombre, etiqueta);
+  if (nombreCorto) texto(nombreCorto, etiqueta.split("@")[0].slice(0, 18));
+  if (avatar) texto(avatar, (etiqueta.trim()[0] || "U").toUpperCase());
   if (rol) texto(rol, estadoAuth.usuario.rol === "coordinacion" ? "Coordinación" : "Supervisor");
   if (btnUsuarios) btnUsuarios.hidden = estadoAuth.usuario.rol !== "coordinacion";
 }

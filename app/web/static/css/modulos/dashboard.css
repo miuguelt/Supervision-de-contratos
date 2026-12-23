@@ -1,15 +1,44 @@
 /* ------------------------------------------------------------------ área Mis contratos */
 
+/* Filtros compactos en una sola fila en escritorio */
+.panel-filtros-contratos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: end;
+  margin-block-end: 0.75rem;
+  min-inline-size: 0;
+}
+
+@media (min-width: 56rem) {
+  .panel-filtros-contratos {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.35fr);
+  }
+}
+
 .barra-busqueda {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--paso-1);
+  flex-wrap: nowrap;
+  gap: 0.45rem;
   align-items: flex-end;
-  margin-block-end: 0.65rem;
+  min-inline-size: 0;
+  margin-block-end: 0;
 }
 
 .barra-busqueda__campo {
-  flex: 1 1 20rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.panel-filtros-contratos .campo > span {
+  font-size: 0.78rem;
+}
+
+.panel-filtros-contratos .campo input,
+.panel-filtros-contratos .campo select {
+  min-block-size: 2.35rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.88rem;
 }
 
 .boton--compacto {
@@ -31,6 +60,7 @@
 .contrato-celda-titulo {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0.25rem;
 }
 
@@ -49,8 +79,115 @@
 
 .contrato-acciones {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.4rem;
+}
+
+/* Menú contextual compacto «⋯» por fila */
+.menu-fila {
+  position: relative;
+  display: inline-block;
+}
+
+.menu-fila__trigger {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2.35rem;
+  min-block-size: 2.35rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radio);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--tinta);
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.menu-fila__trigger::-webkit-details-marker {
+  display: none;
+}
+
+.menu-fila__trigger:hover,
+.menu-fila[open] > .menu-fila__trigger {
+  border-color: var(--acento);
+  background: var(--superficie-alterna);
+}
+
+.menu-fila__panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 0.3rem);
+  min-inline-size: 12.5rem;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  box-shadow: 0 10px 28px rgba(17, 37, 48, 0.16);
+  padding: 0.35rem;
+  display: grid;
+  gap: 0.2rem;
+  z-index: 35;
+}
+
+.menu-fila__panel .boton {
+  justify-content: flex-start;
+  text-align: start;
+  inline-size: 100%;
+  min-block-size: 2.2rem;
+  padding: 0.32rem 0.65rem;
+  border-color: transparent;
+  background: transparent;
+}
+
+.menu-fila__panel .boton:hover:not(:disabled) {
+  background: var(--superficie-alterna);
+  border-color: var(--borde);
+}
+
+.menu-fila__panel .boton--peligro:hover:not(:disabled) {
+  background: var(--alta-fondo);
+  border-color: #e9b9b9;
+}
+
+/* Aviso flotante (toast) de contratos para no empujar la tabla */
+#aviso-contratos {
+  position: fixed;
+  inset-block-end: 1.15rem;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  max-inline-size: min(36rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.65rem 1.05rem;
+  border-radius: var(--radio);
+  border: 1px solid #b7d6e2;
+  background: #edf6fa;
+  color: var(--acento-fuerte);
+  box-shadow: 0 10px 28px rgba(17, 37, 48, 0.18);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+#aviso-contratos:empty {
+  display: none;
+}
+
+#aviso-contratos.aviso--error {
+  background: var(--alta-fondo);
+  border-color: #e9b9b9;
+  color: var(--alta);
+}
+
+#aviso-contratos.aviso--trabajando {
+  background: var(--superficie);
+  border-color: var(--acento);
+  color: var(--acento-fuerte);
 }
 
 .fila-contrato--activo > td {
@@ -70,10 +207,16 @@
 
 .barra-contratos-filtros {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
-  gap: 0.75rem;
-  margin-block-end: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-block-end: 0;
   min-inline-size: 0;
+}
+
+@media (max-width: 30rem) {
+  .barra-contratos-filtros {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .barra-lote-contratos {
@@ -220,7 +363,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
+  white-space: nowrap;
 }
 
 .estado-resumen__alerta {
@@ -233,29 +377,14 @@
   font-weight: 600;
 }
 
-/* Dashboard Maestro-Detalle */
+/* Dashboard apilado a ancho completo: arriba contrato activo, abajo lista espaciosa */
 .dashboard-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
   inline-size: 100%;
   max-inline-size: 100%;
   min-inline-size: 0;
-}
-
-@media (min-width: 66rem) {
-  .dashboard-grid {
-    grid-template-columns: minmax(22rem, 0.95fr) minmax(0, 1.45fr);
-  }
-}
-
-.panel-resumen__accesos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--borde);
 }
 
 .dashboard-maestro,
@@ -268,9 +397,81 @@
   gap: 1rem;
 }
 
+.dashboard-bloques-desplegable > summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.dashboard-bloques-desplegable > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dashboard-bloques-desplegable__titulo {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--tinta);
+}
+
+.dashboard-bloques-desplegable__titulo::before {
+  content: "▸";
+  color: var(--acento);
+}
+
+.dashboard-bloques-desplegable[open] > summary .dashboard-bloques-desplegable__titulo::before {
+  content: "▾";
+}
+
+.dashboard-bloques-desplegable__cuerpo {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--borde);
+}
+
+.dashboard-bloques-desplegable__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.5rem;
+}
+
+.dashboard-bloques-desplegable__cabeza > .prosa {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
 .tabla-contenedor--maestro {
-  max-block-size: 36rem;
-  overflow-y: auto;
+  overflow-x: auto;
+  overflow-y: visible;
+  max-block-size: none;
+}
+
+@media (min-width: 56rem) {
+  .tabla-contenedor--maestro {
+    overflow: visible;
+  }
+}
+
+.tabla--contratos {
+  inline-size: 100%;
+}
+
+.tabla--contratos th:last-child,
+.tabla--contratos td:last-child {
+  inline-size: 8.5rem;
+  text-align: end;
+  white-space: nowrap;
 }
 
 .fila-contrato--activa {

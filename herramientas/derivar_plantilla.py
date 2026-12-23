@@ -103,21 +103,35 @@ def _preparar_tabla_con_molde(tabla, filas_de_encabezado: int) -> None:
         escribir_celda(celda, "")
 
 
+def _eliminar_clasificacion_duplicada(documento) -> None:
+    """Elimina la segunda tabla de «CLASIFICACIÓN DE LA INFORMACIÓN» si ya está en T0."""
+    if len(documento.tables) < 2:
+        return
+    texto_t0 = " ".join(c.text for f in documento.tables[0].rows for c in f.cells)
+    texto_t1 = " ".join(c.text for f in documento.tables[1].rows for c in f.cells)
+    if (
+        "CLASIFICACIÓN DE LA INFORMACIÓN" in texto_t0.upper()
+        and "CLASIFICACIÓN DE LA INFORMACIÓN" in texto_t1.upper()
+    ):
+        documento.tables[1]._tbl.getparent().remove(documento.tables[1]._tbl)
+
+
 def derivar() -> str:
     documento = docx.Document(ORIGEN)
 
     _marcar_parrafos(documento)
+    _eliminar_clasificacion_duplicada(documento)
 
     aspectos, garantia_cumplimiento, garantia_civil = (
+        documento.tables[1],
         documento.tables[2],
         documento.tables[3],
-        documento.tables[4],
     )
     obligaciones, avance, seguridad_social, firmas = (
+        documento.tables[4],
         documento.tables[5],
         documento.tables[6],
         documento.tables[7],
-        documento.tables[8],
     )
 
     _vaciar_aspectos_generales(aspectos)

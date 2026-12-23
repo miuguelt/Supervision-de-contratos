@@ -328,6 +328,7 @@ class CorreosTramitePago:
     proveedor_siif: CorreoGenerado
     almacen: CorreoGenerado
     subdirector: CorreoGenerado
+    proveedor_secop: CorreoGenerado | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -1306,12 +1307,38 @@ def construir_correos_tramite_pago(
             "- GRF-F-089 Comunicación Interna para Registro de Obligación"
         ),
     )
+    correo_proveedor_secop = CorreoGenerado(
+        para="",
+        asunto=f"Soportes para cargue en SECOP II — Contrato {contrato or 'POR DILIGENCIAR'}",
+        cuerpo=(
+            "Cordial saludo.\n\n"
+            "Almacén ya emitió las notas de entrada del contrato "
+            f"{contrato or 'POR DILIGENCIAR'}. Adjunto remito los soportes que le corresponden "
+            "para que arme y cargue los tres archivos PDF unificados en SECOP II:\n"
+            "1. Notas de entrada de almacén.\n"
+            "2. Formato GRF-F-087 (Relación de entradas de almacén).\n"
+            "3. Informe final de supervisión GCCON-F-031 firmado.\n"
+            "4. Acta de recibo a satisfacción GIL-F-010 firmada.\n\n"
+            "Por favor suba los archivos con estos nombres exactos y avíseme al terminar:\n"
+            f"- {nombres.fv}\n"
+            f"- {nombres.gf}\n"
+            f"- {nombres.gc}"
+            + (
+                "\n\nNota: al tratarse de persona jurídica, incluya en GF_ la certificación "
+                "de pago de aportes parafiscales (no mayor a 30 días) firmada por el "
+                "representante legal o revisor fiscal, junto con los soportes del contador."
+                if tramite.es_persona_juridica
+                else ""
+            )
+        ),
+    )
     return CorreosTramitePago(
         cadena_observaciones_siif=cadena,
         asunto_envio_manual_siif=asunto_manual,
         proveedor_siif=correo_proveedor,
         almacen=correo_almacen,
         subdirector=correo_subdirector,
+        proveedor_secop=correo_proveedor_secop,
     )
 
 

@@ -30,8 +30,8 @@
   --paso-3: clamp(1.5rem, 3vw, 3rem);
 
   /* Geometría del marco de aplicación */
-  --ancho-sidebar: 16.5rem;
-  --ancho-sidebar-colapsada: 4.5rem;
+  --ancho-sidebar: 14.5rem;
+  --ancho-sidebar-colapsada: 4.25rem;
 
   /* Composición de prosa (Regla 7.4). Fuente única de la política de párrafos. */
   --prosa-interlineado: 1.6;

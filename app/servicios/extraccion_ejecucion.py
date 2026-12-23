@@ -378,7 +378,7 @@ def _extraer_poliza_desde_textos(
     anexo_m = re.search(
         r"(?:No\.?\s*Anexo|Anexo\s*(?:No\.?|Nro\.?|N[°º]?)|"
         r"Cert\.?\s*/\s*Anexo)[:\s#|-]*(\d{1,8})\b|"
-        r"\bendoso\s*(?:No\.?|Nro\.?)?[:\s,#|-]*(\d{1,8})(?!\d)",
+        r"(?:y|\b)endoso\s*(?:No\.?|Nro\.?)?[:\s,#|-]*(\d{1,8})(?!\d)",
         combinado,
         re.IGNORECASE,
     )
@@ -394,8 +394,8 @@ def _extraer_poliza_desde_textos(
     codigo_seguridad = codigo_m.group(1).strip() if codigo_m else ""
 
     fecha_exp = _primera_fecha(
-        r"(?:Fecha\s+(?:de\s+)?(?:expedici[óo']?n|exped[\w']{1,6}n|emisi[óo]n)|"
-        r"expedida\s+(?:por\s+[^\n]{1,80}?\s+)?(?:en|el))[:\s|]*([^\n]{6,45})",
+        r"(?:Fecha\s*(?:de\s*)?(?:expedici[óo']?n|exped[\w']{1,6}n|emisi[óo]n)|"
+        r"expedida\s*(?:por\s*[^\n]{1,80}?\s*)?(?:en|el))[:\s|]*([^\n]{6,45})",
         combinado,
     )
     fecha_apr = _primera_fecha(

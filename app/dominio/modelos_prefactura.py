@@ -70,6 +70,7 @@ class DatosPrefactura:
     cadena_observaciones_siif: str = ""
     correo_adquirente: str = ""
     direccion_adquirente: str = ""
+    medio_pago: str = ""
 
 
 @dataclass(frozen=True)

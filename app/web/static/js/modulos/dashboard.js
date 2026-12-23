@@ -157,7 +157,7 @@ export function construirBloquesInformeResumen() {
     },
     {
       id: "bloque-modificacion",
-      titulo: "Modificación (Sec. 7)",
+      titulo: "Prórroga o adición",
       meta: modActiva ? (modFormalizada ? "Formalizada" : "Solicitud previa") : "Opcional",
       pendiente: modActiva && !modFormalizada,
       palabras: "seccion 7 adicion prorroga otrosi suspension modificacion",
@@ -216,6 +216,11 @@ export function actualizarIndicesInforme() {
   }
 
   const bloquesPorId = new Map(bloques.map((b) => [b.id, b]));
+  const badgeAvanceInforme = elemento("informe-indice-avance");
+  if (badgeAvanceInforme && bloques.length) {
+    const okCount = bloques.filter((b) => !b.pendiente).length;
+    badgeAvanceInforme.textContent = `${okCount}/${bloques.length} al día`;
+  }
   for (const tab of document.querySelectorAll("#informe-subtabs .informe-subtab")) {
     const info = bloquesPorId.get(tab.dataset.bloqueTab);
     let badge = tab.querySelector(".informe-subtab__meta");
@@ -283,7 +288,9 @@ export function actualizarPanelResumen() {
     } else if (!analisisCompleto) {
       resumenEstado.textContent = `${totalDocs} ${totalDocs === 1 ? "documento listo" : "documentos listos"} para analizar.`;
     } else {
-      resumenEstado.textContent = `Análisis completado · ${altos} hallazgos altos · ${totalPendientes} campos pendientes.`;
+      const txtCriticos = altos === 1 ? "1 crítico" : `${altos} críticos`;
+      const txtPendientes = totalPendientes === 1 ? "1 campo pendiente" : `${totalPendientes} campos pendientes`;
+      resumenEstado.textContent = `Análisis completado · ${txtCriticos} · ${txtPendientes}.`;
     }
   }
 
@@ -321,7 +328,7 @@ export function actualizarPanelResumen() {
   actualizarPaso(
     "resumen-paso-hallazgos",
     analisisCompleto,
-    !analisisCompleto ? "Pendiente" : altos ? `${altos} prioritarios` : "Disponible",
+    !analisisCompleto ? "Pendiente" : altos ? `${altos} críticos` : "Disponible",
     analisisCompleto && altos > 0,
     analisisCompleto && altos === 0
   );
@@ -430,6 +437,7 @@ export function actualizarCopilotoContrato() {
   const modActiva = Boolean(detMod && detMod.activa);
   const modPrevia = modActiva && detMod.estado_tramite !== "formalizada";
 
+  // Ocultar la etiqueta técnica «Sec. 7» en los resúmenes de bloques del informe
   const etiquetaEl = elemento("copiloto-estado-etiqueta");
   const msgEl = elemento("copiloto-mensaje");
   const btn = elemento("copiloto-btn-siguiente");
@@ -715,22 +723,27 @@ export function actualizarResumenMenu() {
   const nodoAltos = elemento("menu-conteo-altos");
   if (nodoAltos) {
     nodoAltos.hidden = !hayAnalisis;
-    nodoAltos.textContent = String(conteo.alta || 0);
+    const cantAltos = conteo.alta || 0;
+    nodoAltos.textContent = String(cantAltos);
+    nodoAltos.title = cantAltos === 1 ? "1 crítico" : `${cantAltos} críticos`;
+    nodoAltos.setAttribute("aria-label", cantAltos === 1 ? "1 crítico" : `${cantAltos} críticos`);
   }
   const insigniaAnalizar = elemento("insignia-analizar");
   if (insigniaAnalizar) {
-    insigniaAnalizar.textContent = hayAnalisis ? `${conteo.alta || 0} altos` : "Pendiente";
+    insigniaAnalizar.textContent = hayAnalisis ? `${conteo.alta || 0} críticos` : "Pendiente";
   }
 
   const nodoHallazgos = elemento("menu-conteo-hallazgos");
   if (nodoHallazgos) {
     nodoHallazgos.hidden = !hayAnalisis;
     nodoHallazgos.textContent = String(totalHallazgos);
+    nodoHallazgos.title = totalHallazgos === 1 ? "1 en total" : `${totalHallazgos} en total`;
+    nodoHallazgos.setAttribute("aria-label", totalHallazgos === 1 ? "1 en total" : `${totalHallazgos} en total`);
   }
   const insigniaHallazgos = elemento("insignia-hallazgos");
   if (insigniaHallazgos) {
     insigniaHallazgos.textContent =
-      totalHallazgos === 1 ? "1 hallazgo" : `${totalHallazgos} hallazgos`;
+      totalHallazgos === 1 ? "1 en total" : `${totalHallazgos} en total`;
   }
 
   const nodoPendientes = elemento("menu-conteo-pendientes");
@@ -946,6 +959,7 @@ function actualizarControlesLoteContratos(visibles) {
   const seleccionadosCount = estado.contratosSeleccionados.size;
   const botonEliminarSel = elemento("boton-eliminar-seleccionados");
   if (botonEliminarSel) {
+    botonEliminarSel.hidden = seleccionadosCount === 0;
     botonEliminarSel.disabled = seleccionadosCount === 0 || estado.eliminandoLote;
     botonEliminarSel.textContent =
       seleccionadosCount > 0
@@ -1156,10 +1170,53 @@ export function pintarContratos() {
     }
     celdaEstado.append(resumenEstado);
 
-    // 5. Acciones
+    // 5. Acciones: «Abrir» + menú desplegable «⋯»
     const celdaAcciones = tr.insertCell();
     const acciones = document.createElement("div");
     acciones.className = "contrato-acciones";
+
+    const botonAbrirFila = document.createElement("button");
+    botonAbrirFila.type = "button";
+    botonAbrirFila.className = "boton boton--compacto";
+    botonAbrirFila.textContent = abriendo ? "Abriendo…" : "Abrir";
+    botonAbrirFila.disabled = abriendo || eliminando;
+    botonAbrirFila.setAttribute("aria-label", `Abrir contrato ${etiquetaContrato}`);
+    botonAbrirFila.addEventListener("click", () => abrirAnalisis(fila.identificador, { desplazar: false }));
+    acciones.append(botonAbrirFila);
+
+    const menuFila = document.createElement("details");
+    menuFila.className = "menu-fila";
+    const triggerMenu = document.createElement("summary");
+    triggerMenu.className = "menu-fila__trigger";
+    triggerMenu.textContent = "⋯";
+    triggerMenu.setAttribute("aria-label", `Más acciones para ${etiquetaContrato}`);
+    triggerMenu.title = "Más acciones";
+
+    const panelMenu = document.createElement("div");
+    panelMenu.className = "menu-fila__panel";
+
+    const cerrarMenu = () => {
+      menuFila.open = false;
+    };
+
+    if (docs.length || docsMod.length) {
+      const botonVerDocs = document.createElement("button");
+      botonVerDocs.type = "button";
+      botonVerDocs.className = "boton boton--compacto";
+      botonVerDocs.disabled = eliminando;
+      botonVerDocs.setAttribute("aria-expanded", String(expandido));
+      botonVerDocs.textContent = expandido ? "Ocultar archivos" : "Ver archivos";
+      botonVerDocs.addEventListener("click", () => {
+        cerrarMenu();
+        if (estado.contratosExpandidos.has(fila.identificador)) {
+          estado.contratosExpandidos.delete(fila.identificador);
+        } else {
+          estado.contratosExpandidos.add(fila.identificador);
+        }
+        pintarContratos();
+      });
+      panelMenu.append(botonVerDocs);
+    }
 
     const botonAgregar = document.createElement("button");
     botonAgregar.type = "button";
@@ -1167,6 +1224,7 @@ export function pintarContratos() {
     botonAgregar.textContent = "Agregar documentos";
     botonAgregar.disabled = eliminando;
     botonAgregar.addEventListener("click", () => {
+      cerrarMenu();
       estado.contratoParaAgregar = fila.identificador;
       elemento("archivos-contrato-directo").click();
     });
@@ -1175,39 +1233,21 @@ export function pintarContratos() {
     botonRespaldo.className = "boton boton--compacto";
     botonRespaldo.href = `/api/analisis/${encodeURIComponent(fila.identificador)}/respaldo.zip`;
     botonRespaldo.textContent = "Respaldo (.zip)";
+    botonRespaldo.addEventListener("click", cerrarMenu);
 
     const botonEliminar = document.createElement("button");
     botonEliminar.type = "button";
     botonEliminar.className = "boton boton--compacto boton--peligro";
     botonEliminar.textContent = eliminando ? "Eliminando…" : "Eliminar";
     botonEliminar.disabled = eliminando;
-    botonEliminar.addEventListener("click", () =>
-      eliminarContrato(fila.identificador, etiquetaContrato)
-    );
+    botonEliminar.addEventListener("click", () => {
+      cerrarMenu();
+      eliminarContrato(fila.identificador, etiquetaContrato);
+    });
 
-    const botonVerDocs =
-      docs.length || docsMod.length
-        ? (() => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.className = "boton boton--compacto";
-            b.disabled = eliminando;
-            b.setAttribute("aria-expanded", String(expandido));
-            b.textContent = expandido ? "Ocultar archivos" : "Ver archivos";
-            b.addEventListener("click", () => {
-              if (estado.contratosExpandidos.has(fila.identificador)) {
-                estado.contratosExpandidos.delete(fila.identificador);
-              } else {
-                estado.contratosExpandidos.add(fila.identificador);
-              }
-              pintarContratos();
-            });
-            return b;
-          })()
-        : null;
-
-    if (botonVerDocs) acciones.append(botonVerDocs, botonAgregar, botonRespaldo, botonEliminar);
-    else acciones.append(botonAgregar, botonRespaldo, botonEliminar);
+    panelMenu.append(botonAgregar, botonRespaldo, botonEliminar);
+    menuFila.append(triggerMenu, panelMenu);
+    acciones.append(menuFila);
     celdaAcciones.append(acciones);
 
     // Fila expandible con los documentos agrupados por etapa

@@ -9,7 +9,7 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from app.dominio.modelos import Expediente
-from app.dominio.reporte_items import ResumenReporteItems
+from app.dominio.reporte_items import ResumenReporteItems, detectar_descuadre_redondeo
 from app.dominio.validacion_prefactura import (
     ResultadoValidacionPrefactura,
     VeredictoPrefactura,
@@ -119,6 +119,18 @@ def generar_excel_items_contrato(resumen: ResumenReporteItems) -> bytes:
         celda = hoja.cell(row=fila_total, column=col)
         celda.fill = RELLENO_TOTAL
         celda.border = BORDE_FINO
+
+    alerta_redondeo = detectar_descuadre_redondeo(resumen)
+    if alerta_redondeo:
+        fila_alerta = fila_total + 1
+        hoja.merge_cells(start_row=fila_alerta, start_column=1, end_row=fila_alerta, end_column=7)
+        c_alerta = hoja.cell(row=fila_alerta, column=1, value=alerta_redondeo)
+        c_alerta.font = Font(bold=True, size=9, color="7A4B00")
+        c_alerta.fill = RELLENO_ALERTA
+        c_alerta.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        hoja.row_dimensions[fila_alerta].height = 28
+        for col in range(1, 8):
+            hoja.cell(row=fila_alerta, column=col).border = BORDE_FINO
     hoja.row_dimensions[fila_total].height = 24
 
     for idx, ancho in enumerate((8, 52, 12, 13, 18, 18, 34), start=1):

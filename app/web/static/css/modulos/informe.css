@@ -590,7 +590,7 @@ legend {
 
 .panel-resumen__pasos {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.55rem;
   min-inline-size: 0;
 }
@@ -775,7 +775,7 @@ legend {
   color: var(--media);
 }
 
-@media (max-width: 70rem) {
+@media (max-width: 48rem) {
   .panel-resumen__pasos {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1515,21 +1515,24 @@ legend {
 
 .boton--subir {
   position: fixed;
-  inset-block-end: 1.25rem;
-  inset-inline-end: 1.25rem;
+  inset-block-end: 1rem;
+  inset-inline-end: 1rem;
   z-index: 20;
-  background: var(--acento-fuerte);
+  background: color-mix(in srgb, var(--acento-fuerte) 92%, transparent);
   border-color: var(--acento-fuerte);
   color: #fff;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  padding: 0.45rem 0.9rem;
-  min-block-size: 2.35rem;
-  box-shadow: 0 8px 20px rgba(21, 51, 66, 0.22);
+  padding: 0.35rem 0.72rem;
+  min-block-size: 2rem;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(21, 51, 66, 0.18);
+  opacity: 0.9;
 }
 
 .boton--subir:hover:not(:disabled) {
   background: var(--acento);
+  opacity: 1;
 }
 
 @media (max-width: 42rem) {
@@ -1666,15 +1669,99 @@ legend {
 }
 
 
-/* Subpestañas del Informe GCCON-F-031 */
-.informe-subtabs {
+/* El índice lateral ya agrupa las 10 secciones del Informe; ocultar la barra duplicada de píldoras */
+#indice-bloques-informe {
+  display: none !important;
+}
+
+/* Disposición con índice lateral compacto de las 10 secciones del Informe */
+.informe-disposicion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block-start: 0.85rem;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.informe-panel-principal {
+  min-inline-size: 0;
+}
+
+.informe-indice-lateral {
+  background: var(--superficie-alterna);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 0.65rem;
+  min-inline-size: 0;
+}
+
+.informe-indice-lateral__cabeza {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  padding: 0.6rem 0;
-  margin: 0.75rem 0 1rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.informe-indice-lateral__titulo {
+  font-size: 0.88rem;
+  color: var(--tinta);
+}
+
+.informe-indice-lateral__toggle {
+  display: inline-flex;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.informe-subtabs {
+  display: none;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding-top: 0.6rem;
+  margin-top: 0.55rem;
+  border-top: 1px solid var(--borde);
   background: transparent;
-  border-block: 1px solid var(--borde);
+}
+
+.informe-indice-lateral--abierto .informe-subtabs {
+  display: flex;
+}
+
+.informe-subtab-grupo {
+  margin: 0.55rem 0 0.15rem;
+  padding-inline: 0.35rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--tinta-suave);
+}
+
+.informe-subtab-grupo:first-child {
+  margin-top: 0.1rem;
+}
+
+@media (min-width: 62rem) {
+  .informe-disposicion {
+    grid-template-columns: 14.5rem minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+
+  .informe-indice-lateral {
+    position: sticky;
+    top: 4.5rem;
+  }
+
+  .informe-indice-lateral__toggle {
+    display: none;
+  }
+
+  .informe-subtabs {
+    display: flex;
+  }
 }
 
 .informe-subtab[data-bloque-tab="bloque-modificacion"] {
@@ -1684,13 +1771,19 @@ legend {
 
 .informe-subtab {
   appearance: none;
-  border: 1px solid var(--borde);
-  background: var(--superficie);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  inline-size: 100%;
+  text-align: start;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--tinta-suave);
-  border-radius: 8px;
-  padding: 0.42rem 0.75rem;
+  border-radius: 7px;
+  padding: 0.42rem 0.55rem;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -1698,7 +1791,8 @@ legend {
 
 .informe-subtab:hover {
   color: var(--tinta);
-  border-color: var(--acento);
+  background: var(--superficie);
+  border-color: var(--borde);
 }
 
 .informe-subtab--activa {
@@ -1709,12 +1803,12 @@ legend {
 
 .informe-subtab__meta {
   display: inline-block;
-  margin-inline-start: 0.35rem;
+  flex: none;
   padding: 0.05rem 0.4rem;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  background: var(--superficie-alterna);
+  background: var(--superficie);
   color: var(--tinta-suave);
 }
 

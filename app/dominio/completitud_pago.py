@@ -13,7 +13,7 @@ from enum import Enum
 from typing import Any
 
 from app.dominio.modelos import Clasificacion, Expediente, InformeSupervision, RegistroPresupuestal
-from app.dominio.normalizacion import clave_rotulo, formatear_pesos, solo_digitos
+from app.dominio.normalizacion import a_decimal, clave_rotulo, formatear_pesos, solo_digitos
 from app.dominio.tramite_pago import (
     DatosActaRecibo,
     DatosComunicacionObligacion,
@@ -81,6 +81,8 @@ class ContextoPago:
     registro: RegistroPresupuestal | None = None
     banco_certificado: str = ""
     cuenta_certificada: str = ""
+    valor_inicial: Decimal | None = None
+    es_pago_unico: bool = False
 
 
 def contexto_del_pago(
@@ -92,11 +94,14 @@ def contexto_del_pago(
     vigente = valor_vigente_contrato(expediente, informe)
     pagado = sum((total_pago_comunicacion(t.comunicacion_obligacion) for t in otros_pagos), _CERO)
     banco, _, cuenta, _ = datos_bancarios_expediente(expediente)
+    valor_inicial = a_decimal(informe.valor_inicial.valor) or expediente.valor_adjudicado
     return ContextoPago(
         saldo_disponible=None if vigente is None else vigente - pagado,
         registro=expediente.registro_presupuestal,
         banco_certificado=banco,
         cuenta_certificada=cuenta,
+        valor_inicial=valor_inicial,
+        es_pago_unico=not otros_pagos,
     )
 
 
@@ -339,6 +344,46 @@ def _revisar_ordenador(tramite: TramitePago, contexto: ContextoPago) -> tuple[Fa
     )
 
 
+def _revisar_pago_sin_adicion(
+    tramite: TramitePago, contexto: ContextoPago, grupos: tuple[str, ...]
+) -> tuple[FaltantePago, ...]:
+    """Avisa si el pago único conserva solo el valor inicial habiendo adición vigente."""
+    if not contexto.es_pago_unico:
+        return ()
+    inicial = contexto.valor_inicial
+    vigente = contexto.saldo_disponible
+    if inicial is None or inicial <= _CERO or vigente is None or vigente <= inicial:
+        return ()
+    com = tramite.comunicacion_obligacion
+    total = total_pago_comunicacion(com)
+    if total != inicial:
+        return ()
+    antes_iva = vigente - com.valor_iva if com.valor_iva < vigente else vigente
+    sugerencias: list[tuple[str, str]] = [
+        ("comunicacion_obligacion.valor_antes_iva", str(antes_iva))
+    ]
+    if "acta_recibo" in grupos:
+        sugerencias.append(("acta_recibo.valor_total", str(vigente)))
+    formatos = tuple(
+        FORMATO_POR_GRUPO[g] for g in ("acta_recibo", "relacion_almacen", "comunicacion_obligacion") if g in grupos
+    )
+    return (
+        FaltantePago(
+            clave="pago_sin_adicion",
+            etiqueta="Valor facturado",
+            estado=EstadoDatoPago.REVISAR,
+            formatos=formatos,
+            destinos=("comunicacion_obligacion.valor_antes_iva",),
+            mensaje=(
+                f"El pago tiene el valor inicial ({formatear_pesos(inicial)}), pero el contrato "
+                f"con adiciones vale {formatear_pesos(vigente)}. Si es factura única, "
+                "actualízalo al total vigente."
+            ),
+            sugerencias=tuple(sugerencias),
+        ),
+    )
+
+
 _ETIQUETA_POR_DESTINO = {
     destino: dato.etiqueta for dato in DATOS_FORMATOS_PAGO for destino in dato.destinos
 }
@@ -390,6 +435,7 @@ def evaluar_completitud(
                     mensaje=mensaje,
                 )
             )
+    faltantes.extend(_revisar_pago_sin_adicion(tramite, contexto, grupos))
     faltantes.extend(_revisar_ordenador(tramite, contexto))
     return CompletitudPago(tuple(faltantes), totales - pendientes, totales)
 

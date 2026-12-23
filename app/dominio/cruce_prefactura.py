@@ -271,6 +271,18 @@ def validar_requisitos_siif(
             detalle=f"Se leyó «{datos.direccion_adquirente}». El instructivo indica Calle 57 N° 8 - 69, Bogotá D.C.",
         ))
 
+    medio_pago = clave_rotulo(datos.medio_pago)
+    if medio_pago and "EFECTIVO" in medio_pago:
+        hallazgos.append(HallazgoPrefactura(
+            codigo="PF-SIIF-04", categoria="siif", severidad=Severidad.MEDIA,
+            certeza=Certeza.VERIFICADO,
+            titulo="El medio de pago figura como efectivo",
+            detalle=(
+                f"Se leyó «{datos.medio_pago}», pero el SENA paga por abono o transferencia "
+                "bancaria. Pide al proveedor corregir este campo antes de emitir o refacturar."
+            ),
+        ))
+
 
 def _agregar_novedad(
     hallazgos: list[HallazgoPrefactura], codigo: str, categoria: str, titulo: str, detalle: str

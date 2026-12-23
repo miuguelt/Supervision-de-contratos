@@ -19,7 +19,7 @@ from app.dominio.modelos import (
     ItemPrecio,
 )
 from app.dominio.modificaciones import buscar_item_por_descripcion
-from app.dominio.normalizacion import a_decimal, clave_rotulo, colapsar_espacios
+from app.dominio.normalizacion import a_decimal, clave_rotulo, colapsar_espacios, formatear_pesos
 
 _CENTAVO = Decimal("0.01")
 
@@ -277,4 +277,25 @@ def consolidar_items_contrato(
         filas=tuple(filas_finales),
         total_calculado=total_calculado.quantize(_CENTAVO),
         items_sin_precio=items_sin_precio,
+    )
+
+
+def detectar_descuadre_redondeo(resumen: ResumenReporteItems) -> str:
+    """Advierte si la suma de ítems difiere del valor vigente del contrato (redondeo)."""
+    if resumen.valor_vigente is None or resumen.items_sin_precio > 0:
+        return ""
+    diferencia = resumen.total_calculado - resumen.valor_vigente
+    if diferencia == Decimal("0"):
+        return ""
+    if diferencia > Decimal("0"):
+        return (
+            f"Alerta de redondeo: la suma de ítems ({formatear_pesos(resumen.total_calculado)}) "
+            f"supera el valor vigente del contrato ({formatear_pesos(resumen.valor_vigente)}) "
+            f"en {formatear_pesos(diferencia)}. Revisa centavos en precios unitarios o pide "
+            "Nota Crédito antes de aprobar la factura en SIIF Nación."
+        )
+    return (
+        f"Alerta de redondeo: la suma de ítems ({formatear_pesos(resumen.total_calculado)}) "
+        f"es inferior al valor vigente del contrato ({formatear_pesos(resumen.valor_vigente)}) "
+        f"en {formatear_pesos(-diferencia)}."
     )

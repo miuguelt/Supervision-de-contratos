@@ -10,7 +10,7 @@ import { conectarEventosPagos } from "./modulos/pago.js";
 import { elemento, estado, leerContratoActivo, mostrarAviso, texto } from "./modulos/estado.js";
 import { pintarHallazgos } from "./modulos/hallazgos.js";
 import { aplicarBorradorCompleto, aplicarModificacionAlInforme, aplicarPeriodoYConstancia, asegurarDetalleModificacion, cargarTramiteModificacion, confirmarObligacionesVisibles, copiarCorreoTramite, descargarAnexo, descargarItemsExcel, exportarExcelModificacion, extraerArchivosExcelModificacion, formalizarModificacionEnContrato, formatearFechaCorta, generarInforme, guardarInforme, importarSolicitudCsvModificacion, limpiarSoportesModificacion, marcarCambiosSinGuardar, marcarObligacionesEventuales, parsearMontoLocal, pintarAvance, pintarDiagnosticoModificacionLocal, pintarGarantias, pintarObligaciones, pintarSeguridadSocial, pintarTablaItemsModificacion, recalcularAvanceLocal, subirSoportesModificacion, sugerirTopeModificacion, verificarBitacoraModificacion } from "./modulos/informe.js";
-import { abrirMenuMovil, abrirModalApp, activarBloqueInforme, activarTabGuia, actualizarBuscadorNavegacion, actualizarSeccionActivaPorScroll, alternarBloquesInforme, alternarSeccion, alternarSubindiceInforme, cargarDatosDeVistaActiva, cerrarBuscadorNavegacion, cerrarMenuMovil, cerrarModalApp, consultaEscritorioMenu, contraerTodasLasSecciones, expandirTodasLasSecciones, inicializarSidebarColapsable, iniciarNuevoContrato, irABloqueInforme, mostrarAvisoMenu, mostrarVista, navegarASeccion, obtenerIndiceResultadoBuscador, resaltarNodoTemporal, resaltarResultadoBuscador, sincronizarAccesibilidadMenu } from "./modulos/navegacion.js";
+import { abrirMenuMovil, abrirModalApp, activarBloqueInforme, activarTabGuia, actualizarBuscadorNavegacion, actualizarSeccionActivaPorScroll, alternarBloquesInforme, alternarMenuCuenta, alternarPopoverBuscador, alternarSeccion, alternarSubindiceInforme, cargarDatosDeVistaActiva, cerrarBuscadorNavegacion, cerrarMenuCuenta, cerrarMenuMovil, cerrarModalApp, cerrarPopoverBuscador, consultaEscritorioMenu, contraerTodasLasSecciones, expandirTodasLasSecciones, inicializarSidebarColapsable, iniciarNuevoContrato, irABloqueInforme, mostrarAvisoMenu, mostrarVista, navegarASeccion, obtenerIndiceResultadoBuscador, resaltarNodoTemporal, resaltarResultadoBuscador, sincronizarAccesibilidadMenu } from "./modulos/navegacion.js";
 import { abrirVisor, actualizarVisor, actualizarZoomImagen, cambiarPestanaVisor, cerrarVisor, copiarAlPortapapeles, ejecutarBusquedaVisor, limpiarBusquedaVisor, moverCoincidenciaVisor, textoCompletoVista, textoDePaginaVista } from "./modulos/visor.js";
 
 function conectarEventos() {
@@ -272,6 +272,54 @@ function conectarEventos() {
   }
   conectarEventosEntrega();
 
+  const btnAbrirBuscador = elemento("boton-abrir-buscador");
+  if (btnAbrirBuscador) {
+    btnAbrirBuscador.addEventListener("click", () => alternarPopoverBuscador());
+  }
+  const btnCuenta = elemento("menu-cuenta-trigger");
+  if (btnCuenta) {
+    btnCuenta.addEventListener("click", () => alternarMenuCuenta());
+  }
+  document.addEventListener("click", (e) => {
+    const buscadorWrap = elemento("buscador-desplegable");
+    if (buscadorWrap && !buscadorWrap.contains(e.target)) {
+      cerrarPopoverBuscador();
+    }
+    const cuentaWrap = elemento("usuario-barra");
+    if (cuentaWrap && !cuentaWrap.contains(e.target)) {
+      cerrarMenuCuenta();
+    }
+    for (const menu of document.querySelectorAll("details.menu-fila[open]")) {
+      if (!menu.contains(e.target)) menu.open = false;
+    }
+  });
+  const btnToggleIndice = elemento("boton-toggle-indice-informe");
+  const asideIndice = elemento("informe-indice-lateral");
+  if (btnToggleIndice && asideIndice) {
+    btnToggleIndice.addEventListener("click", () => {
+      const abierto = asideIndice.classList.toggle("informe-indice-lateral--abierto");
+      btnToggleIndice.setAttribute("aria-expanded", String(abierto));
+    });
+    const subtabs = elemento("informe-subtabs");
+    if (subtabs) {
+      subtabs.addEventListener("click", (e) => {
+        if (e.target.closest(".informe-subtab")) {
+          asideIndice.classList.remove("informe-indice-lateral--abierto");
+          btnToggleIndice.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      alternarPopoverBuscador(true);
+    } else if (e.key === "Escape") {
+      cerrarPopoverBuscador();
+      cerrarMenuCuenta();
+    }
+  });
+
   const buscadorNav = elemento("buscador-navegacion");
   if (buscadorNav) {
     buscadorNav.addEventListener("input", actualizarBuscadorNavegacion);
@@ -289,7 +337,7 @@ function conectarEventos() {
         const objetivo = items[obtenerIndiceResultadoBuscador() >= 0 ? obtenerIndiceResultadoBuscador() : 0];
         if (objetivo) objetivo.click();
       } else if (e.key === "Escape") {
-        cerrarBuscadorNavegacion({ limpiarTexto: true });
+        cerrarBuscadorNavegacion({ limpiarTexto: true, cerrarPanel: true });
       }
     });
   }
@@ -334,7 +382,7 @@ function conectarEventos() {
   const botonSubirInicio = elemento("boton-subir-inicio");
   if (botonSubirInicio) {
     const actualizarBotonSubir = () => {
-      botonSubirInicio.hidden = window.scrollY < 420;
+      botonSubirInicio.hidden = window.scrollY < 900;
     };
     window.addEventListener("scroll", actualizarBotonSubir, { passive: true });
     botonSubirInicio.addEventListener("click", () => {

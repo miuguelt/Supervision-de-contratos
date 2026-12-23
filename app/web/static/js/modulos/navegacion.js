@@ -11,7 +11,7 @@ import { cancelarAutoguardado, marcarCambiosSinGuardar, normalizarTextoSimple } 
 import { cerrarVisor } from "./visor.js";
 
 export const consultaEscritorioMenu =
-  typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 58rem)") : null;
+  typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 68.75rem)") : null;
 
 let temporizadorAvisoMenu = null;
 
@@ -35,7 +35,7 @@ export const MAPA_SECCION_A_VISTA = {
 };
 
 function esVistaEscritorioMenu() {
-  return window.innerWidth >= 928;
+  return window.innerWidth >= 1100;
 }
 
 function aplicarEstadoSidebarColapsada(colapsada) {
@@ -524,7 +524,50 @@ function obtenerIndiceNavegacion() {
   return entradas;
 }
 
-export function cerrarBuscadorNavegacion({ limpiarTexto = false } = {}) {
+export function cerrarPopoverBuscador({ restaurarFoco = false } = {}) {
+  const panel = elemento("panel-buscador-rapido");
+  const boton = elemento("boton-abrir-buscador");
+  if (!panel) return;
+  panel.hidden = true;
+  if (boton) {
+    boton.setAttribute("aria-expanded", "false");
+    if (restaurarFoco) boton.focus({ preventScroll: true });
+  }
+}
+
+export function alternarPopoverBuscador(forzarAbrir) {
+  const panel = elemento("panel-buscador-rapido");
+  const boton = elemento("boton-abrir-buscador");
+  const entrada = elemento("buscador-navegacion");
+  if (!panel) return;
+  const abrir = typeof forzarAbrir === "boolean" ? forzarAbrir : panel.hidden;
+  panel.hidden = !abrir;
+  if (boton) boton.setAttribute("aria-expanded", String(abrir));
+  if (abrir) {
+    cerrarMenuCuenta();
+    if (entrada) entrada.focus({ preventScroll: true });
+  }
+}
+
+export function cerrarMenuCuenta() {
+  const panel = elemento("menu-cuenta-panel");
+  const boton = elemento("menu-cuenta-trigger");
+  if (!panel) return;
+  panel.hidden = true;
+  if (boton) boton.setAttribute("aria-expanded", "false");
+}
+
+export function alternarMenuCuenta(forzarAbrir) {
+  const panel = elemento("menu-cuenta-panel");
+  const boton = elemento("menu-cuenta-trigger");
+  if (!panel) return;
+  const abrir = typeof forzarAbrir === "boolean" ? forzarAbrir : panel.hidden;
+  panel.hidden = !abrir;
+  if (boton) boton.setAttribute("aria-expanded", String(abrir));
+  if (abrir) cerrarPopoverBuscador();
+}
+
+export function cerrarBuscadorNavegacion({ limpiarTexto = false, cerrarPanel = false } = {}) {
   const entrada = elemento("buscador-navegacion");
   const panel = elemento("resultados-buscador-navegacion");
   const btnLimpiar = elemento("limpiar-buscador-navegacion");
@@ -536,6 +579,7 @@ export function cerrarBuscadorNavegacion({ limpiarTexto = false } = {}) {
     panel.replaceChildren();
     panel.hidden = true;
   }
+  if (cerrarPanel) cerrarPopoverBuscador();
 }
 
 export function resaltarResultadoBuscador(indice) {
@@ -598,7 +642,7 @@ export function actualizarBuscadorNavegacion() {
     titulo.textContent = item.titulo;
     boton.append(grupo, titulo);
     boton.addEventListener("click", () => {
-      cerrarBuscadorNavegacion({ limpiarTexto: true });
+      cerrarBuscadorNavegacion({ limpiarTexto: true, cerrarPanel: true });
       item.ir();
     });
     panel.append(boton);

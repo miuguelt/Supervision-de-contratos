@@ -1268,6 +1268,28 @@ def test_leer_poliza_respalda_vigencia_general_y_expediente_real_con_pasada2() -
     assert garantia.amparos[1].valor == Decimal("2063638.60")
 
 
+def test_leer_poliza_tolera_palabras_pegadas_de_rapidocr_en_anexo_1() -> None:
+    from app.servicios.extraccion_ejecucion import leer_poliza_desde_texto
+
+    garantia, total = leer_poliza_desde_texto(
+        "COMPANIAMUNDIALDESEGUROSS.A.\n"
+        "No.POLIZAB-100087722 | No.ANEXO | No.CERTIFICADO | 22345522\n"
+        "TIPODEDOCUMENTO | FECHA DEEXPEDICION 16/12/2026 | SUC.EXPEDIDORA\n"
+        "CUMPLIMIENTO | 00:00 Horas Del 18/11/2026 | 24:00 Horas Del 18/06/2027 | 1.547.710,00\n"
+        "CALIDAD DE LOS ELEMENTOS | 00:00 Horas Del 18/11/2026 | 24:00 Horas Del 18/06/2027 | 3.095.420,00\n"
+        "TOTAL ASEGURADO $ 4.643.130,00\n"
+        "QuelagarantiadeCumplimientocontenidaenlapolizaB-100087722yendoso,1cuyoafianzadoes:GRAN\n"
+    )
+    assert garantia is not None
+    assert garantia.numero_poliza == "B-100087722"
+    assert garantia.anexo == "1"
+    assert garantia.certificado == "22345522"
+    assert garantia.fecha_expedicion == date(2026, 12, 16)
+    assert garantia.amparos[0].valor == Decimal("1547710.00")
+    assert garantia.amparos[1].valor == Decimal("3095420.00")
+    assert total == Decimal("4643130.00")
+
+
 def test_clasificar_documentos_reintenta_alta_precision_en_pdf_escaneado_desconocido(
     tmp_path, monkeypatch
 ) -> None:

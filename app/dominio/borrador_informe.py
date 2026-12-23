@@ -28,7 +28,12 @@ from app.dominio.modelos import (
     InformeSupervision,
     Obligacion,
 )
-from app.dominio.normalizacion import clave_rotulo, fecha_en_palabras, periodo_en_texto
+from app.dominio.normalizacion import (
+    a_decimal,
+    clave_rotulo,
+    fecha_en_palabras,
+    periodo_en_texto,
+)
 
 _RE_OBJETO_TECNICO_QUIMICO = re.compile(
     r"\b(?:MANTENIMIENTO|OBRA|QUIMIC\w*|VEHICULO\w*|AUTOMOTOR|MAQUINARIA|"
@@ -96,9 +101,15 @@ def _borrador_observaciones(expediente: Expediente, informe: InformeSupervision)
 
 
 def _completar_garantias(
-    expediente: Expediente, garantias: tuple[Garantia, ...]
+    expediente: Expediente,
+    garantias: tuple[Garantia, ...],
+    valor_actual: Decimal | None = None,
 ) -> tuple[Garantia, ...]:
-    base = expediente.valor_adjudicado
+    base = (
+        valor_actual
+        if valor_actual is not None and valor_actual > 0
+        else expediente.valor_adjudicado
+    )
     if base is None or base <= 0 or not expediente.garantias_exigidas:
         return garantias
     porcentajes = {
@@ -202,7 +213,11 @@ def completar_borrador(
     return replace(
         informe,
         periodo_informe=periodo,
-        garantias=_completar_garantias(expediente, informe.garantias),
+        garantias=_completar_garantias(
+            expediente,
+            informe.garantias,
+            a_decimal(informe.valor_actual.valor),
+        ),
         obligaciones=_completar_obligaciones(
             expediente, informe.obligaciones, regenerar_borradores=regenerar_borradores
         ),

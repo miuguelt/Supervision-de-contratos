@@ -132,7 +132,10 @@ def _amparos_coinciden(a: Amparo, b: Amparo) -> bool:
 
 
 def _fusionar_amparos(
-    base: tuple[Amparo, ...], adicionales: tuple[Amparo, ...]
+    base: tuple[Amparo, ...],
+    adicionales: tuple[Amparo, ...],
+    *,
+    preferir_nuevo: bool = False,
 ) -> tuple[Amparo, ...]:
     resultado: list[Amparo] = list(base)
     for nuevo in adicionales:
@@ -145,7 +148,9 @@ def _fusionar_amparos(
             continue
         actual = resultado[indice]
         reemplazar_valor = nuevo.valor is not None and (
-            actual.valor is None or actual.resaltado_valor is EstadoResaltado.POR_CONFIRMAR
+            preferir_nuevo
+            or actual.valor is None
+            or actual.resaltado_valor is EstadoResaltado.POR_CONFIRMAR
         )
         valor = nuevo.valor if reemplazar_valor else actual.valor
         resaltado = nuevo.resaltado_valor if reemplazar_valor else actual.resaltado_valor
@@ -156,7 +161,9 @@ def _fusionar_amparos(
         nuevo_valido = (
             nuevo.desde is not None and nuevo.hasta is not None and nuevo.desde < nuevo.hasta
         )
-        if not actual_valido and nuevo_valido:
+        if preferir_nuevo and nuevo_valido:
+            desde, hasta = nuevo.desde, nuevo.hasta
+        elif not actual_valido and nuevo_valido:
             desde, hasta = nuevo.desde, nuevo.hasta
         else:
             desde = actual.desde or nuevo.desde
@@ -233,6 +240,35 @@ def _garantias_coinciden(a: Garantia, b: Garantia) -> bool:
     return bool(aseg_a and aseg_b and _aseguradora_compatible(a.aseguradora, b.aseguradora) and (not nombres_a or not nombres_b))
 
 
+def _numero_anexo(anexo: str) -> int | None:
+    """Devuelve el número entero de un anexo o ``None`` si no es numérico."""
+    limpio = anexo.strip()
+    return int(limpio) if limpio.isdigit() else None
+
+
+def _candidata_mas_reciente(actual: Garantia, candidata: Garantia) -> bool:
+    """Indica si ``candidata`` corresponde a una modificación posterior de la misma póliza."""
+    anexo_act = _numero_anexo(actual.anexo)
+    anexo_cand = _numero_anexo(candidata.anexo)
+    if anexo_cand is not None and anexo_act is not None and anexo_cand != anexo_act:
+        return anexo_cand > anexo_act
+    if (
+        anexo_cand is not None
+        and anexo_cand > 0
+        and anexo_act is None
+        and bool(actual.numero_poliza.strip())
+        and bool(candidata.numero_poliza.strip())
+    ):
+        return True
+    if (
+        anexo_act == anexo_cand
+        and actual.fecha_expedicion is not None
+        and candidata.fecha_expedicion is not None
+    ):
+        return candidata.fecha_expedicion > actual.fecha_expedicion
+    return False
+
+
 def fusionar_garantias(
     base: tuple[Garantia, ...],
     adicionales: tuple[Garantia, ...],
@@ -242,8 +278,11 @@ def fusionar_garantias(
 
     Enriquece ``numero_poliza``, ``certificado``, ``fecha_expedicion``,
     ``fecha_aprobacion`` y ``amparo.valor`` cuando coinciden póliza, título,
-    aseguradora o amparos. Si llega ``fecha_aprobacion_global``, completa las
-    garantías que aún no tengan fecha de aprobación.
+    aseguradora o amparos. Cuando llega un anexo posterior de la misma póliza
+    (p. ej. Anexo 1 frente a Anexo 0), actualiza certificado, anexo, fecha de
+    expedición y montos de los amparos a la versión vigente. Si llega
+    ``fecha_aprobacion_global``, completa las garantías que aún no tengan fecha
+    de aprobación.
     """
     acumuladas: list[Garantia] = []
     for candidata in (*base, *adicionales):
@@ -255,6 +294,7 @@ def fusionar_garantias(
             acumuladas.append(candidata)
             continue
         actual = acumuladas[indice]
+        preferir_nueva = _candidata_mas_reciente(actual, candidata)
         estado_web = (
             actual.estado_verificacion_web
             if actual.estado_verificacion_web == "verificada_portal"
@@ -264,18 +304,40 @@ def fusionar_garantias(
             titulo=actual.titulo or candidata.titulo,
             aseguradora=actual.aseguradora or candidata.aseguradora,
             numero_poliza=actual.numero_poliza or candidata.numero_poliza,
-            certificado=actual.certificado or candidata.certificado,
-            fecha_expedicion=actual.fecha_expedicion or candidata.fecha_expedicion,
+            certificado=(
+                (candidata.certificado or actual.certificado)
+                if preferir_nueva
+                else (actual.certificado or candidata.certificado)
+            ),
+            fecha_expedicion=(
+                (candidata.fecha_expedicion or actual.fecha_expedicion)
+                if preferir_nueva
+                else (actual.fecha_expedicion or candidata.fecha_expedicion)
+            ),
             fecha_aprobacion=actual.fecha_aprobacion or candidata.fecha_aprobacion,
-            amparos=_fusionar_amparos(actual.amparos, candidata.amparos),
-            anexo=actual.anexo or candidata.anexo,
-            codigo_seguridad=_mejor_codigo_seguridad(
-                actual.codigo_seguridad, candidata.codigo_seguridad
+            amparos=_fusionar_amparos(
+                actual.amparos, candidata.amparos, preferir_nuevo=preferir_nueva
+            ),
+            anexo=(
+                (candidata.anexo or actual.anexo)
+                if preferir_nueva
+                else (actual.anexo or candidata.anexo)
+            ),
+            codigo_seguridad=(
+                candidata.codigo_seguridad
+                if preferir_nueva and candidata.codigo_seguridad.strip()
+                else _mejor_codigo_seguridad(
+                    actual.codigo_seguridad, candidata.codigo_seguridad
+                )
             ),
             estado_verificacion_web=estado_web,
             fuente_verificacion=actual.fuente_verificacion or candidata.fuente_verificacion,
             verificacion=actual.verificacion or candidata.verificacion,
-            url_qr=actual.url_qr or candidata.url_qr,
+            url_qr=(
+                (candidata.url_qr or actual.url_qr)
+                if preferir_nueva
+                else (actual.url_qr or candidata.url_qr)
+            ),
             origen_extraccion=_mejor_origen_extraccion(
                 actual.origen_extraccion, candidata.origen_extraccion
             ),

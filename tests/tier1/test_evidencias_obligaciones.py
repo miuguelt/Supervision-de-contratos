@@ -127,6 +127,79 @@ def test_fusionar_garantias_distingue_polizas_diferentes_y_une_por_poliza_o_aseg
     assert mundial[0].numero_poliza == "100087722"
 
 
+def test_fusionar_garantias_prioriza_anexo_mas_reciente_de_la_misma_poliza() -> None:
+    anexo_0 = Garantia(
+        titulo="GARANTÍA ÚNICA DE CUMPLIMIENTO",
+        aseguradora="COMPAÑÍA MUNDIAL DE SEGUROS",
+        numero_poliza="B-100087722",
+        certificado="22340752",
+        anexo="0",
+        fecha_expedicion=date(2026, 11, 19),
+        fecha_aprobacion=date(2026, 11, 20),
+        codigo_seguridad="COD0=",
+        url_qr="https://mundial.example/0",
+        amparos=(
+            Amparo("Cumplimiento", date(2026, 11, 18), date(2027, 6, 18), Decimal("1031819.30")),
+            Amparo("Calidad de los elementos", date(2026, 11, 18), date(2027, 6, 18), Decimal("2063638.60")),
+        ),
+    )
+    anexo_1 = Garantia(
+        titulo="GARANTÍA ÚNICA DE CUMPLIMIENTO",
+        aseguradora="COMPAÑÍA MUNDIAL DE SEGUROS",
+        numero_poliza="B-100087722",
+        certificado="22345522",
+        anexo="1",
+        fecha_expedicion=date(2026, 12, 16),
+        codigo_seguridad="COD1=",
+        url_qr="https://mundial.example/1",
+        amparos=(
+            Amparo("Cumplimiento", date(2026, 11, 18), date(2027, 6, 18), Decimal("1547710.00")),
+            Amparo("Calidad de los elementos", date(2026, 11, 18), date(2027, 6, 18), Decimal("3095420.00")),
+        ),
+    )
+
+    resultado = fusionar_garantias((anexo_0,), (anexo_1,))
+    assert len(resultado) == 1
+    assert resultado[0].anexo == "1"
+    assert resultado[0].certificado == "22345522"
+    assert resultado[0].fecha_expedicion == date(2026, 12, 16)
+    assert resultado[0].fecha_aprobacion == date(2026, 11, 20)
+    assert resultado[0].codigo_seguridad == "COD1="
+    assert resultado[0].url_qr == "https://mundial.example/1"
+    assert resultado[0].amparos[0].valor == Decimal("1547710.00")
+    assert resultado[0].amparos[1].valor == Decimal("3095420.00")
+
+    # Orden inverso: el anexo 0 no pisa al anexo 1 ya guardado.
+    inverso = fusionar_garantias((anexo_1,), (anexo_0,))
+    assert inverso[0].anexo == "1"
+    assert inverso[0].certificado == "22345522"
+    assert inverso[0].amparos[0].valor == Decimal("1547710.00")
+
+    # Anexo numérico mayor a 0 también actualiza una póliza sin anexo.
+    sin_anexo = Garantia(
+        titulo="GARANTÍA ÚNICA",
+        aseguradora="COMPAÑÍA MUNDIAL DE SEGUROS",
+        numero_poliza="B-100087722",
+        certificado="22340752",
+        anexo="",
+    )
+    desde_vacio = fusionar_garantias((sin_anexo,), (anexo_1,))
+    assert desde_vacio[0].anexo == "1"
+    assert desde_vacio[0].certificado == "22345522"
+
+    # Mismo anexo: gana la fecha de expedición más reciente.
+    anexo_1_posterior = Garantia(
+        titulo="GARANTÍA ÚNICA",
+        aseguradora="COMPAÑÍA MUNDIAL DE SEGUROS",
+        numero_poliza="B-100087722",
+        certificado="22345599",
+        anexo="1",
+        fecha_expedicion=date(2026, 12, 18),
+    )
+    por_fecha = fusionar_garantias((anexo_1,), (anexo_1_posterior,))
+    assert por_fecha[0].certificado == "22345599"
+
+
 def test_clave_amparo_canonica_y_fusion_de_sinonimos_y_origenes() -> None:
     assert clave_amparo_canonica("  ") == ""
     assert clave_amparo_canonica("Responsabilidad civil extracontractual") == "RESPONSABILIDAD CIVIL EXTRACONTRACTUAL"

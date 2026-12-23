@@ -638,3 +638,29 @@ def test_requisitos_siif_errores_y_advertencias() -> None:
         h.codigo == "PF-SIIF-01" and "correo" in h.titulo.lower()
         for h in res_sin_correo.hallazgos
     )
+
+
+def test_alerta_medio_pago_efectivo() -> None:
+    exp = _expediente_base()
+    datos = DatosPrefactura(
+        numero_prefactura="PF-EF",
+        nit_emisor="900111222-3",
+        nit_adquirente="899999034-1",
+        referencia_contrato="CO1.PCCNTR.5555",
+        cadena_observaciones_siif="#$36-02-00-068-954610;CO1.PCCNTR.5555;sup@sena.edu.co#$",
+        correo_adquirente="siifnacion.facturaelectronica@minhacienda.gov.co",
+        direccion_adquirente="CL 57 8 69",
+        medio_pago="Efectivo - Efectivo",
+        items=(),
+    )
+    res = validar_prefactura(
+        identificador="pf-ef",
+        datos=datos,
+        expediente=exp,
+        informe=None,
+        bitacora=None,
+        gestion_pagos=None,
+        verificacion_entrega=None,
+        ahora=_ahora(),
+    )
+    assert any(h.codigo == "PF-SIIF-04" and "efectivo" in h.titulo.lower() for h in res.hallazgos)

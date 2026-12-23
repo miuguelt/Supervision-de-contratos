@@ -14,6 +14,7 @@ from app.adaptadores.extractores import leer_documento
 from app.adaptadores.serializacion import a_dict
 from app.dominio.evidencias_obligaciones import enriquecer_obligaciones, fusionar_garantias
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
+from app.dominio.tramite_pago import valor_vigente_contrato
 from app.dominio.verificacion_polizas import (
     CATALOGO_PORTALES_POLIZA,
     aplicar_verificacion_poliza,
@@ -204,7 +205,7 @@ def crear_router_garantias(
             fusionada = fusionar_garantias((garantia,), (candidata,))[0]
             actualizada = validar_extraccion_poliza(
                 fusionada,
-                valor_contrato=guardado.expediente.valor_adjudicado,
+                valor_contrato=valor_vigente_contrato(guardado.expediente, informe),
                 garantias_exigidas=guardado.expediente.garantias_exigidas,
                 total_declarado=total_declarado,
             )
