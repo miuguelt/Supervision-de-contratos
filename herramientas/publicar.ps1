@@ -1,10 +1,11 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Publica los commits pendientes: rama, pull request y fusión automática.
+  Lleva los commits pendientes a un pull request, para revisarlos antes de main.
 .DESCRIPTION
-  GitHub corre las pruebas y fusiona en main solo si pasan. No hace falta esperar frente
-  al equipo. Lo que no esté en un commit no se publica, y nunca se fuerza una subida.
+  Es opcional: para cambios corrientes basta el push directo a main. Úselo en cambios
+  grandes o riesgosos y fusione en GitHub cuando ci-ok esté en verde. No fusiona solo:
+  main no está protegida, así que GitHub no esperaría las pruebas. Nunca fuerza una subida.
 .EXAMPLE
   ./herramientas/publicar.ps1
 .EXAMPLE
@@ -15,8 +16,6 @@
 [CmdletBinding()]
 param(
   [string]$Titulo = '',
-  # Abre el pull request sin activar la fusión automática.
-  [switch]$SinFusionar,
   [switch]$Actualizar
 )
 
@@ -64,8 +63,5 @@ if (-not $url) {
   $cuerpo = ($pendientes | ForEach-Object { "- $_" }) -join "`n"
   $url = Invoke-Paso 'La rama subió, pero no se pudo abrir el pull request.' { gh pr create --base main --head $rama --title $Titulo --body $cuerpo }
 }
-if (-not $SinFusionar) {
-  Invoke-Paso 'El pull request quedó abierto, pero sin fusión automática. Actívela en GitHub.' { gh pr merge $url --auto --merge }
-  Write-Host 'GitHub fusionará solo si todas las pruebas pasan.' -ForegroundColor Green
-}
 Write-Host "Pull request: $url"
+Write-Host 'Fusiónelo en GitHub cuando ci-ok esté en verde.' -ForegroundColor Green
