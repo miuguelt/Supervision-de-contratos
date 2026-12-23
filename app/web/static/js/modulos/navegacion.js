@@ -4,7 +4,7 @@ import { pintarFuentes } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
 import { actualizarCopilotoContrato, actualizarResumenMenu, construirBloquesInformeResumen, pintarContratos } from "./dashboard.js";
 import { cargarEntrega, pintarEntrega } from "./entrega.js";
-import { cargarPagos } from "./pago.js";
+import { abrirFormatoPago, cargarPagos } from "./pago.js";
 import { BLOQUES_INFORME_IDS, ROTULOS_GENERALES, elemento, estado, mostrarAviso, recordarContratoActivo } from "./estado.js";
 import { pintarHallazgos } from "./hallazgos.js";
 import { cancelarAutoguardado, marcarCambiosSinGuardar, normalizarTextoSimple } from "./informe.js";
@@ -439,6 +439,45 @@ function obtenerIndiceNavegacion() {
       titulo: "4. Informe de supervisión GCCON-F-031",
       palabras: "informe word gccon f 031 borrador generar guardar",
       ir: () => navegarASeccion("seccion-informe"),
+    });
+    entradas.push({
+      grupo: "Sección",
+      titulo: "5. Recibir bienes y entregas",
+      palabras: "entrega bienes recibida remision almacen verificar paso 5",
+      ir: () => navegarASeccion("seccion-entrega"),
+    });
+    entradas.push({
+      grupo: "Sección",
+      titulo: "6. Tramitar pago y formatos SENA",
+      palabras: "pago siif facturas formatos sena tramite paso 6",
+      ir: () => navegarASeccion("seccion-pago"),
+    });
+    entradas.push({
+      grupo: "Formato SENA",
+      titulo: "Formato GIL-F-010 · Acta de recibo a satisfacción de bienes (.xlsx)",
+      palabras: "gil f 010 acta recibo satisfaccion bienes almacen excel formato pago",
+      ir: () => {
+        mostrarVista("vista-pago");
+        abrirFormatoPago("gil-f-010");
+      },
+    });
+    entradas.push({
+      grupo: "Formato SENA",
+      titulo: "Formato GRF-F-087 · Relación de entradas de almacén (.xlsx)",
+      palabras: "grf f 087 relacion notas entrada almacen excel formato pago",
+      ir: () => {
+        mostrarVista("vista-pago");
+        abrirFormatoPago("grf-f-087");
+      },
+    });
+    entradas.push({
+      grupo: "Formato SENA",
+      titulo: "Formato GRF-F-089 · Comunicación interna registro de obligación (.docx)",
+      palabras: "grf f 089 comunicacion interna registro obligacion word formato pago",
+      ir: () => {
+        mostrarVista("vista-pago");
+        abrirFormatoPago("grf-f-089");
+      },
     });
     for (const bloque of construirBloquesInformeResumen()) {
       entradas.push({

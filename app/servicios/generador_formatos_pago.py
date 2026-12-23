@@ -23,7 +23,6 @@ from pypdf import PdfReader, PdfWriter
 from app.adaptadores.documento_docx import (
     celdas_unicas,
     escribir_celda,
-    escribir_parrafo,
 )
 from app.adaptadores.documento_xlsx import fecha_a_serial_excel, parchear_hoja_xlsx
 from app.dominio.modelos import Clasificacion
@@ -294,6 +293,37 @@ def _llenar_tabla_rp(tabla, datos: DatosComunicacionObligacion) -> None:
         escribir_celda(celdas_total[1], formatear_pesos(total_valor))
 
 
+def _escribir_parrafo_segmentado(
+    parrafo, segmentos: Sequence[tuple[str, bool]]
+) -> None:
+    """Reescribe un párrafo aplicando negrilla o texto regular por segmento.
+
+    Conserva el nombre de fuente y el tamaño del primer run existente (si lo hay).
+    """
+    nombre_fuente = None
+    tamano_fuente = None
+    for run_prev in parrafo.runs:
+        if run_prev.font.name is not None and nombre_fuente is None:
+            nombre_fuente = run_prev.font.name
+        if run_prev.font.size is not None and tamano_fuente is None:
+            tamano_fuente = run_prev.font.size
+        if nombre_fuente is not None and tamano_fuente is not None:
+            break
+
+    elemento_p = parrafo._p
+    for hijo in list(elemento_p):
+        if hijo.tag != qn("w:pPr"):
+            elemento_p.remove(hijo)
+
+    for texto, es_negrilla in segmentos:
+        run = parrafo.add_run(texto)
+        run.bold = es_negrilla
+        if nombre_fuente is not None:
+            run.font.name = nombre_fuente
+        if tamano_fuente is not None:
+            run.font.size = tamano_fuente
+
+
 def generar_grf_f_089(
     datos: DatosComunicacionObligacion,
     ruta_salida: str,
@@ -304,52 +334,107 @@ def generar_grf_f_089(
     _marcar_clasificacion_grf089(documento, datos.clasificacion)
 
     total = total_pago_comunicacion(datos)
-    reemplazos = {
-        "{{PARA}}": datos.para or "POR DILIGENCIAR",
-        "{{DE}}": f"{datos.ordenador_gasto} – {datos.cargo_ordenador}".strip(" –")
-        or "POR DILIGENCIAR",
-        "{{ASUNTO}}": (
-            f"Pago contrato No. {datos.numero_contrato or 'POR DILIGENCIAR'}, "
-            f"No. Factura {datos.numero_factura or 'POR DILIGENCIAR'} "
-            f"Valor total {formatear_pesos(total)}."
+    para = datos.para or "POR DILIGENCIAR"
+    de = (
+        f"{datos.ordenador_gasto} – {datos.cargo_ordenador}".strip(" –")
+        or "POR DILIGENCIAR"
+    )
+    asunto = (
+        f"Pago contrato No. {datos.numero_contrato or 'POR DILIGENCIAR'}, "
+        f"No. Factura {datos.numero_factura or 'POR DILIGENCIAR'} "
+        f"Valor total {formatear_pesos(total)}."
+    )
+    objeto = datos.objeto or "POR DILIGENCIAR"
+    proveedor = datos.proveedor or "POR DILIGENCIAR"
+    nit = datos.nit_cedula or "POR DILIGENCIAR"
+    tipo_doc = datos.tipo_documento_contractual or (
+        f"Contrato No. {datos.numero_contrato}"
+        if datos.numero_contrato
+        else "POR DILIGENCIAR"
+    )
+    concepto = datos.concepto_pago or (
+        f"Pago Contrato No. {datos.numero_contrato}, Factura No. {datos.numero_factura}"
+        if datos.numero_contrato or datos.numero_factura
+        else "POR DILIGENCIAR"
+    )
+    val_antes_iva = (
+        formatear_pesos(datos.valor_antes_iva)
+        if datos.valor_antes_iva is not None
+        else "POR DILIGENCIAR"
+    )
+    val_iva = formatear_pesos(datos.valor_iva)
+    val_nc = formatear_pesos(datos.valor_notas_credito)
+    val_nd = formatear_pesos(datos.valor_notas_debito)
+    val_total = formatear_pesos(total)
+    num_rp = datos.numero_rp or "POR DILIGENCIAR"
+    anio_rp = datos.anio_rp or "POR DILIGENCIAR"
+    uso = datos.uso_presupuestal or "POR DILIGENCIAR"
+    tipo_cuenta = datos.tipo_cuenta or "POR DILIGENCIAR"
+    numero_cuenta = datos.numero_cuenta or "POR DILIGENCIAR"
+    banco = datos.banco or "POR DILIGENCIAR"
+
+    mapeo_segmentado: tuple[tuple[str, list[tuple[str, bool]]], ...] = (
+        ("{{PARA}}", [("PARA:  ", True), (para, False)]),
+        ("{{DE}}", [("DE:       ", True), (de, False)]),
+        ("{{ASUNTO}}", [("ASUNTO: ", True), (asunto, False)]),
+        ("{{OBJETO}}", [("Objeto: ", True), (objeto, False)]),
+        (
+            "{{TIPO_DOCUMENTO}}",
+            [("TIPO DE DOCUMENTO CONTRACTUAL: ", True), (tipo_doc, False)],
         ),
-        "{{OBJETO}}": datos.objeto or "POR DILIGENCIAR",
-        "{{PROVEEDOR}}": datos.proveedor or "POR DILIGENCIAR",
-        "{{NIT}}": datos.nit_cedula or "POR DILIGENCIAR",
-        "{{TIPO_DOCUMENTO}}": datos.tipo_documento_contractual
-        or (f"Contrato No. {datos.numero_contrato}" if datos.numero_contrato else "POR DILIGENCIAR"),
-        "{{CONCEPTO_PAGO}}": datos.concepto_pago
-        or (
-            f"Pago Contrato No. {datos.numero_contrato}, Factura No. {datos.numero_factura}"
-            if datos.numero_contrato or datos.numero_factura
-            else "POR DILIGENCIAR"
+        ("{{CONCEPTO_PAGO}}", [("CONCEPTO DEL PAGO: ", True), (concepto, False)]),
+        ("{{VALOR_ANTES_IVA}}", [("Valor antes de IVA\t\t", True), (val_antes_iva, False)]),
+        ("{{VALOR_IVA}}", [("Valor del IVA\t\t", True), (val_iva, False)]),
+        (
+            "{{VALOR_NOTAS_CREDITO}}",
+            [("Valor Total Notas Crédito\t", True), (val_nc, False)],
         ),
-        "{{VALOR_ANTES_IVA}}": (
-            formatear_pesos(datos.valor_antes_iva)
-            if datos.valor_antes_iva is not None
-            else "POR DILIGENCIAR"
+        (
+            "{{VALOR_NOTAS_DEBITO}}",
+            [("Valor total Notas Debito\t", True), (val_nd, False)],
         ),
-        "{{VALOR_IVA}}": formatear_pesos(datos.valor_iva),
-        "{{VALOR_NOTAS_CREDITO}}": formatear_pesos(datos.valor_notas_credito),
-        "{{VALOR_NOTAS_DEBITO}}": formatear_pesos(datos.valor_notas_debito),
-        "{{VALOR_TOTAL_PAGO}}": formatear_pesos(total),
-        "{{NUMERO_RP}}": datos.numero_rp or "POR DILIGENCIAR",
-        "{{ANIO_RP}}": datos.anio_rp or "POR DILIGENCIAR",
-        "{{USO_PRESUPUESTAL}}": datos.uso_presupuestal or "POR DILIGENCIAR",
-        "{{TIPO_CUENTA}}": datos.tipo_cuenta or "POR DILIGENCIAR",
-        "{{NUMERO_CUENTA}}": datos.numero_cuenta or "POR DILIGENCIAR",
-        "{{BANCO}}": datos.banco or "POR DILIGENCIAR",
-    }
+        ("{{VALOR_TOTAL_PAGO}}", [("Valor total Pago\t\t", True), (val_total, False)]),
+        (
+            "{{NUMERO_RP}}",
+            [("TABLA No. 1 ", True), (f"Registro presupuestal {num_rp} de {anio_rp}", False)],
+        ),
+        ("{{USO_PRESUPUESTAL}}", [("USO PRESUPUESTAL: ", True), (uso, False)]),
+        (
+            "{{TIPO_CUENTA}}",
+            [
+                (
+                    f"El giro de los recursos debe realizarse a la cuenta {tipo_cuenta} "
+                    f"No. {numero_cuenta} del Banco {banco}, "
+                    f"a nombre de {proveedor} NIT: {nit}.",
+                    False,
+                )
+            ],
+        ),
+    )
 
     for parrafo in documento.paragraphs:
         texto = parrafo.text
         if "{{" not in texto:
             continue
-        nuevo = texto
-        for marca, valor in reemplazos.items():
-            if marca in nuevo:
-                nuevo = nuevo.replace(marca, valor)
-        escribir_parrafo(parrafo, nuevo)
+        if (
+            texto.strip().startswith("NOMBRE DE LA PERSONA")
+            and "{{PROVEEDOR}}" in texto
+            and "{{NIT}}" in texto
+        ):
+            _escribir_parrafo_segmentado(
+                parrafo,
+                [
+                    ("NOMBRE DE LA PERSONA JURIDICA O NATURAL: ", True),
+                    (proveedor, False),
+                    ("  NIT: ", True),
+                    (nit, False),
+                ],
+            )
+            continue
+        for marca, segmentos in mapeo_segmentado:
+            if marca in texto:
+                _escribir_parrafo_segmentado(parrafo, segmentos)
+                break
 
     if len(documento.tables) >= 2:
         _llenar_tabla_rp(documento.tables[1], datos)

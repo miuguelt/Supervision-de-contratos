@@ -1,3 +1,8 @@
 # Activos binarios/ofimáticos públicos autorizados para el funcionamiento de la aplicación.
 # La plantilla oficial GCCON-F-031 es un formato institucional vacío (sin datos personales).
 plantillas/GCCON-F-031-informe-supervision.docx
+# Formatos oficiales vacíos del trámite de pago. La aplicación los necesita para generar los
+# documentos: sin ellos en Git, la imagen de producción se construye incompleta.
+plantillas/GIL-F-010-acta-recibo-bienes.xlsx
+plantillas/GRF-F-087-relacion-entradas-almacen.xlsx
+plantillas/GRF-F-089-comunicacion-registro-obligacion.docx

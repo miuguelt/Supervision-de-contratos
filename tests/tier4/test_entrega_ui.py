@@ -8,6 +8,8 @@ import pytest
 from PIL import Image
 from pypdf import PdfReader
 
+from tests.conftest import exigir_expediente_de_muestra
+
 pytestmark = pytest.mark.tier4
 
 
@@ -21,6 +23,7 @@ def _crear_png_temporal(tmp_path, nombre: str = "evidencia.png") -> str:
 
 def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_path) -> None:
     # 1. Analizar el ejemplo real para poblar los ítems del contrato
+    exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
     pagina.click("#boton-ejemplo")
@@ -242,6 +245,7 @@ def test_entrega_supervisor_y_enlace_publico_en_interfaz(pagina, servidor, tmp_p
 
 def test_entrega_movil_camara_multifoto_parciales_firma_y_reporte(pagina, servidor, tmp_path) -> None:
     # 1. Analizar ejemplo y activar enlace público
+    exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
     pagina.click("#boton-ejemplo")
@@ -386,6 +390,7 @@ def test_entrega_movil_responsividad_tira_previa_galeria_y_respaldo_camara(
     pagina, servidor, tmp_path
 ) -> None:
     # 1. Analizar ejemplo y activar enlace público
+    exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
     pagina.click("#boton-ejemplo")
@@ -562,6 +567,7 @@ def test_la_descripcion_de_cada_elemento_es_prosa_y_no_encabezado(pagina, servid
     cifras baja a dos columnas en tarjetas angostas. En ningún caso el encabezado
     puede contener el párrafo completo.
     """
+    exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
     pagina.wait_for_selector("#vista-cargar:not([hidden])", timeout=10000)
     pagina.click("#boton-ejemplo")

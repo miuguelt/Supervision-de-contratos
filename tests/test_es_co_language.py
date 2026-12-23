@@ -1,6 +1,6 @@
 """
 tests/test_es_co_language.py
-# Managed by DevBrain es-CO Language Gate v1.0
+# Managed by DevBrain es-CO Language Gate v1.0, con el léxico vigente y copia para CI.
 
 Validador nativo de español de Colombia (es-CO) para pytest.
 Políticas canónicas 5.0.1 y 7.3 de DevBrain (.antigravityrules).
@@ -98,40 +98,68 @@ def is_term_excepted(term: str, line: str, start_idx: int, exceptions: list, rel
             return True
     return False
 
+LEXICO_VERSIONADO = Path(__file__).resolve().parent / "fixtures" / "es-co-lexicon.json"
+
+
+def compilar_terminos(terms: list) -> list:
+    """Compila cada término. Uno ilegible falla: antes se descartaba y no se revisaba nada."""
+    compilados = []
+    for item in terms:
+        # El léxico usa clases Unicode de .NET; en Python «\\w» ya las cubre dentro de [].
+        patron = item["pattern"].replace(r"\p{L}\p{N}_", r"\w")
+        nombre = item.get("term") or item["pattern"]
+        compilados.append((nombre, re.compile(patron, re.IGNORECASE), item.get("replacement", "")))
+    return compilados
+
+
+def ocultar_frases(line: str, phrases: list) -> str:
+    """Tapa las expresiones oficiales permitidas sin correr las posiciones de la línea."""
+    for phrase in phrases:
+        line = re.sub(re.escape(phrase), lambda m: " " * len(m.group(0)), line, flags=re.IGNORECASE)
+    return line
+
+
+def test_el_lexico_detecta_lo_prohibido_y_respeta_lo_permitido():
+    lexicon = json.loads(LEXICO_VERSIONADO.read_text(encoding="utf-8"))
+    terminos = compilar_terminos(lexicon["terms"])
+    frases = [p for a in lexicon["allowed_phrases"] for p in a["phrases"]]
+
+    def detecta(texto: str) -> bool:
+        return any(rgx.search(ocultar_frases(texto, frases)) for _, rgx, _ in terminos)
+
+    assert len(terminos) == len(lexicon["terms"])
+    assert detecta("Encienda el ordenador")
+    assert detecta("Entregue el dossier")
+    assert not detecta("Firma del ordenador del gasto")
+
+
+def test_la_copia_del_lexico_esta_al_dia():
+    import pytest
+
+    original = find_lexicon_file(find_project_root(Path(__file__).resolve().parent))
+    if original is None:
+        pytest.skip("El léxico de DevBrain solo existe en el equipo de desarrollo.")
+    vigente = json.loads(original.read_text(encoding="utf-8"))
+    copia = json.loads(LEXICO_VERSIONADO.read_text(encoding="utf-8"))
+    for clave in ("terms", "allowlist", "allowed_phrases"):
+        assert copia[clave] == vigente[clave], f"Actualice «{clave}» en {LEXICO_VERSIONADO.name}"
+
+
 def test_es_co_language_compliance():
     test_dir = Path(__file__).resolve().parent
     project_root = find_project_root(test_dir)
     lexicon_path = find_lexicon_file(project_root)
     
-    if lexicon_path and lexicon_path.is_file():
-        with open(lexicon_path, "r", encoding="utf-8") as f:
-            lexicon = json.load(f)
-        terms = lexicon.get("terms", [])
-        allowlist = {t.get("term", "").strip().lower() for t in lexicon.get("allowlist", [])}
-        exclude_paths = lexicon.get("scan", {}).get("exclude_paths", [])
-        for f in lexicon.get("scan", {}).get("exclude_files", []):
-            EXCLUDE_FILES.add(f)
-        exceptions = lexicon.get("known_exceptions", [])
-    else:
-        terms = [
-            {"term": "ordenador", "pattern": r"\bordenador(es)?\b", "replacement": "computador"},
-            {"term": "coche", "pattern": r"\bcoche(s)?\b", "replacement": "carro / vehículo"},
-            {"term": "computadora", "pattern": r"\bcomputadora(s)?\b", "replacement": "computador"},
-            {"term": "ratón", "pattern": r"\brat[oó]n(es)?\b", "replacement": "mouse"},
-            {"term": "fichero", "pattern": r"\bfichero(s)?\b", "replacement": "archivo"},
-            {"term": "pulsar", "pattern": r"\bpulsar\b|\bpulse\b|\bpulsa\b", "replacement": "hacer clic / presionar"},
-            {"term": "dossier", "pattern": r"\bdossier(s)?\b", "replacement": "Portafolio de Evidencias"},
-        ]
-        allowlist = set()
-        exclude_paths = []
-        exceptions = []
+    lexicon = json.loads((lexicon_path or LEXICO_VERSIONADO).read_text(encoding="utf-8"))
+    terms = lexicon.get("terms", [])
+    allowlist = {t.get("term", "").strip().lower() for t in lexicon.get("allowlist", [])}
+    exclude_paths = lexicon.get("scan", {}).get("exclude_paths", [])
+    excluded_files = EXCLUDE_FILES | set(lexicon.get("scan", {}).get("exclude_files", []))
+    exceptions = lexicon.get("known_exceptions", [])
+    phrases = [p for a in lexicon.get("allowed_phrases", []) for p in a.get("phrases", [])]
 
-    compiled_terms = []
-    for item in terms:
-        try:
-            compiled_terms.append((item["term"], re.compile(item["pattern"], re.IGNORECASE), item.get("replacement", "")))
-        except Exception:
-            continue
+    compiled_terms = compilar_terminos(terms)
+    assert compiled_terms, "El léxico no dejó ningún término por revisar."
 
     locale_pattern = re.compile(r"['\"]es-ES['\"]", re.IGNORECASE)
     violations = []
@@ -142,7 +170,7 @@ def test_es_co_language_compliance():
             continue
 
         for file in files:
-            if file in EXCLUDE_FILES or file.startswith("test_") or file.endswith(("_test.py", ".test.ts", ".test.js")):
+            if file in excluded_files or file.startswith("test_") or file.endswith(("_test.py", ".test.ts", ".test.js")):
                 continue
             ext = Path(file).suffix.lower()
             if ext not in AUDIT_EXTENSIONS:
@@ -166,6 +194,7 @@ def test_es_co_language_compliance():
             # Regla 7.3: Léxico
             lines = content.splitlines()
             for line_idx, line in enumerate(lines, 1):
+                line = ocultar_frases(line, phrases)
                 for term_name, rgx, replacement in compiled_terms:
                     for m in rgx.finditer(line):
                         matched = m.group(0).strip().lower()

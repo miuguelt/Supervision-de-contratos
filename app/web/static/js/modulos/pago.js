@@ -255,6 +255,108 @@ function abrirModalAdicionDesdePago(valor, nombre) {
   irABloqueInforme("bloque-modificacion", "#boton-mod-formalizar");
 }
 
+const MAPA_FORMATO_A_HITO = {
+  "gil-f-010": { hito: "ingreso_almacen", selector: "#bloque-gil-f-010" },
+  "grf-f-087": { hito: "paquetes_secop", selector: "#bloque-grf-f-087" },
+  "grf-f-089": { hito: "comunicacion_obligacion", selector: "#bloque-grf-f-089" },
+};
+
+function urlDescargaFormato(clave, pagoId, codigo) {
+  return `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}/formato/${codigo}`;
+}
+
+async function descargarFormatoSincronizado(codigo) {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return;
+  await guardarPagoActual({ silencioso: true });
+  const enlace = document.createElement("a");
+  enlace.href = urlDescargaFormato(clave, resumen.tramite.identificador, codigo);
+  enlace.download = "";
+  enlace.rel = "noopener";
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+}
+
+export function abrirFormatoPago(codigo) {
+  const destino = MAPA_FORMATO_A_HITO[codigo];
+  if (!destino) return;
+  hitoActivo = destino.hito;
+  pintarPagos();
+  requestAnimationFrame(() => {
+    const bloque = document.querySelector(destino.selector);
+    if (bloque) bloque.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
+function renderizarPanelFormatosOficiales(resumen, clave) {
+  const { tramite, pendientes = {} } = resumen;
+  const esServicios = tramite.naturaleza === "servicios";
+  const formatos = [
+    {
+      codigo: "gil-f-010",
+      titulo: "GIL-F-010",
+      descripcion: "Acta de recibo a satisfacción de bienes",
+      extension: ".xlsx",
+      pendientes: (pendientes.gil_f_010 || []).length,
+      noAplica: esServicios,
+    },
+    {
+      codigo: "grf-f-087",
+      titulo: "GRF-F-087",
+      descripcion: "Relación de entradas de almacén para pago",
+      extension: ".xlsx",
+      pendientes: (pendientes.grf_f_087 || []).length,
+      noAplica: esServicios,
+    },
+    {
+      codigo: "grf-f-089",
+      titulo: "GRF-F-089",
+      descripcion: "Comunicación interna para registro de obligación",
+      extension: ".docx",
+      pendientes: (pendientes.grf_f_089 || []).length,
+      noAplica: false,
+    },
+  ];
+  const tarjetas = formatos
+    .map((f) => {
+      let claseBadge = "pago-estado-badge--ok";
+      let textoBadge = "Listo";
+      if (f.noAplica) {
+        claseBadge = "pago-estado-badge--alerta";
+        textoBadge = "No aplica (servicios)";
+      } else if (f.pendientes > 0) {
+        claseBadge = "pago-estado-badge--alerta";
+        textoBadge = `${f.pendientes} ${f.pendientes === 1 ? "pendiente" : "pendientes"}`;
+      }
+      const url = urlDescargaFormato(clave, tramite.identificador, f.codigo);
+      return `
+        <article class="pago-formato-tarjeta">
+          <div class="pago-formato-tarjeta__cabeza">
+            <strong>${escaparHtml(f.titulo)}</strong>
+            <span class="pago-estado-badge ${claseBadge}">${escaparHtml(textoBadge)}</span>
+          </div>
+          <p class="prosa">${escaparHtml(f.descripcion)} (${escaparHtml(f.extension)})</p>
+          <div class="acciones">
+            <button type="button" class="boton boton--compacto" data-ir-formato="${escaparHtml(f.codigo)}">Editar</button>
+            <a class="boton boton--principal boton--compacto" href="${url}" data-descarga-directa="${escaparHtml(f.codigo)}">Descargar ${escaparHtml(f.extension)}</a>
+          </div>
+        </article>`;
+    })
+    .join("");
+  return `
+    <section class="tarjeta pago-formatos-panel region-prosa" id="pago-formatos-oficiales" aria-label="Formatos oficiales SENA del pago">
+      <div class="tarjeta__cabeza">
+        <div class="tarjeta__titulo-grupo">
+          <h3>Formatos oficiales SENA de este pago</h3>
+        </div>
+      </div>
+      <p class="prosa">Conservan el diseño, las fórmulas y los encabezados institucionales originales.</p>
+      <div class="pago-formatos-grid">${tarjetas}</div>
+    </section>`;
+}
+
 function renderizarSaldoAcumulado(saldo, modPendiente = null) {
   if (!saldo) return "";
   const clase = saldo.excede_valor_vigente ? "pago-saldo--alerta" : "";
@@ -748,6 +850,7 @@ export function pintarPagos() {
       <section class="tarjeta pago-vacio">
         <h2>Inicia tu trámite de pago paso a paso</h2>
         <p class="prosa">Este contrato todavía no tiene trámites de pago creados. Se sugiere naturaleza <strong>${escaparHtml(datosPagos.naturaleza_sugerida)}</strong>.</p>
+        <p class="prosa">Al iniciar el trámite se habilitan de inmediato los tres formatos oficiales originales: <strong>GIL-F-010 (.xlsx)</strong>, <strong>GRF-F-087 (.xlsx)</strong> y <strong>GRF-F-089 (.docx)</strong>.</p>
         <div class="acciones" style="justify-content:center;">
           <button type="button" class="boton boton--principal" data-accion-pago="nuevo">+ Iniciar primer trámite de pago</button>
         </div>
@@ -830,6 +933,7 @@ export function pintarPagos() {
       </details>
     </section>
     ${saldoHtml}
+    ${renderizarPanelFormatosOficiales(resumen, claveActual)}
     <nav class="pago-hitos-nav" aria-label="Pasos del trámite de pago">${navHitos}</nav>
     ${renderizarContenidoHito(resumen, guiaActiva, prefacturaHtml)}
     <details class="pago-guia-contextual pago-config-detalle" style="margin-top:0.85rem;">
@@ -927,8 +1031,19 @@ export function conectarEventosPagos() {
   });
 
   contenedor.addEventListener("click", (ev) => {
+    const enlaceDescarga = ev.target.closest("a[data-descarga-directa], a[data-descarga-formato]");
+    if (enlaceDescarga) {
+      ev.preventDefault();
+      const codigo = enlaceDescarga.dataset.descargaDirecta || enlaceDescarga.dataset.descargaFormato;
+      if (codigo) descargarFormatoSincronizado(codigo);
+      return;
+    }
     const btn = ev.target.closest("button");
     if (!btn) return;
+    if (btn.dataset.irFormato) {
+      abrirFormatoPago(btn.dataset.irFormato);
+      return;
+    }
     if (btn.dataset.pfAccion || btn.dataset.pfSeleccionar || btn.dataset.pfEliminarItem !== undefined) {
       const ctxPref = Object.assign({}, datosPagos || {}, {
         tramiteActivoId: pagoActivoId,

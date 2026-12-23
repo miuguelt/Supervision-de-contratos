@@ -18,6 +18,9 @@ storage/
 *.xls
 *.zip
 !plantillas/GCCON-F-031-informe-supervision.docx
+!plantillas/GIL-F-010-acta-recibo-bienes.xlsx
+!plantillas/GRF-F-087-relacion-entradas-almacen.xlsx
+!plantillas/GRF-F-089-comunicacion-registro-obligacion.docx
 
 # Artefactos de Python
 __pycache__/

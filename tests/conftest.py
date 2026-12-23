@@ -9,10 +9,42 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import date
 from decimal import Decimal
 
 import pytest
+
+
+def _moderar_la_carga(entorno, plataforma: str) -> None:
+    """Evita que una corrida de pruebas acapare el equipo.
+
+    Las bibliotecas numéricas abren un hilo por núcleo en cada proceso. Con diez trabajadores
+    de xdist eran cientos de hilos para veintidós núcleos: un push de dos archivos esperó
+    trece minutos. Con xdist cada trabajador usa un hilo, porque el paralelismo ya lo ponen
+    los procesos. En Windows, además, las pruebas ceden el turno a los demás programas.
+
+    Debe ocurrir antes de importar la aplicación: esas bibliotecas leen el límite al cargarse.
+    """
+    if entorno.get("PYTEST_XDIST_WORKER"):
+        for variable in (
+            "OMP_NUM_THREADS",
+            "OPENBLAS_NUM_THREADS",
+            "MKL_NUM_THREADS",
+            "OPENCV_FOR_THREADS_NUM",
+        ):
+            entorno.setdefault(variable, "1")
+    if plataforma == "win32":
+        import ctypes
+
+        prioridad_reducida = 0x00004000
+        nucleo = ctypes.WinDLL("kernel32")
+        nucleo.GetCurrentProcess.restype = ctypes.c_void_p
+        nucleo.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+        nucleo.SetPriorityClass(nucleo.GetCurrentProcess(), prioridad_reducida)
+
+
+_moderar_la_carga(os.environ, sys.platform)
 
 from app.adaptadores.clasificador import clasificar, requiere_tablas
 from app.adaptadores.extractores import leer_documento
@@ -116,8 +148,6 @@ def pytest_configure(config) -> None:
     configuración del proyecto corre con ``-q`` y el encabezado no se imprime. Cuando no
     falta nada no escribe nada: el aviso solo aparece si hace falta.
     """
-    import sys
-
     _apartar_el_almacen_del_equipo()
     _apagar_la_lectura_del_ejemplo()
 
@@ -175,8 +205,6 @@ _PRUEBAS_OCR_LENTAS = frozenset(
         "test_servicio_analisis_activa_respaldo_vision_cuando_ocr_deja_por_confirmar",
         "test_persistencia_entre_reinicios_y_respaldos_api",
         "test_el_precalentamiento_salta_las_carpetas_que_ya_no_estan",
-        "test_varios_analisis_seguidos_dejan_una_sola_instantanea",
-        "test_el_supervisor_siempre_obtiene_la_instantanea_que_pide",
     }
 )
 
@@ -199,6 +227,16 @@ def pytest_unconfigure(config) -> None:
     base = os.environ.pop("SUPERVISION_PRUEBAS_BASE", "")
     if base and os.path.isdir(base):
         shutil.rmtree(base, ignore_errors=True)
+
+
+def exigir_expediente_de_muestra() -> None:
+    """Omite la prueba si falta ``doc/``, que tiene contratos reales y no se versiona.
+
+    Sin esta comprobación, en integración continua la interfaz espera tres minutos por un
+    expediente que nunca llega y el fallo parece un defecto de la página.
+    """
+    if not os.path.isdir(CARPETA_MUESTRA):
+        pytest.skip("No está la carpeta doc con el expediente de muestra.")
 
 
 def _huella(ruta: str) -> tuple[float, int] | None:

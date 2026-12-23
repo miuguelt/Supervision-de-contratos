@@ -190,6 +190,35 @@ def test_grf_f_089_conserva_encabezado_y_clona_filas_rp(tmp_path) -> None:
     assert "954624" in doc.tables[1].rows[2].cells[0].text
     assert "1.100.000" in doc.tables[1].rows[3].cells[-1].text
 
+    # Fidelidad tipográfica: rótulos en negrilla y valores en texto regular
+    for prefijo in ("PARA:", "Objeto:", "USO PRESUPUESTAL:"):
+        parrafo = next(p for p in doc.paragraphs if p.text.strip().startswith(prefijo))
+        assert len(parrafo.runs) >= 2
+        assert parrafo.runs[0].bold is True
+        assert parrafo.runs[1].bold is False
+
+    # Pie de página institucional intacto (GRF-F-089 V04 en cuadros de word/footer*.xml)
+    with zipfile.ZipFile(salida) as z_doc:
+        textos_pie = [
+            "".join(
+                t.text or ""
+                for t in etree.fromstring(z_doc.read(nombre)).iter(
+                    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+                )
+            )
+            for nombre in z_doc.namelist()
+            if nombre.startswith("word/footer") and nombre.endswith(".xml")
+        ]
+    assert any("GRF-F-089" in t and "V04" in t for t in textos_pie)
+
+    # Casilla de clasificación pública marcada con X
+    from docx.oxml.ns import qn
+
+    cajas = doc.element.findall(".//" + qn("w:txbxContent"))
+    assert cajas
+    textos_caja_publica = [t.text for t in cajas[0].findall(".//" + qn("w:t")) if t.text]
+    assert "X" in textos_caja_publica
+
 
 def test_ensamblar_paquete_pdf_une_paginas_en_orden(tmp_path) -> None:
     salida = tmp_path / "GF_900123_79020_JUL_2026.pdf"

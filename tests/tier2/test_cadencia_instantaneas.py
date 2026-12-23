@@ -187,9 +187,15 @@ def test_una_instantanea_que_falla_no_deja_basura(escenario, monkeypatch) -> Non
 
 
 @pytest.fixture
-def cliente_con_cadencia(tmp_path):
-    """La aplicación entera, con su propio almacén y la cadencia en 15 minutos."""
+def cliente_con_cadencia(tmp_path, monkeypatch):
+    """La aplicación entera, con su propio almacén y la cadencia en 15 minutos.
+
+    El expediente de ejemplo es sintético: aquí se mide cada cuánto se comprime el respaldo,
+    no la lectura de los PDF reales, que además no existen en integración continua.
+    """
     import importlib
+
+    import docx
 
     from fastapi.testclient import TestClient
 
@@ -220,6 +226,11 @@ def cliente_con_cadencia(tmp_path):
 
     importlib.reload(config)
     importlib.reload(main)
+    (tmp_path / "doc").mkdir()
+    documento = docx.Document()
+    documento.add_paragraph("Acta de inicio del contrato de prueba")
+    documento.save(str(tmp_path / "doc" / "acta de inicio.docx"))
+    monkeypatch.chdir(tmp_path)
     try:
         with TestClient(main.aplicacion) as cliente:
             yield cliente, main

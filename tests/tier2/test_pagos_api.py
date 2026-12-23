@@ -12,6 +12,7 @@ from pypdf import PdfWriter
 from app.adaptadores.repositorio_memoria import RepositorioMemoria
 from app.dominio.modelos import Expediente, InformeSupervision, RegistroPresupuestal
 from app.puertos.repositorio import AnalisisGuardado
+from app.servicios import rutas_pagos
 from app.servicios.rutas_pagos import crear_router_pagos
 
 pytestmark = pytest.mark.tier2
@@ -64,7 +65,7 @@ def _cliente_pagos() -> tuple[TestClient, RepositorioMemoria, str]:
     return TestClient(api), repo, "an-1"
 
 
-def test_crud_pagos_descarga_formatos_ensamblado_e_instructivos() -> None:
+def test_crud_pagos_descarga_formatos_ensamblado_e_instructivos(monkeypatch, tmp_path) -> None:
     cliente, _repo, clave = _cliente_pagos()
 
     # 1. Inicialmente sin trámites
@@ -123,8 +124,15 @@ def test_crud_pagos_descarga_formatos_ensamblado_e_instructivos() -> None:
     assert "GF_9001234567_79020_JUL_" in r.headers["content-disposition"]
 
     # 7. Instructivos seguros (solo 2 slugs permitidos)
-    assert cliente.get("/api/instructivos/registro-siif").status_code == 200
-    assert cliente.get("/api/instructivos/tramite-pagos-2026").status_code == 200
+    for slug, (_, nombre) in list(rutas_pagos._INSTRUCTIVOS_PERMITIDOS.items()):
+        instructivo = tmp_path / nombre
+        instructivo.write_bytes(pdf_bytes)
+        monkeypatch.setitem(rutas_pagos._INSTRUCTIVOS_PERMITIDOS, slug, (str(instructivo), nombre))
+        respuesta = cliente.get(f"/api/instructivos/{slug}")
+        assert respuesta.status_code == 200
+        assert respuesta.content == pdf_bytes
+        instructivo.unlink()
+        assert cliente.get(f"/api/instructivos/{slug}").status_code == 404
     assert cliente.get("/api/instructivos/../../.env").status_code == 404
     assert cliente.get("/api/instructivos/desconocido").status_code == 404
 
