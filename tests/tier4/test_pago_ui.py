@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import docx
+import openpyxl
 import pytest
 
 from tests.conftest import exigir_expediente_de_muestra
@@ -9,7 +11,7 @@ from tests.conftest import exigir_expediente_de_muestra
 pytestmark = pytest.mark.tier4
 
 
-def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor) -> None:
+def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor, tmp_path) -> None:
     # 1. Cargar y analizar el ejemplo real
     exigir_expediente_de_muestra()
     pagina.click(".nav-vista[data-vista-destino='vista-cargar']")
@@ -47,6 +49,44 @@ def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor) -> None:
     pagina.wait_for_selector("#resultados-buscador-navegacion:not([hidden])", timeout=10000)
     assert "GRF-F-089" in pagina.inner_text("#resultados-buscador-navegacion")
     pagina.click("#limpiar-buscador-navegacion")
+
+    # 3d. Editar el número de factura en el Paso 1 y verificar sincronización automática en GRF-F-087
+    factura_prueba = "FE-PRUEBA-777"
+    pagina.click("[data-hito-codigo='facturacion_proveedor']")
+    campo_factura_hito1 = pagina.locator("[data-formato='comunicacion_obligacion'][data-campo='numero_factura']")
+    campo_factura_hito1.wait_for(state="visible", timeout=10000)
+    campo_factura_hito1.fill(factura_prueba)
+    pagina.click("[data-ir-formato='grf-f-087']")
+    pagina.wait_for_selector("#bloque-grf-f-087", timeout=10000)
+    assert pagina.locator("[data-formato='relacion_almacen'][data-campo='numero_factura']").input_value() == factura_prueba
+    assert pagina.locator("[data-formato='relacion_almacen'][data-campo='objeto']").is_visible()
+
+    # 3e. Descargar los tres formatos reales desde el panel superior y validar su contenido
+    for codigo, ext in (("gil-f-010", ".xlsx"), ("grf-f-087", ".xlsx"), ("grf-f-089", ".docx")):
+        with pagina.expect_download(timeout=30000) as espera:
+            pagina.click(f"[data-descarga-directa='{codigo}']")
+        descarga = espera.value
+        assert descarga.suggested_filename.lower().endswith(ext)
+        destino = tmp_path / descarga.suggested_filename
+        descarga.save_as(str(destino))
+        assert destino.stat().st_size > 1000
+        if codigo == "gil-f-010":
+            wb_gil = openpyxl.load_workbook(destino, data_only=False)
+            assert wb_gil.sheetnames == ["Formato GIL-F-010", "Instrucciones", "DATOS"]
+            assert "VLOOKUP" in str(wb_gil["Formato GIL-F-010"]["G13"].value)
+        elif codigo == "grf-f-087":
+            wb_grf = openpyxl.load_workbook(destino, data_only=False)
+            assert wb_grf.sheetnames == ["Instrucciones", "FORMATO", "LISTADO PCI's"]
+            ws_grf = wb_grf["FORMATO"]
+            assert ws_grf["D19"].value == factura_prueba
+            assert ws_grf["I57"].value == "=SUM(I24:I56)"
+            assert ws_grf["I59"].value == "=+I57+I58"
+        elif codigo == "grf-f-089":
+            doc_grf = docx.Document(destino)
+            texto_grf = "\n".join(p.text for p in doc_grf.paragraphs)
+            assert factura_prueba in texto_grf
+            assert "GESTIÓN DE RECURSOS FINANCIEROS" in doc_grf.tables[0].rows[1].cells[0].text
+            assert "{{" not in texto_grf
 
     # 4. Cambiar entre hitos (Almacén, Paquetes SECOP, GRF-F-089, Subdirector)
     pagina.click("[data-hito-codigo='ingreso_almacen']")

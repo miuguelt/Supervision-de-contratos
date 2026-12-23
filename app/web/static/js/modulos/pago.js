@@ -15,6 +15,8 @@ let datosPagos = null;
 let pagoActivoId = "";
 let hitoActivo = "facturacion_proveedor";
 let eventosConectados = false;
+let guardadoEnCurso = Promise.resolve(true);
+let formatoPorMostrar = "";
 
 function claveContratoActual() {
   if (typeof estado.analisis === "string" && estado.analisis) return estado.analisis;
@@ -66,6 +68,8 @@ export async function cargarPagos({ silencioso = false } = {}) {
     return;
   }
   try {
+    // Leer antes de que termine un guardado traería datos anteriores a él.
+    await guardadoEnCurso;
     const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     datosPagos = await resp.json();
@@ -73,6 +77,7 @@ export async function cargarPagos({ silencioso = false } = {}) {
       pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
     }
     pintarPagos();
+    llevarAlFormatoPendiente();
     actualizarInsigniaMenu();
   } catch (err) {
     if (!silencioso) mostrarAviso("aviso-pago", `No se pudo cargar el trámite de pago: ${err.message}`);
@@ -121,30 +126,53 @@ async function crearNuevoPago() {
   mostrarAviso("aviso-pago", "Trámite de pago precargado con los datos del contrato.");
 }
 
-async function guardarPagoActual(opciones = {}) {
+/** Guarda en fila, de a uno. Devuelve si el servidor quedó con lo que se ve en pantalla. */
+function guardarPagoActual(opciones = {}) {
   const clave = claveContratoActual();
   const resumen = obtenerResumenActivo();
-  if (!clave || !resumen) return;
-  const tramite = resumen.tramite;
-  const resp = await fetch(
-    `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(tramite.identificador)}`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(tramite),
+  if (!clave || !resumen) return Promise.resolve(false);
+  const pagoId = resumen.tramite.identificador;
+  guardadoEnCurso = guardadoEnCurso.then(() => enviarPago(clave, pagoId, opciones)).catch(() => {
+    mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite. Revisa la conexión.", true);
+    return false;
+  });
+  return guardadoEnCurso;
+}
+
+function tramiteEnMemoria(pagoId) {
+  const resumen = ((datosPagos && datosPagos.tramites) || []).find((t) => t.tramite.identificador === pagoId);
+  return resumen ? resumen.tramite : null;
+}
+
+async function enviarPago(clave, pagoId, opciones) {
+  const tramite = tramiteEnMemoria(pagoId);
+  if (!tramite || claveContratoActual() !== clave) return false;
+  let enviado;
+  let recibidos;
+  // Lo escrito mientras viaja un guardado se vuelve a enviar: la respuesta reemplaza los datos
+  // en pantalla y, sin esto, borraría esos cambios.
+  do {
+    enviado = JSON.stringify(tramite);
+    const resp = await fetch(
+      `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}`,
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: enviado }
+    );
+    if (!resp.ok) {
+      mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.", true);
+      return false;
     }
-  );
-  if (!resp.ok) {
-    mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.");
-    return;
-  }
-  datosPagos = await resp.json();
-  if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+    recibidos = await resp.json();
+    if (recibidos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
+  } while (JSON.stringify(tramite) !== enviado);
+  // Mientras se guardaba pudo abrirse otro contrato o eliminarse este trámite.
+  if (claveContratoActual() !== clave || !tramiteEnMemoria(pagoId)) return true;
+  datosPagos = recibidos;
   pintarPagos();
   actualizarInsigniaMenu();
   if (!opciones.silencioso) {
     mostrarAviso("aviso-pago", "Cambios guardados y avance financiero sincronizado con el informe.");
   }
+  return true;
 }
 
 async function eliminarPagoActual() {
@@ -256,10 +284,94 @@ function abrirModalAdicionDesdePago(valor, nombre) {
 }
 
 const MAPA_FORMATO_A_HITO = {
-  "gil-f-010": { hito: "ingreso_almacen", selector: "#bloque-gil-f-010" },
-  "grf-f-087": { hito: "paquetes_secop", selector: "#bloque-grf-f-087" },
-  "grf-f-089": { hito: "comunicacion_obligacion", selector: "#bloque-grf-f-089" },
+  "gil-f-010": { hito: "ingreso_almacen", selector: "#bloque-gil-f-010", nombre: "GIL-F-010", clavePendiente: "gil_f_010" },
+  "grf-f-087": { hito: "paquetes_secop", selector: "#bloque-grf-f-087", nombre: "GRF-F-087", clavePendiente: "grf_f_087" },
+  "grf-f-089": { hito: "comunicacion_obligacion", selector: "#bloque-grf-f-089", nombre: "GRF-F-089", clavePendiente: "grf_f_089" },
 };
+
+const CAMPOS_COMPARTIDOS = [
+  [
+    ["comunicacion_obligacion", "numero_factura"],
+    ["relacion_almacen", "numero_factura"],
+  ],
+  [
+    ["acta_recibo", "supervisor_nombre"],
+    ["relacion_almacen", "supervisor_nombre"],
+  ],
+  [
+    ["acta_recibo", "supervisor_identificacion"],
+    ["relacion_almacen", "supervisor_cedula"],
+  ],
+  [
+    ["acta_recibo", "supervisor_cargo"],
+    ["relacion_almacen", "supervisor_cargo"],
+  ],
+  [
+    ["acta_recibo", "supervisor_correo"],
+    ["relacion_almacen", "supervisor_correo"],
+  ],
+  [
+    ["relacion_almacen", "ordenador_gasto"],
+    ["comunicacion_obligacion", "ordenador_gasto"],
+  ],
+  [
+    ["relacion_almacen", "cargo_ordenador"],
+    ["comunicacion_obligacion", "cargo_ordenador"],
+  ],
+  [
+    ["acta_recibo", "objeto"],
+    ["relacion_almacen", "objeto"],
+    ["comunicacion_obligacion", "objeto"],
+  ],
+  [
+    ["acta_recibo", "nit_cedula"],
+    ["relacion_almacen", "nit_cedula"],
+    ["comunicacion_obligacion", "nit_cedula"],
+  ],
+];
+
+function sincronizarCampoCompartido(tramite, grupoOrigen, campoOrigen, valorAnterior, valorNuevo) {
+  const prevNorm = valorAnterior ?? "";
+  for (const grupoPares of CAMPOS_COMPARTIDOS) {
+    if (!grupoPares.some(([g, c]) => g === grupoOrigen && c === campoOrigen)) continue;
+    for (const [g, c] of grupoPares) {
+      if (g === grupoOrigen && c === campoOrigen) continue;
+      const destino = tramite[g];
+      if (!destino) continue;
+      const actual = destino[c] ?? "";
+      if (actual === "" || actual === prevNorm) {
+        destino[c] = valorNuevo;
+      }
+    }
+  }
+}
+
+function aplicarEdicionCampoFormato(tramite, el) {
+  if (el.dataset.formato && el.dataset.campo) {
+    const grupo = tramite[el.dataset.formato];
+    if (grupo) {
+      const anterior = grupo[el.dataset.campo];
+      const nuevo = el.value === "" ? null : el.value;
+      grupo[el.dataset.campo] = nuevo;
+      sincronizarCampoCompartido(tramite, el.dataset.formato, el.dataset.campo, anterior, nuevo);
+      return true;
+    }
+  } else if (el.dataset.notaIdx !== undefined) {
+    const nota = tramite.relacion_almacen.notas[Number(el.dataset.notaIdx)];
+    if (nota) {
+      nota[el.dataset.notaCampo] =
+        el.dataset.notaCampo === "codigo_movimiento" ? Number(el.value) : el.value;
+      return true;
+    }
+  } else if (el.dataset.rpIdx !== undefined) {
+    const fila = tramite.comunicacion_obligacion.filas_rp[Number(el.dataset.rpIdx)];
+    if (fila) {
+      fila[el.dataset.rpCampo] = el.value;
+      return true;
+    }
+  }
+  return false;
+}
 
 function urlDescargaFormato(clave, pagoId, codigo) {
   return `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}/formato/${codigo}`;
@@ -269,23 +381,49 @@ async function descargarFormatoSincronizado(codigo) {
   const clave = claveContratoActual();
   const resumen = obtenerResumenActivo();
   if (!clave || !resumen) return;
-  await guardarPagoActual({ silencioso: true });
+  const info = MAPA_FORMATO_A_HITO[codigo] || { nombre: codigo.toUpperCase(), clavePendiente: "" };
+  if (!(await guardarPagoActual({ silencioso: true }))) {
+    mostrarAviso(
+      "aviso-pago",
+      `No se descargó ${info.nombre}: primero hay que guardar los últimos cambios. Siguen en pantalla; inténtalo de nuevo.`,
+      true
+    );
+    return;
+  }
+  const resumenActualizado = obtenerResumenActivo() || resumen;
   const enlace = document.createElement("a");
-  enlace.href = urlDescargaFormato(clave, resumen.tramite.identificador, codigo);
+  enlace.href = urlDescargaFormato(clave, resumenActualizado.tramite.identificador, codigo);
   enlace.download = "";
   enlace.rel = "noopener";
   document.body.appendChild(enlace);
   enlace.click();
   enlace.remove();
+  const pendientes =
+    info.clavePendiente && resumenActualizado.pendientes
+      ? resumenActualizado.pendientes[info.clavePendiente] || []
+      : [];
+  const detalle = pendientes.length
+    ? ` (${pendientes.length} ${pendientes.length === 1 ? "campo pendiente" : "campos pendientes"} por completar antes de radicar)`
+    : " — todos los campos obligatorios están completos";
+  mostrarAviso("aviso-pago", `Descarga iniciada: ${info.nombre}${detalle}.`);
 }
 
 export function abrirFormatoPago(codigo) {
   const destino = MAPA_FORMATO_A_HITO[codigo];
   if (!destino) return;
   hitoActivo = destino.hito;
+  formatoPorMostrar = destino.selector;
   pintarPagos();
+  // Si los pagos aún no llegan, cargarPagos repite el desplazamiento cuando el bloque exista.
+  if (document.querySelector(destino.selector)) llevarAlFormatoPendiente();
+}
+
+function llevarAlFormatoPendiente() {
+  const selector = formatoPorMostrar;
+  formatoPorMostrar = "";
+  if (!selector) return;
   requestAnimationFrame(() => {
-    const bloque = document.querySelector(destino.selector);
+    const bloque = document.querySelector(selector);
     if (bloque) bloque.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }
@@ -984,6 +1122,12 @@ export function conectarEventosPagos() {
   if (!contenedor) return;
   eventosConectados = true;
 
+  contenedor.addEventListener("input", (ev) => {
+    const resumen = obtenerResumenActivo();
+    if (!resumen) return;
+    aplicarEdicionCampoFormato(resumen.tramite, ev.target);
+  });
+
   contenedor.addEventListener("change", (ev) => {
     if (ev.target && (ev.target.dataset.pfCampo || ev.target.dataset.pfItemIdx !== undefined)) {
       manejarAccionPrefactura(ev, {
@@ -1018,15 +1162,8 @@ export function conectarEventosPagos() {
     } else if (el.dataset.hitoEstado) {
       const item = (t.hitos || []).find((h) => h.codigo === el.dataset.hitoEstado);
       if (item) item.estado = el.value;
-    } else if (el.dataset.formato && el.dataset.campo) {
-      const grupo = t[el.dataset.formato];
-      if (grupo) grupo[el.dataset.campo] = el.value === "" ? null : el.value;
-    } else if (el.dataset.notaIdx !== undefined) {
-      const nota = t.relacion_almacen.notas[Number(el.dataset.notaIdx)];
-      if (nota) nota[el.dataset.notaCampo] = el.dataset.notaCampo === "codigo_movimiento" ? Number(el.value) : el.value;
-    } else if (el.dataset.rpIdx !== undefined) {
-      const fila = t.comunicacion_obligacion.filas_rp[Number(el.dataset.rpIdx)];
-      if (fila) fila[el.dataset.rpCampo] = el.value;
+    } else {
+      aplicarEdicionCampoFormato(t, el);
     }
   });
 
