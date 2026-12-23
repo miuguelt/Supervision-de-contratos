@@ -340,3 +340,267 @@ GUIAS_HITOS_PAGO: tuple[GuiaHitoPago, ...] = (
         ),
     ),
 )
+
+# --------------------------------------------------------------------------------------
+# Datos de los tres formatos de pago
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DatoFormatoPago:
+    """Dato que el supervisor diligencia una vez y que el sistema lleva a cada formato.
+
+    ``destinos`` son los campos del trámite donde se escribe («acta_recibo.proveedor»).
+    ``donde`` le dice al supervisor de qué documento lo toma.
+    """
+
+    clave: str
+    etiqueta: str
+    destinos: tuple[str, ...]
+    donde: str
+    tipo: str = "texto"
+
+
+FORMATO_POR_GRUPO: dict[str, str] = {
+    "acta_recibo": "GIL-F-010",
+    "relacion_almacen": "GRF-F-087",
+    "comunicacion_obligacion": "GRF-F-089",
+}
+
+_CLAUSULADO = "Contrato del SECOP II."
+_FORMATO_SENA = "Dato fijo del Centro."
+_PERFIL = "Tus datos. Si los guardas en «Mi perfil de supervisor» se llenan solos en otros contratos."
+_RP = "Registro presupuestal del compromiso (SIIF Nación)."
+
+DATOS_FORMATOS_PAGO: tuple[DatoFormatoPago, ...] = (
+    DatoFormatoPago(
+        "numero_contrato",
+        "Número del contrato",
+        (
+            "acta_recibo.numero_acto_administrativo",
+            "relacion_almacen.numero_contrato",
+            "comunicacion_obligacion.numero_contrato",
+        ),
+        _CLAUSULADO,
+    ),
+    DatoFormatoPago(
+        "fecha_suscripcion",
+        "Fecha de suscripción del contrato",
+        ("acta_recibo.fecha_acto_administrativo", "relacion_almacen.fecha_suscripcion"),
+        _CLAUSULADO,
+        "fecha",
+    ),
+    DatoFormatoPago(
+        "proveedor",
+        "Proveedor contratista",
+        (
+            "acta_recibo.proveedor",
+            "relacion_almacen.contratista",
+            "comunicacion_obligacion.proveedor",
+        ),
+        _CLAUSULADO,
+    ),
+    DatoFormatoPago(
+        "nit_cedula",
+        "NIT o cédula del proveedor",
+        (
+            "acta_recibo.nit_cedula",
+            "relacion_almacen.nit_cedula",
+            "comunicacion_obligacion.nit_cedula",
+        ),
+        "RUT del proveedor o contrato.",
+    ),
+    DatoFormatoPago(
+        "objeto",
+        "Objeto del contrato",
+        ("acta_recibo.objeto", "relacion_almacen.objeto", "comunicacion_obligacion.objeto"),
+        _CLAUSULADO,
+        "parrafo",
+    ),
+    DatoFormatoPago(
+        "fecha_vencimiento",
+        "Fecha de vencimiento del contrato",
+        ("acta_recibo.fecha_vencimiento",),
+        "Contrato o última prórroga.",
+        "fecha",
+    ),
+    DatoFormatoPago(
+        "numero_factura",
+        "Número de la factura",
+        ("relacion_almacen.numero_factura", "comunicacion_obligacion.numero_factura"),
+        "Factura electrónica aprobada en SIIF Nación.",
+    ),
+    DatoFormatoPago(
+        "fecha_factura",
+        "Fecha de la factura",
+        ("relacion_almacen.fecha_factura",),
+        "Factura electrónica.",
+        "fecha",
+    ),
+    DatoFormatoPago(
+        "valor_antes_iva",
+        "Valor del pago antes de IVA",
+        ("comunicacion_obligacion.valor_antes_iva",),
+        "Subtotal de la factura.",
+        "moneda",
+    ),
+    DatoFormatoPago(
+        "valor_iva",
+        "Valor del IVA",
+        ("comunicacion_obligacion.valor_iva", "relacion_almacen.iva"),
+        "Factura. Escribe 0 si no cobra IVA.",
+        "moneda",
+    ),
+    DatoFormatoPago(
+        "valor_acta",
+        "Valor total de los bienes recibidos",
+        ("acta_recibo.valor_total",),
+        "Total de la factura de los bienes que recibes con esta acta.",
+        "moneda",
+    ),
+    DatoFormatoPago(
+        "cantidad_consumo",
+        "Cantidad de bienes de consumo",
+        ("acta_recibo.cantidad_consumo",),
+        "Paso 5 o remisión del proveedor. Escribe 0 si no recibiste.",
+        "entero",
+    ),
+    DatoFormatoPago(
+        "cantidad_devolutivos",
+        "Cantidad de bienes devolutivos",
+        ("acta_recibo.cantidad_devolutivos",),
+        "Paso 5 o remisión del proveedor. Escribe 0 si no recibiste.",
+        "entero",
+    ),
+    DatoFormatoPago(
+        "observaciones_fichas",
+        "Programas de formación y números de ficha",
+        ("acta_recibo.observaciones_fichas",),
+        "Solicitud del área o de los instructores que usarán los bienes.",
+        "parrafo",
+    ),
+    DatoFormatoPago(
+        "notas",
+        "Notas de entrada de almacén",
+        ("relacion_almacen.notas",),
+        "Las entrega el responsable de almacén cuando ingresa los bienes.",
+        "notas",
+    ),
+    DatoFormatoPago(
+        "rubro",
+        "Rubro presupuestal",
+        ("acta_recibo.rubro_presupuestal",),
+        "CDP, columna «Posición catálogo de gasto».",
+    ),
+    DatoFormatoPago("numero_rp", "Número del registro presupuestal",
+                    ("comunicacion_obligacion.numero_rp",), _RP),
+    DatoFormatoPago("anio_rp", "Año del registro presupuestal",
+                    ("comunicacion_obligacion.anio_rp",), _RP),
+    DatoFormatoPago(
+        "filas_rp",
+        "Tabla No. 1 del registro presupuestal",
+        ("comunicacion_obligacion.filas_rp",),
+        "Registro presupuestal, sección «Ítem para afectación de gasto». Si ya está en el "
+        "expediente y sale vacío, vuelve a analizar el contrato: los pagos se conservan.",
+        "filas_rp",
+    ),
+    DatoFormatoPago(
+        "uso_presupuestal",
+        "Uso presupuestal",
+        ("comunicacion_obligacion.uso_presupuestal",),
+        "Lo indica Presupuesto. Ejemplo: A-02-02-01-003-008-09.",
+    ),
+    DatoFormatoPago("banco", "Banco del proveedor",
+                    ("comunicacion_obligacion.banco",), "Certificación bancaria."),
+    DatoFormatoPago("tipo_cuenta", "Tipo de cuenta",
+                    ("comunicacion_obligacion.tipo_cuenta",), "Certificación bancaria.", "opcion"),
+    DatoFormatoPago("numero_cuenta", "Número de cuenta bancaria",
+                    ("comunicacion_obligacion.numero_cuenta",), "Certificación bancaria."),
+    DatoFormatoPago(
+        "ordenador_gasto",
+        "Ordenador del gasto",
+        ("relacion_almacen.ordenador_gasto", "comunicacion_obligacion.ordenador_gasto"),
+        _RP,
+    ),
+    DatoFormatoPago(
+        "cargo_ordenador",
+        "Cargo del ordenador del gasto",
+        ("relacion_almacen.cargo_ordenador", "comunicacion_obligacion.cargo_ordenador"),
+        _RP,
+    ),
+    DatoFormatoPago("para", "Dependencia destinataria",
+                    ("comunicacion_obligacion.para",), _FORMATO_SENA),
+    DatoFormatoPago(
+        "supervisor_nombre",
+        "Nombre del supervisor",
+        ("acta_recibo.supervisor_nombre", "relacion_almacen.supervisor_nombre"),
+        _PERFIL,
+    ),
+    DatoFormatoPago(
+        "supervisor_identificacion",
+        "Cédula del supervisor",
+        ("acta_recibo.supervisor_identificacion", "relacion_almacen.supervisor_cedula"),
+        _PERFIL,
+    ),
+    DatoFormatoPago(
+        "supervisor_cargo",
+        "Cargo del supervisor",
+        ("acta_recibo.supervisor_cargo", "relacion_almacen.supervisor_cargo"),
+        _PERFIL,
+    ),
+    DatoFormatoPago(
+        "supervisor_correo",
+        "Correo institucional del supervisor",
+        ("acta_recibo.supervisor_correo", "relacion_almacen.supervisor_correo"),
+        _PERFIL,
+    ),
+    DatoFormatoPago("supervisor_contacto", "Teléfono del supervisor",
+                    ("acta_recibo.supervisor_contacto",), _PERFIL),
+    DatoFormatoPago("acta_numero", "Número del acta",
+                    ("acta_recibo.acta_numero",), "Consecutivo de tus actas de este contrato."),
+    DatoFormatoPago("acta_fecha", "Fecha del acta",
+                    ("acta_recibo.fecha",), "Día en que recibes los bienes.", "fecha"),
+    DatoFormatoPago("ciudad", "Ciudad o municipio",
+                    ("acta_recibo.ciudad_municipio",), "Lugar donde recibes los bienes."),
+    DatoFormatoPago("codigo_regional", "Código de la regional",
+                    ("acta_recibo.codigo_regional",), _FORMATO_SENA),
+    DatoFormatoPago("centro_costo", "Centro de costo",
+                    ("acta_recibo.centro_costo",), _FORMATO_SENA),
+    DatoFormatoPago("codigo_centro_costo", "Código del centro de costo",
+                    ("acta_recibo.codigo_centro_costo",), _FORMATO_SENA),
+    DatoFormatoPago("tipo_adquisicion", "Tipo de adquisición",
+                    ("acta_recibo.tipo_adquisicion",), _CLAUSULADO, "opcion"),
+    DatoFormatoPago("tipo_entrega", "Tipo de entrega",
+                    ("acta_recibo.tipo_entrega",), "Forma de entrega pactada en el contrato.", "opcion"),
+    DatoFormatoPago("fecha_relacion", "Fecha de la relación de entradas",
+                    ("relacion_almacen.fecha_diligenciamiento",), "Día en que la diligencias.", "fecha"),
+    DatoFormatoPago("regional_centro", "Regional y centro de ejecución",
+                    ("relacion_almacen.regional_centro_ejecucion",), _FORMATO_SENA),
+    DatoFormatoPago(
+        "clasificacion",
+        "Clasificación de la información",
+        (
+            "acta_recibo.clasificacion",
+            "relacion_almacen.clasificacion",
+            "comunicacion_obligacion.clasificacion",
+        ),
+        "Ley 1712 de 2014. La mayoría de estos formatos son de información pública.",
+        "opcion",
+    ),
+)
+
+# Grupos de campos que llevan el mismo dato: al escribir uno, la pantalla llena los demás.
+CAMPOS_COMPARTIDOS: tuple[tuple[str, ...], ...] = tuple(
+    dato.destinos for dato in DATOS_FORMATOS_PAGO if len(dato.destinos) > 1
+)
+
+MOTIVOS_POR_CONFIRMAR: dict[str, str] = {
+    "valor_antes_iva": "Es el saldo del contrato, porque no hay factura en el expediente.",
+    "valor_acta": "Es el saldo del contrato, porque no hay factura en el expediente.",
+    "cantidad_consumo": "Es la cantidad contratada o un valor redondeado. Confirma lo que recibiste.",
+    "cantidad_devolutivos": "Es la cantidad contratada o un valor redondeado. Confirma lo que recibiste.",
+    "ordenador_gasto": (
+        "Es quien firma el registro presupuestal y no coincide con el ordenador del gasto habitual del Centro."
+    ),
+    "observaciones_fichas": "Vienen del pago anterior. Confirma que aplican a esta entrega.",
+}

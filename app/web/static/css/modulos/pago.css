@@ -744,3 +744,112 @@
   margin: 0;
   font-size: 0.88rem;
 }
+
+/* Panel «Completa lo que falta» */
+.pago-faltantes {
+  margin-bottom: 1rem;
+}
+
+.pago-faltantes__avance {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.5rem;
+  margin-block: 0.25rem 0.65rem;
+  accent-color: var(--acento);
+}
+
+.pago-faltantes__lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pago-dato {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-inline-size: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie-alterna);
+  container-type: inline-size;
+}
+
+.pago-dato__cabeza,
+.pago-dato__pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.pago-dato__pie {
+  margin-block-start: auto;
+}
+
+.pago-dato__etiqueta {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.pago-dato__control {
+  flex: none;
+}
+
+/* La cabecera fija no debe tapar el título al llegar desde otro punto de la vista. */
+#pago-faltantes-titulo {
+  scroll-margin-top: 6rem;
+}
+
+@media (max-width: 63.99rem) {
+  #pago-faltantes-titulo {
+    scroll-margin-top: 13rem;
+  }
+}
+
+.pago-dato__ayuda {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--tinta-suave);
+}
+
+.pago-dato__formatos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.pago-dato__formato {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  background: var(--superficie);
+  color: var(--tinta-suave);
+  font-size: 0.74rem;
+}
+
+.campo__estado {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.campo--falta .campo__estado {
+  color: var(--alta);
+}
+
+.campo--por-confirmar .campo__estado {
+  color: var(--media);
+}
+
+.campo--falta :is(input, select, textarea) {
+  border-color: var(--alta);
+}
+
+.campo--por-confirmar :is(input, select, textarea) {
+  border-color: var(--media);
+}

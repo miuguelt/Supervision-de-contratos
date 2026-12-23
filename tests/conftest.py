@@ -380,7 +380,7 @@ def expediente_minimo() -> Expediente:
             numero="8526",
             valor_total=Decimal("17000000"),
             saldo=Decimal("17000000"),
-            rubro="36-02-00-068-954610",
+            rubro="C-3603-1300-20-20305C-3603025-02",
             estado="Generado",
         ),
         garantias_exigidas=(

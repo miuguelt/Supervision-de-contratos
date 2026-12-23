@@ -240,12 +240,18 @@ export function mostrarVista(idVista, { actualizarHash = true } = {}) {
   mostrarAvisoMenu("");
   actualizarCopilotoContrato();
   window.scrollTo({ top: 0, behavior: "auto" });
-  if (idVista === "vista-entrega" && (estado.analisis || estado.borradorId)) {
-    cargarEntrega({ silencioso: true });
-  }
-  if (idVista === "vista-pago" && (estado.analisis || estado.borradorId)) {
-    cargarPagos({ silencioso: true });
-  }
+  cargarDatosDeVistaActiva();
+}
+
+/**
+ * Pide los datos propios de Entrega o Pago. También se usa al recargar la página: la vista se
+ * abre antes de que llegue el contrato, y sin esta segunda llamada quedaba en blanco.
+ */
+export function cargarDatosDeVistaActiva() {
+  if (!estado.analisis && !estado.borradorId) return;
+  const idVista = document.querySelector("main .vista--activa")?.id;
+  if (idVista === "vista-entrega") cargarEntrega({ silencioso: true });
+  if (idVista === "vista-pago") cargarPagos({ silencioso: true });
 }
 
 function marcarEnlaceActivo(idSeccion) {
@@ -671,6 +677,8 @@ export function confirmarAccion({
   mensaje = "¿Seguro que deseas continuar?",
   detalles = [],
   textoConfirmar = "Eliminar definitivamente",
+  textoCancelar = "Cancelar",
+  esPeligroso = true,
 }) {
   const dialogo = elemento("dialogo-confirmacion");
   const nodoTitulo = elemento("confirmacion-titulo");
@@ -686,6 +694,8 @@ export function confirmarAccion({
   nodoTitulo.textContent = titulo;
   nodoMensaje.textContent = mensaje;
   btnAceptar.textContent = textoConfirmar;
+  btnAceptar.classList.toggle("boton--peligro", esPeligroso);
+  btnCancelar.textContent = textoCancelar;
 
   if (nodoDetalles) {
     nodoDetalles.innerHTML = "";

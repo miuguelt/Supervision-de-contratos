@@ -365,6 +365,27 @@ def test_diagnostico_detecta_incumplimiento_tope_50_y_sugiere_ajuste() -> None:
     assert diagnostico_sin_doble_conteo.saldo_cdp_total == diag.saldo_cdp_total
     assert diagnostico_sin_doble_conteo.cumple_cdp is True
 
+    # Un registro con varias líneas compromete en cada dependencia solo su parte.
+    assert exp.cdp is not None
+    cdp_dos_lineas = replace(
+        exp.cdp,
+        afectaciones=tuple(
+            AfectacionPresupuestal(dependencia=dep, valor_inicial=Decimal("1000"))
+            for dep in ("954642 BIENESTAR", "954645 CAMPESENA")
+        ),
+    )
+    registro_dos_lineas = replace(
+        exp.registros_presupuestales[0],
+        lineas=(
+            AfectacionPresupuestal(dependencia="954642 BIENESTAR", valor_actual=Decimal("600")),
+            AfectacionPresupuestal(dependencia="954645 CAMPESENA", valor_inicial=Decimal("400")),
+        ),
+    )
+    por_linea = analizar_viabilidad_modificacion(
+        replace(exp, cdp=cdp_dos_lineas, registros_presupuestales=(registro_dos_lineas,)), inf, detalle
+    )
+    assert [s.valor_comprometido for s in por_linea.saldos_por_fuente] == [600, 400]
+
     ajustados, total_aj = sugerir_ajuste_tope_50(items, diag.tope_50_valor or Decimal("0"))
     assert total_aj <= (diag.tope_50_valor or Decimal("0"))
     assert ajustados

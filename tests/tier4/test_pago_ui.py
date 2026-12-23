@@ -65,6 +65,10 @@ def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor, tmp_path) -> Non
     for codigo, ext in (("gil-f-010", ".xlsx"), ("grf-f-087", ".xlsx"), ("grf-f-089", ".docx")):
         with pagina.expect_download(timeout=30000) as espera:
             pagina.click(f"[data-descarga-directa='{codigo}']")
+            # Faltan datos: la aplicación los enumera y permite bajar el borrador.
+            pagina.wait_for_selector("#dialogo-confirmacion[open]")
+            assert pagina.locator("#confirmacion-detalles li").count() > 0
+            pagina.click("#confirmacion-aceptar")
         descarga = espera.value
         assert descarga.suggested_filename.lower().endswith(ext)
         destino = tmp_path / descarga.suggested_filename
@@ -111,3 +115,8 @@ def test_paso_6_tramite_pago_y_guias_inmersas(pagina, servidor, tmp_path) -> Non
       return malos;
     }""")
     assert exceso == []
+
+    # 6. Recargar en el Paso 6 trae de nuevo el contrato y sus pagos, en vez de dejarlo en blanco
+    pagina.reload(wait_until="domcontentloaded")
+    pagina.wait_for_selector("#vista-pago:not([hidden]) #pago-faltantes", timeout=30000)
+    assert "datos listos" in pagina.inner_text("#pago-faltantes")

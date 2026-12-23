@@ -28,10 +28,11 @@ class ServidorDePagos:
         self.descargas: list[str] = []
         pagina.route(f"**/api/analisis/{self.clave}/pagos**", self._atender)
         pagina.route(f"**/api/analisis/{self.clave}/pagos/**", self._atender)
+        pagina.route("**/api/perfil-supervisor", self._atender)
 
     def _atender(self, ruta) -> None:
         metodo = ruta.request.method
-        if "/formato/" in ruta.request.url:
+        if "/formato/" in ruta.request.url or ruta.request.url.endswith("/formatos.zip"):
             self.descargas.append(ruta.request.url)
         if metodo == "PUT" and self.falla_al_guardar:
             ruta.fulfill(status=500, body="{}")
@@ -123,6 +124,7 @@ def test_si_el_guardado_falla_no_se_descarga_un_formato_viejo(pagina, pagos) -> 
     pagos.falla_al_guardar = False
     with pagina.expect_download() as espera:
         pagina.locator("[data-descarga-directa='grf-f-089']").click()
+        pagina.locator("#confirmacion-aceptar").click()
     assert espera.value.url.endswith("/formato/grf-f-089")
     assert pagos.guardado()["comunicacion_obligacion"]["numero_factura"] == "FE-NUEVA"
 

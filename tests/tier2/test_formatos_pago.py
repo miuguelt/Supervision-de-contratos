@@ -87,12 +87,11 @@ def test_gil_f_010_preserva_estructura_imagenes_extlst_y_formulas(tmp_path) -> N
     wb = openpyxl.load_workbook(salida, data_only=False)
     assert wb.sheetnames == ["Formato GIL-F-010", "Instrucciones", "DATOS"]
     ws = wb["Formato GIL-F-010"]
-    assert ws["C9"].value == "X"
-    assert ws["G11"].value == "02"
+    assert ws["H10"].value == "02"
     assert ws["C13"].value == "68"
     assert "VLOOKUP(C13,DATOS!A3:B36,2,FALSE)" in str(ws["G13"].value)
     assert ws["C21"].value == 1250000
-    assert ws["D30"].value == 2
+    assert ws["C30"].value == 2
     assert ws["H30"].value == 15
     assert ws["C33"].value == "Ficha 2890123 — ADSO"
 
@@ -229,3 +228,131 @@ def test_ensamblar_paquete_pdf_une_paginas_en_orden(tmp_path) -> None:
 
     with pytest.raises(ValueError):
         ensamblar_paquete_pdf([], str(salida))
+
+
+# --------------------------------------------------------------------------------------
+# Datos pendientes o por confirmar: el borrador los señala en su casilla
+# --------------------------------------------------------------------------------------
+
+
+def _hoja(ruta, nombre: str):
+    return openpyxl.load_workbook(ruta, data_only=False)[nombre]
+
+
+def test_gil_f_010_vacio_marca_las_casillas_y_no_rompe_la_formula(tmp_path) -> None:
+    salida = tmp_path / "vacio.xlsx"
+    datos = DatosActaRecibo(
+        acta_numero="", codigo_regional="", rubro_presupuestal="36-02-00-068-954610",
+        clasificacion=Clasificacion.NO_MARCADA,
+    )
+    assert "Rubro presupuestal" in generar_gil_f_010(datos, str(salida)).campos_pendientes
+    ws = _hoja(salida, "Formato GIL-F-010")
+    for celda in ("H10", "C12", "H12", "H17", "C18", "C19", "C21", "C22", "C30", "H30", "C33", "C41", "H43"):
+        assert ws[celda].value == "POR DILIGENCIAR", celda
+    assert ws["C13"].value is None
+    assert "VLOOKUP" in str(ws["G13"].value)
+
+
+def test_gil_f_010_no_certifica_una_cantidad_propuesta(tmp_path) -> None:
+    salida = tmp_path / "propuesto.xlsx"
+    datos = DatosActaRecibo(cantidad_consumo=25, cantidad_devolutivos=0)
+    pendientes = generar_gil_f_010(
+        datos, str(salida), por_confirmar=("cantidad_consumo",)
+    ).campos_pendientes
+    assert "Cantidad de bienes de consumo (por confirmar)" in pendientes
+    ws = _hoja(salida, "Formato GIL-F-010")
+    assert ws["H30"].value == "POR CONFIRMAR (25)"
+    assert ws["C30"].value == 0
+
+
+def test_grf_f_087_vacio_marca_las_casillas_y_conserva_las_formulas(tmp_path) -> None:
+    salida = tmp_path / "vacio.xlsx"
+    generar_grf_f_087(DatosRelacionAlmacen(regional_centro_ejecucion=""), str(salida))
+    ws = _hoja(salida, "FORMATO")
+    for celda in ("I12", "D15", "H15", "D17", "D19", "H19", "G24", "D62", "D64"):
+        assert ws[celda].value == "POR DILIGENCIAR", celda
+    assert ws["D16"].value is None
+    assert ws["I59"].value == "=+I57+I58"
+
+    notas = (NotaEntradaAlmacen(item=0, numero_nota="", valor=Decimal("5")),) * 34
+    generar_grf_f_087(DatosRelacionAlmacen(notas=notas), str(salida))
+    ws = _hoja(salida, "FORMATO")
+    assert (ws["B25"].value, ws["G25"].value, ws["H25"].value) == (2, "POR DILIGENCIAR", "POR DILIGENCIAR")
+    assert ws["I56"].value == 5
+    assert ws["I57"].value == "=SUM(I24:I56)"  # La nota 34 no invade el total.
+
+
+def _columnas_marcadas(ruta, dibujo_xml: str) -> list[int]:
+    ns = {
+        "xdr": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    }
+    with zipfile.ZipFile(ruta) as z:
+        dibujo = etree.fromstring(z.read(dibujo_xml))
+    marcadas = []
+    for ancla in dibujo:
+        if [t.text for t in ancla.iterfind(".//a:t", ns)] != ["X"]:
+            continue
+        # El tramo de texto va antes de a:endParaRPr; al revés, Excel repara el archivo.
+        hijos = [etree.QName(n).localname for n in ancla.find(".//a:p", ns)]
+        assert hijos.index("r") < hijos.index("endParaRPr") if "endParaRPr" in hijos else True
+        marcadas.append(int(ancla.findtext("xdr:from/xdr:col", namespaces=ns)))
+    return marcadas
+
+
+@pytest.mark.parametrize(
+    ("clasificacion", "columna_gil010", "columna_grf087"),
+    [
+        (Clasificacion.NO_MARCADA, [], []),
+        (Clasificacion.PUBLICA, [1], [2]),
+        (Clasificacion.PUBLICA_CLASIFICADA, [4], [5]),
+        (Clasificacion.PUBLICA_RESERVADA, [7], [8]),
+    ],
+)
+def test_los_excel_marcan_la_clasificacion_en_su_cuadro(
+    tmp_path, clasificacion, columna_gil010, columna_grf087
+) -> None:
+    acta, relacion = tmp_path / "010.xlsx", tmp_path / "087.xlsx"
+    generar_gil_f_010(DatosActaRecibo(clasificacion=clasificacion), str(acta))
+    generar_grf_f_087(DatosRelacionAlmacen(clasificacion=clasificacion), str(relacion))
+    assert _columnas_marcadas(acta, "xl/drawings/drawing1.xml") == columna_gil010
+    assert _columnas_marcadas(relacion, "xl/drawings/drawing2.xml") == columna_grf087
+
+
+def test_los_textos_largos_caben_en_los_excel_impresos(tmp_path) -> None:
+    acta, relacion = tmp_path / "010.xlsx", tmp_path / "087.xlsx"
+    largo = "Contratar la compra de materiales de formación. " * 8
+    generar_gil_f_010(
+        DatosActaRecibo(acta_numero="7", rubro_presupuestal=largo, objeto=largo), str(acta)
+    )
+    generar_grf_f_087(
+        DatosRelacionAlmacen(objeto=largo, cargo_ordenador=largo[:90], observaciones="Breve."),
+        str(relacion),
+    )
+    hoja = _hoja(acta, "Formato GIL-F-010")
+    original = _hoja("plantillas/GIL-F-010-acta-recibo-bienes.xlsx", "Formato GIL-F-010")
+    assert "C18:J18" in {str(r) for r in hoja.merged_cells.ranges}
+    for fila in (18, 23):
+        assert hoja[f"C{fila}"].alignment.wrap_text
+        assert hoja[f"C{fila}"].font.name == original[f"C{fila}"].font.name
+        assert hoja.row_dimensions[fila].height >= 4 * 13
+    assert hoja.row_dimensions[33].height == original.row_dimensions[33].height
+    # El renglón del acta trae letra blanca: el número quedaba escrito pero no se veía.
+    assert original["H10"].font.color.theme == 0
+    assert hoja["H10"].font.color.theme == 1
+
+    hoja = _hoja(relacion, "FORMATO")
+    original = _hoja("plantillas/GRF-F-087-relacion-entradas-almacen.xlsx", "FORMATO")
+    assert hoja.row_dimensions[18].height >= 4 * 14.5
+    assert hoja.row_dimensions[20].height > original.row_dimensions[20].height
+    assert hoja.row_dimensions[59].height == original.row_dimensions[59].height
+
+
+def test_grf_f_089_senala_la_fila_sin_valor_ni_rubro(tmp_path) -> None:
+    salida = tmp_path / "fila.docx"
+    fila = FilaPresupuestalRP("954642", "36-02-00-068-954610", "Propios", "20", "CSF", Decimal("0"))
+    generar_grf_f_089(DatosComunicacionObligacion(filas_rp=(fila,)), str(salida))
+    celdas = [c.text for c in docx.Document(salida).tables[1].rows[1].cells]
+    assert celdas[0] == "954642"
+    assert celdas.count("POR DILIGENCIAR") >= 2
+    assert "36-02-00-068-954610" not in celdas

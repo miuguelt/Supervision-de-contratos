@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import zipfile
 
+import openpyxl
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -180,3 +182,92 @@ def test_perfil_supervisor_saldo_aplicar_fuentes_y_sincronizacion_informe() -> N
     )
     assert r.status_code == 200
     assert r.json()["informe_sincronizado"] is True
+
+
+def _tramite(respuesta) -> dict:
+    assert respuesta.status_code == 200
+    return respuesta.json()["tramites"][0]
+
+
+def _estados(resumen: dict) -> dict[str, str]:
+    return {f["clave"]: f["estado"] for f in resumen["completitud"]["faltantes"]}
+
+
+def test_completar_llena_lo_vacio_y_respeta_lo_escrito() -> None:
+    cliente, _repo, clave = _cliente_pagos()
+    creado = cliente.post(f"/api/analisis/{clave}/pagos", json={"naturaleza": "bienes"})
+    pago = f"/api/analisis/{clave}/pagos/{creado.json()['tramite_creado_id']}"
+    resumen = creado.json()["tramites"][0]
+    assert _estados(resumen)["valor_antes_iva"] == "por_confirmar"
+    assert _estados(resumen)["supervisor_identificacion"] == "falta"
+    assert "Valor Total del Contrato: $" in resumen["correos"]["subdirector"]["cuerpo"]
+
+    # El supervisor corrige el proveedor y borra el NIT; luego guarda su perfil.
+    tramite = resumen["tramite"]
+    tramite["acta_recibo"].update(proveedor="ACME Corregida SAS", nit_cedula="")
+    cliente.put(pago, json=tramite)
+    cliente.put("/api/perfil-supervisor", json={"nombre": "Ana", "identificacion": "123", "cargo": "Instructora"})
+    respuesta = cliente.post(f"{pago}/completar")
+    completado = _tramite(respuesta)
+    assert completado["tramite"]["acta_recibo"]["proveedor"] == "ACME Corregida SAS"
+    assert completado["tramite"]["acta_recibo"]["nit_cedula"] == "900123456-7"
+    assert completado["tramite"]["relacion_almacen"]["supervisor_cedula"] == "123"
+    # NIT, cédula, cargo y nombre pasan a estar listos.
+    assert respuesta.json()["datos_completados"] == 4
+    assert cliente.post(f"{pago}/completar").json()["datos_completados"] == 0
+    assert cliente.post(f"/api/analisis/{clave}/pagos/no-existe/completar").status_code == 404
+
+
+def test_confirmar_o_editar_quita_la_marca_y_actualiza_lo_que_depende() -> None:
+    cliente, _repo, clave = _cliente_pagos()
+    creado = cliente.post(f"/api/analisis/{clave}/pagos", json={"naturaleza": "bienes"})
+    pago = f"/api/analisis/{clave}/pagos/{creado.json()['tramite_creado_id']}"
+    tramite = creado.json()["tramites"][0]["tramite"]
+    assert set(tramite["campos_por_confirmar"]) == {"valor_antes_iva", "valor_acta"}
+
+    # Sin la lista en el cuerpo (una pantalla antigua) no se confirma nada por accidente.
+    igual = _tramite(cliente.put(pago, json={"mes_cobro": "JUL"}))["tramite"]
+    assert set(igual["campos_por_confirmar"]) == {"valor_antes_iva", "valor_acta"}
+
+    tramite["comunicacion_obligacion"].update(valor_antes_iva="1500000", numero_factura="FE-7")
+    editado = _tramite(cliente.put(pago, json=tramite))["tramite"]
+    assert editado["campos_por_confirmar"] == []
+    assert editado["acta_recibo"]["valor_total"] == "1500000"
+    assert editado["comunicacion_obligacion"]["concepto_pago"].endswith("Factura No. FE-7")
+
+
+def test_el_segundo_pago_propone_solo_el_saldo() -> None:
+    cliente, _repo, clave = _cliente_pagos()
+    creado = cliente.post(f"/api/analisis/{clave}/pagos", json={"naturaleza": "bienes"})
+    pago = f"/api/analisis/{clave}/pagos/{creado.json()['tramite_creado_id']}"
+    tramite = creado.json()["tramites"][0]["tramite"]
+    tramite["comunicacion_obligacion"].update(valor_antes_iva="1500000", uso_presupuestal="A-02")
+    cliente.put(pago, json=tramite)
+    datos = cliente.post(f"/api/analisis/{clave}/pagos", json={"naturaleza": "bienes"}).json()
+    segundo = datos["tramites"][1]["tramite"]["comunicacion_obligacion"]
+    assert segundo["valor_antes_iva"] == "500000"
+    assert segundo["uso_presupuestal"] == "A-02"
+    assert datos["saldo_acumulado"]["excede_valor_vigente"] is False
+    # Volver a guardar el primero por encima del saldo avisa.
+    tramite["comunicacion_obligacion"]["valor_antes_iva"] = "1900000"
+    assert _estados(_tramite(cliente.put(pago, json=tramite)))["pago_supera_saldo"] == "revisar"
+
+
+def test_descarga_conjunta_de_los_formatos_que_aplican() -> None:
+    cliente, _repo, clave = _cliente_pagos()
+    creado = cliente.post(f"/api/analisis/{clave}/pagos", json={"naturaleza": "bienes"})
+    pago = f"/api/analisis/{clave}/pagos/{creado.json()['tramite_creado_id']}"
+    r = cliente.get(f"{pago}/formatos.zip")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/zip"
+    assert int(r.headers["x-campos-pendientes"]) > 0
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        nombres = sorted(z.namelist())
+        assert [n[:9] for n in nombres] == ["GIL-F-010", "GRF-F-087", "GRF-F-089"]
+        acta = openpyxl.load_workbook(io.BytesIO(z.read(nombres[0])))["Formato GIL-F-010"]
+    assert acta["C19"].value == "ACME SAS"
+    assert acta["C41"].value == "POR DILIGENCIAR"
+
+    cliente.put(pago, json={"naturaleza": "servicios"})
+    with zipfile.ZipFile(io.BytesIO(cliente.get(f"{pago}/formatos.zip").content)) as z:
+        assert [n[:9] for n in z.namelist()] == ["GRF-F-089"]

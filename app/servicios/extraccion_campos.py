@@ -66,7 +66,6 @@ _RE_PROCESO = re.compile(
 _RE_MONTO_PARENTESIS = re.compile(r"\(\s*\$\s*([\d.,]+)\s*\)")
 _RE_PLAZO = re.compile(r"\((\d{1,4})\)\s*(d[ií]as|meses)", re.IGNORECASE)
 _RE_FECHA_HORA = re.compile(r"\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}\s*[AP]M")
-_RE_RUBRO = re.compile(r"\b\d{2}-\d{2}-\d{2}-\d{3}-\d{6}\b")
 _RE_NIT = re.compile(r"\bNIT[:\s.]*([\d.,]{6,15}\s*-?\s*\d?)", re.IGNORECASE)
 _RE_UNSPSC = re.compile(r"\b(\d{8})\s*-\s*[A-Za-zÁÉÍÓÚÑáéíóúñ]")
 
@@ -793,19 +792,75 @@ def leer_certificado_repositorio(clasificado: DocumentoClasificado) -> dict[str,
     return datos
 
 
-_RE_DEPENDENCIA_SIIF = re.compile(
-    r"\b(\d{6})\s+CENTRO\s+DE\s+GESTI[ÓO]N[^-\n]*-\s*([^\n.]+)",
-    re.IGNORECASE,
+# Fila de «ítem para afectación de gasto» del SIIF, con el texto ya en una sola línea:
+# dependencia, posición del catálogo de gasto, fuente, recurso y situación de fondos. La
+# unidad ejecutora (36-02-00-068-954610) es el código PCI: no es ni dependencia ni rubro.
+_RE_LINEA_SIIF = re.compile(
+    r"(?<![\d-])(?P<codigo>\d{6})\s+(?P<nombre>[^:]{1,250}?)\s+"
+    r"(?P<posicion>[A-C](?:-[0-9A-Z]+){2,})\s+(?P<descripcion>[^:]{1,800}?)\s+"
+    r"(?P<fuente>Propios|Naci[óo]n)\s+(?P<recurso>\d{1,3})\s+(?P<situacion>CSF|SSF)\b"
 )
-_RE_FUENTE_SIIF = re.compile(r"\b(Propios|Naci[óo]n)\b", re.IGNORECASE)
+_RE_TOTAL_SIIF = re.compile(r"Total:" + r"\s*([\d.]+,\d{2})" * 4)
+
+_BANCOS_COLOMBIA: tuple[tuple[str, str], ...] = (
+    ("BANCOLOMBIA", "Bancolombia"),
+    ("BANCO DE BOGOTA", "Banco de Bogotá"),
+    ("DAVIVIENDA", "Davivienda"),
+    ("BBVA", "BBVA Colombia"),
+    ("BANCO DE OCCIDENTE", "Banco de Occidente"),
+    ("BANCO POPULAR", "Banco Popular"),
+    ("BANCO AGRARIO", "Banco Agrario"),
+    ("AV VILLAS", "Banco AV Villas"),
+    ("SCOTIABANK COLPATRIA", "Scotiabank Colpatria"),
+    ("COLPATRIA", "Scotiabank Colpatria"),
+    ("ITAU", "Itaú"),
+    ("CAJA SOCIAL", "Banco Caja Social"),
+    ("BANCOOMEVA", "Bancoomeva"),
+    ("FINANDINA", "Banco Finandina"),
+    ("PICHINCHA", "Banco Pichincha"),
+    ("NEQUI", "Nequi"),
+    ("DAVIPLATA", "Daviplata"),
+)
 
 
-def _dependencia_y_fuente_siif(texto: str) -> tuple[str, str]:
-    dep = _RE_DEPENDENCIA_SIIF.search(texto)
-    dependencia = colapsar_espacios(f"{dep.group(1)} {dep.group(2)}") if dep else ""
-    fuente_m = _RE_FUENTE_SIIF.search(texto)
-    fuente = colapsar_espacios(fuente_m.group(1)).capitalize() if fuente_m else ""
-    return dependencia, fuente
+def banco_reconocido(texto: str) -> str:
+    """Nombre corriente del banco que se menciona en el texto, o vacío si no se reconoce."""
+    clave = clave_rotulo(texto)
+    return next((nombre for patron, nombre in _BANCOS_COLOMBIA if patron in clave), "")
+
+
+def _lineas_siif(texto: str) -> tuple[AfectacionPresupuestal, ...]:
+    """Líneas de afectación de un CDP o de un registro presupuestal del SIIF Nación.
+
+    El PDF parte cada celda en varios renglones, así que se lee sobre el texto corrido.
+    """
+    corrido = colapsar_espacios(texto)
+    marcas = list(_RE_LINEA_SIIF.finditer(corrido))
+    fines = [marca.start() for marca in marcas[1:]] + [len(corrido)]
+    lineas = []
+    for marca, fin in zip(marcas, fines):
+        total = _RE_TOTAL_SIIF.search(corrido, marca.end(), fin)
+        cifras = total.groups() if total else ("", "", "", "")
+        inicial, _, actual, saldo = (_monto_siif(cifra) for cifra in cifras)
+        nombre = re.sub(r"(\w)- (?=\w)", r"\1-", marca["nombre"]).rstrip(" .")
+        lineas.append(
+            AfectacionPresupuestal(
+                dependencia=f"{marca['codigo']} {nombre}",
+                fuente="Propios" if marca["fuente"] == "Propios" else "Nación",
+                recurso=marca["recurso"],
+                valor_inicial=inicial,
+                saldo=saldo,
+                posicion_gasto=f"{marca['posicion']} {marca['descripcion']}",
+                situacion=marca["situacion"],
+                valor_actual=actual,
+            )
+        )
+    return tuple(lineas)
+
+
+def _seccion_siif(texto: str, inicio: str, fin: str) -> str:
+    """Texto entre dos encabezados del formato del SIIF, o vacío si falta el primero."""
+    return texto.partition(inicio)[2].partition(fin)[0]
 
 
 def leer_registro_presupuestal(
@@ -826,7 +881,14 @@ def leer_registro_presupuestal(
     valor_inicial = _monto_tras_rotulo(texto, r"Valor Inicial:")
     if not numero and valor_inicial is None:
         return None
-    dependencia, fuente = _dependencia_y_fuente_siif(texto)
+    lineas = _lineas_siif(texto)
+    principal = lineas[0] if lineas else AfectacionPresupuestal()
+    cuenta = _seccion_siif(texto, "CUENTA BANCARIA", "ORDENADOR DEL GASTO")
+    banco = colapsar_espacios(_tras_rotulo(cuenta, r"Banco:", r"[^\n:]+(?=\n|$)"))
+    tipo_cuenta = _tras_rotulo(cuenta, r"Tipo:", r"Ahorro|Corriente")
+    seccion_ordenador = _seccion_siif(
+        texto.partition("DOCUMENTO SOPORTE")[0], "ORDENADOR DEL GASTO", "CAJA MENOR"
+    )
     return RegistroPresupuestal(
         numero=numero,
         fecha=a_fecha(_tras_rotulo(texto, r"Fecha Registro:", r"\d{4}-\d{2}-\d{2}")),
@@ -838,14 +900,27 @@ def leer_registro_presupuestal(
         tercero=colapsar_espacios(_tras_rotulo(texto, r"Raz[óo]n Social:", r"[^\n]+")),
         nit_tercero=_tras_rotulo(texto, r"Identificaci[óo]n:\s*NIT", r"\d{6,15}"),
         contrato=_tras_rotulo(texto, r"N[úu]mero:", r"CO1\.PCCNTR\.\d+"),
-        dependencia=dependencia,
-        fuente=fuente,
+        dependencia=principal.dependencia,
+        fuente=principal.fuente,
+        lineas=lineas,
+        banco=banco_reconocido(banco) or banco,
+        tipo_cuenta={"Ahorro": "ahorros", "Corriente": "corriente"}.get(tipo_cuenta, ""),
+        numero_cuenta=_tras_rotulo(cuenta, r"N[úu]mero:", r"\d[\d-]{4,19}"),
+        ordenador_nombre=colapsar_espacios(
+            _tras_rotulo(seccion_ordenador, r"Nombre:", r"[^\n:]+(?=\n|$)")
+        ),
+        ordenador_cargo=colapsar_espacios(_tras_rotulo(seccion_ordenador, r"Cargo:", r"[^:]+")),
     )
 
 
 def _monto_tras_rotulo(texto: str, rotulo: str) -> Decimal | None:
     """Monto que sigue a un rótulo del SIIF, sin los centavos en cero."""
-    monto = a_decimal(_tras_rotulo(texto, rotulo, r"[\d.,]+"))
+    return _monto_siif(_tras_rotulo(texto, rotulo, r"[\d.,]+"))
+
+
+def _monto_siif(cifra: str) -> Decimal | None:
+    """Cifra del SIIF como número, sin los centavos en cero."""
+    monto = a_decimal(cifra)
     return None if monto is None else _sin_centavos_nulos(monto)
 
 
@@ -1242,40 +1317,12 @@ def _celda(fila: Fila, indice: int | None) -> str:
 # --------------------------------------------------------------------------------------
 
 
-def _afectaciones_cdp(texto_crudo: str) -> tuple[AfectacionPresupuestal, ...]:
-    marcas = list(_RE_DEPENDENCIA_SIIF.finditer(texto_crudo))
-    if not marcas:
-        return ()
-    afectaciones: list[AfectacionPresupuestal] = []
-    for indice, marca in enumerate(marcas):
-        fin = marcas[indice + 1].start() if indice + 1 < len(marcas) else len(texto_crudo)
-        bloque = texto_crudo[marca.start() : fin]
-        dependencia = colapsar_espacios(f"{marca.group(1)} {marca.group(2)}")
-        fuente_m = _RE_FUENTE_SIIF.search(bloque)
-        fuente = colapsar_espacios(fuente_m.group(1)).capitalize() if fuente_m else ""
-        rec_m = re.search(r"\b(?:Propios|Naci[óo]n)\s+(\d{1,3})\b", bloque, re.IGNORECASE)
-        recurso = rec_m.group(1) if rec_m else ""
-        total_m = re.search(
-            r"Total:\s*([\d.,]+)\s+[\d.,]+\s+([\d.,]+)\s+([\d.,]+)",
-            bloque,
-            re.IGNORECASE,
-        )
-        valor_ini = a_decimal(total_m.group(1)) if total_m else None
-        saldo_linea = a_decimal(total_m.group(3)) if total_m else valor_ini
-        afectaciones.append(
-            AfectacionPresupuestal(
-                dependencia=dependencia,
-                fuente=fuente,
-                recurso=recurso,
-                valor_inicial=valor_ini,
-                saldo=saldo_linea,
-            )
-        )
-    return tuple(afectaciones)
-
-
 def leer_cdp(clasificado: DocumentoClasificado) -> CertificadoDisponibilidad | None:
-    """Extrae número, valores, rubro y fuentes por dependencia del CDP."""
+    """Extrae número, valores y líneas de afectación del CDP.
+
+    El rubro es la posición del catálogo de gasto de la primera línea. Si no se puede leer
+    queda vacío: el código PCI de la unidad ejecutora no lo reemplaza.
+    """
     documento = clasificado.documento
     tablas = documento.tablas
     texto_crudo = documento.texto()
@@ -1291,7 +1338,7 @@ def leer_cdp(clasificado: DocumentoClasificado) -> CertificadoDisponibilidad | N
         _primer_grupo(re.compile(r"Saldo x\s*Comprometer:\s*([\d.,]+)"), texto)
     )
     estado = valor_tras_rotulo(tablas, "Estado:")
-    rubro = _RE_RUBRO.search(texto)
+    afectaciones = _lineas_siif(texto_crudo)
 
     if not numero and valor_inicial is None:
         return None
@@ -1299,9 +1346,9 @@ def leer_cdp(clasificado: DocumentoClasificado) -> CertificadoDisponibilidad | N
         numero=numero,
         valor_total=valor_inicial,
         saldo=saldo,
-        rubro=rubro.group(0) if rubro else "",
+        rubro=afectaciones[0].posicion_gasto if afectaciones else "",
         estado=estado,
-        afectaciones=_afectaciones_cdp(texto_crudo),
+        afectaciones=afectaciones,
     )
 
 

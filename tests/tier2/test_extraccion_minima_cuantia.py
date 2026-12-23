@@ -30,6 +30,7 @@ from app.servicios.extraccion_campos import (
     construir_expediente,
     leer_carta_aceptacion,
     leer_certificado_repositorio,
+    leer_cdp,
     leer_registro_presupuestal,
 )
 
@@ -295,6 +296,72 @@ def test_el_registro_presupuestal_conserva_los_centavos_cuando_no_son_cero() -> 
     assert registro is not None
     assert registro.valor_inicial == Decimal("10318193.50")
     assert str(registro.valor_actual) == "10318193"
+
+
+def _linea_siif(dependencia: str, fuente: str, recurso: str, valor: str) -> str:
+    """Una fila de «Ítem para afectación de gasto» tal como la parte el PDF del SIIF."""
+    return (
+        f"{dependencia} \nC-3603-1300-20-20305C-3603025-02 \nADQUIS. DE BYS - SERVICIO DE \n"
+        f"FORMACIÓN   PROFESIONAL \n{fuente}\n{recurso}\nCSF\nFECHA OPERACIÓN\nVALOR INICIAL\n"
+        f"Total:\n{valor}\n0,00\n{valor}\n{valor}\n"
+    )
+
+
+LINEA_BIENESTAR = _linea_siif(
+    "954642  CENTRO DE \nGESTION DEL \nORIENTE-\nSANTANDER - \nBIENESTAR APRENDICES.",
+    "Propios", "20", "12.000.000,00",
+)
+LINEA_FORMACION = _linea_siif(
+    "954645  CENTRO DE \nGESTION - SERVICIOS", "Nación", "10", "5.000.000,00"
+)
+RUBRO_SIIF = "C-3603-1300-20-20305C-3603025-02 ADQUIS. DE BYS - SERVICIO DE FORMACIÓN PROFESIONAL"
+
+
+def test_el_registro_presupuestal_lee_linea_cuenta_y_ordenador() -> None:
+    texto = TEXTO_REGISTRO.replace(
+        "DOCUMENTO SOPORTE", "Cargo: \nSUBDIRECTOR DEL \nCENTRO \nCAJA MENOR\nDOCUMENTO SOPORTE"
+    )
+    registro = leer_registro_presupuestal(documento("compromiso.pdf", texto + LINEA_BIENESTAR))
+
+    assert registro is not None
+    (linea,) = registro.lineas
+    assert linea.dependencia == (
+        "954642 CENTRO DE GESTION DEL ORIENTE-SANTANDER - BIENESTAR APRENDICES"
+    )
+    assert linea.posicion_gasto == RUBRO_SIIF
+    assert (linea.fuente, linea.recurso, linea.situacion) == ("Propios", "20", "CSF")
+    assert linea.valor_actual == Decimal("12000000")
+    assert (registro.dependencia, registro.fuente) == (linea.dependencia, "Propios")
+    assert (registro.banco, registro.tipo_cuenta) == ("Davivienda", "ahorros")
+    assert registro.numero_cuenta == "046090610554"
+    assert registro.ordenador_nombre == "CLARA INES PEÑA CARDENAS"
+    assert registro.ordenador_cargo == "SUBDIRECTOR DEL CENTRO"
+
+
+def test_un_registro_sin_tabla_no_toma_la_unidad_ejecutora_como_dependencia() -> None:
+    registro = leer_registro_presupuestal(documento("compromiso.pdf", TEXTO_REGISTRO))
+    assert registro is not None
+    assert registro.lineas == ()
+    assert (registro.dependencia, registro.fuente) == ("", "")
+
+
+@pytest.mark.parametrize("separador", ["", "1\nde\n2\nPágina\n\f"])
+def test_el_certificado_y_el_registro_conservan_todas_sus_lineas(separador) -> None:
+    tabla = LINEA_BIENESTAR + separador + LINEA_FORMACION
+    registro = leer_registro_presupuestal(documento("compromiso.pdf", TEXTO_REGISTRO + tabla))
+    certificado = leer_cdp(
+        DocumentoClasificado(
+            DocumentoLeido(nombre="cdp.pdf", paginas=tuple(f"Numero:\n8526\n{tabla}".split("\f"))),
+            TipoDocumento.CDP,
+        )
+    )
+    assert registro is not None and certificado is not None
+    assert registro.lineas == certificado.afectaciones
+    assert [(a.dependencia[:6], a.fuente, a.recurso, a.valor_inicial) for a in registro.lineas] == [
+        ("954642", "Propios", "20", Decimal("12000000")),
+        ("954645", "Nación", "10", Decimal("5000000")),
+    ]
+    assert certificado.rubro == RUBRO_SIIF
 
 
 def test_varios_soportes_con_la_misma_copia_de_rp_no_suman_el_compromiso_dos_veces() -> None:

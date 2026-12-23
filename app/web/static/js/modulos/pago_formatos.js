@@ -42,6 +42,13 @@ function campoSelect(grupo, nombre, etiqueta, valor, items) {
     </label>`;
 }
 
+export const OPCIONES_CLASIFICACION = [
+  { value: "no_marcada", label: "Sin marcar" },
+  { value: "publica", label: "Pública" },
+  { value: "publica_clasificada", label: "Pública clasificada" },
+  { value: "publica_reservada", label: "Pública reservada" },
+];
+
 export function renderizarPendientes(lista, nombreFormato) {
   if (!lista || !lista.length) {
     return `<p class="prosa pago-estado-badge pago-estado-badge--ok">Todos los campos obligatorios de ${escaparHtml(nombreFormato)} están listos.</p>`;
@@ -80,6 +87,7 @@ export function renderizarFormularioGil010(acta, catalogos, pendientes, clave, p
         ${campoTexto("acta_recibo", "fecha_vencimiento", "Fecha de vencimiento", acta.fecha_vencimiento, { tipo: "date" })}
         ${campoTexto("acta_recibo", "cantidad_devolutivos", "Cantidad bienes devolutivos", acta.cantidad_devolutivos, { tipo: "number", attrs: 'step="1"' })}
         ${campoTexto("acta_recibo", "cantidad_consumo", "Cantidad bienes de consumo", acta.cantidad_consumo, { tipo: "number", attrs: 'step="1"' })}
+        ${campoSelect("acta_recibo", "clasificacion", "Clasificación de la información", acta.clasificacion, OPCIONES_CLASIFICACION)}
         ${campoTexto("acta_recibo", "objeto", "Objeto del contrato", acta.objeto, { tipo: "textarea", ancho: true })}
         ${campoTexto("acta_recibo", "observaciones_fichas", "Observaciones (programas y números de fichas)", acta.observaciones_fichas, { tipo: "textarea", ancho: true })}
         ${campoTexto("acta_recibo", "supervisor_nombre", "Nombre completo del supervisor", acta.supervisor_nombre)}
@@ -139,6 +147,7 @@ export function renderizarFormularioGrf087(rel, catalogos, pendientes, clave, pa
         ${campoTexto("relacion_almacen", "supervisor_cargo", "Cargo supervisor", rel.supervisor_cargo)}
         ${campoTexto("relacion_almacen", "supervisor_cedula", "Cédula supervisor", rel.supervisor_cedula)}
         ${campoTexto("relacion_almacen", "supervisor_correo", "Correo supervisor", rel.supervisor_correo, { tipo: "email" })}
+        ${campoSelect("relacion_almacen", "clasificacion", "Clasificación de la información", rel.clasificacion, OPCIONES_CLASIFICACION)}
         ${campoTexto("relacion_almacen", "objeto", "Objeto contractual", rel.objeto, { tipo: "textarea", ancho: true })}
         ${campoTexto("relacion_almacen", "observaciones", "Observaciones", rel.observaciones, { tipo: "textarea", ancho: true })}
       </div>
@@ -208,6 +217,7 @@ export function renderizarFormularioGrf089(com, pendientes, clave, pagoId, total
         ${campoSelect("comunicacion_obligacion", "tipo_cuenta", "Tipo de cuenta", com.tipo_cuenta, ["ahorros", "corriente"])}
         ${campoTexto("comunicacion_obligacion", "numero_cuenta", "Número de cuenta", com.numero_cuenta)}
         ${campoTexto("comunicacion_obligacion", "banco", "Banco", com.banco)}
+        ${campoSelect("comunicacion_obligacion", "clasificacion", "Clasificación de la información", com.clasificacion, OPCIONES_CLASIFICACION)}
         ${campoTexto("comunicacion_obligacion", "concepto_pago", "Concepto del pago", com.concepto_pago, { tipo: "textarea", ancho: true })}
         ${campoTexto("comunicacion_obligacion", "objeto", "Objeto contractual", com.objeto, { tipo: "textarea", ancho: true })}
       </div>

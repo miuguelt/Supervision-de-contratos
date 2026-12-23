@@ -349,7 +349,12 @@ def test_el_certificado_de_disponibilidad_presupuestal(expediente_muestra) -> No
     assert expediente.cdp.numero == "8526"
     assert expediente.cdp.valor_total == Decimal("17000000.00")
     assert expediente.cdp.saldo == Decimal("17000000.00")
-    assert expediente.cdp.rubro == "36-02-00-068-954610"
+    # La posición del catálogo del gasto; 36-02-00-068-954610 es la unidad ejecutora.
+    assert expediente.cdp.rubro.startswith("C-3603-1300-20-20305C-3603025-02 ADQUIS. DE BYS")
+    assert [(a.dependencia[:6], a.fuente, a.recurso) for a in expediente.cdp.afectaciones] == [
+        ("954642", "Propios", "20"),
+        ("954645", "Nación", "10"),
+    ]
 
 
 def test_el_proponente_evaluado_y_su_resultado() -> None:

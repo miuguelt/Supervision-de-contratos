@@ -15,8 +15,10 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from app.adaptadores.serializacion import a_dict, desde_dict
+from app.dominio.completitud_pago import actualizar_derivados
 from app.dominio.reporte_items import consolidar_items_contrato
 from app.dominio.tramite_pago import (
+    PerfilSupervisor,
     precargar_tramite_pago,
     sincronizar_pagos_en_informe,
 )
@@ -60,6 +62,7 @@ def crear_router_prefactura(
     buscar: Callable[[str], Any],
     persistir: Callable[[Any], str],
     nombre_seguro: Callable[[str], str],
+    obtener_perfil: Callable[[], PerfilSupervisor | None] = lambda: None,
 ) -> APIRouter:
     """Crea el router del reporte Excel de ítems y validación de prefacturas PDF."""
     router = APIRouter()
@@ -301,6 +304,8 @@ def crear_router_prefactura(
                     numero_pago=siguiente,
                     hoy=hoy,
                     ahora=ahora,
+                    perfil_supervisor=obtener_perfil(),
+                    otros_pagos=gestion.tramites,
                 )
                 destino = replace(destino, identificador=f"pago-{siguiente}-{uuid.uuid4().hex[:6]}")
                 tramites.append(destino)
@@ -346,7 +351,15 @@ def crear_router_prefactura(
                 relacion_almacen=rel,
                 acta_recibo=acta,
                 actualizado_en=ahora,
+                # La prefactura respalda el valor: deja de ser una propuesta del sistema.
+                campos_por_confirmar=tuple(
+                    clave
+                    for clave in actual.campos_por_confirmar
+                    if clave not in ("valor_antes_iva", "valor_acta")
+                    or datos_pf.subtotal is None
+                ),
             )
+            actualizado = actualizar_derivados(actual, actualizado)
             tramites[idx_destino] = actualizado
             guardado.gestion_pagos = replace(gestion, tramites=tuple(tramites))
             guardado.informe = sincronizar_pagos_en_informe(
@@ -357,6 +370,7 @@ def crear_router_prefactura(
                 guardado,
                 hoy,
                 aviso,
+                perfil_supervisor=obtener_perfil(),
                 informe_sincronizado=True,
             )
             respuesta["tramite_aplicado_id"] = actualizado.identificador

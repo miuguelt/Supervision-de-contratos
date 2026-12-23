@@ -35,6 +35,7 @@ def deduplicar_registros_presupuestales(
             registro.contrato,
             registro.dependencia,
             registro.fuente,
+            registro.lineas,
         )
         unicos.setdefault(clave, registro)
     return tuple(unicos.values())

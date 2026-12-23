@@ -532,13 +532,16 @@ class HitoCronograma:
 
 @dataclass(frozen=True)
 class AfectacionPresupuestal:
-    """Línea de fuente o dependencia presupuestal dentro de un CDP."""
+    """Línea «ítem para afectación de gasto» de un CDP o de un registro presupuestal."""
 
     dependencia: str = ""
     fuente: str = ""
     recurso: str = ""
     valor_inicial: Decimal | None = None
     saldo: Decimal | None = None
+    posicion_gasto: str = ""
+    situacion: str = ""
+    valor_actual: Decimal | None = None
 
 
 @dataclass
@@ -576,6 +579,12 @@ class RegistroPresupuestal:
     contrato: str = ""
     dependencia: str = ""
     fuente: str = ""
+    lineas: tuple[AfectacionPresupuestal, ...] = ()
+    banco: str = ""
+    tipo_cuenta: str = ""
+    numero_cuenta: str = ""
+    ordenador_nombre: str = ""
+    ordenador_cargo: str = ""
 
 
 @dataclass(frozen=True)

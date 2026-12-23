@@ -7,6 +7,7 @@ import os
 import tempfile
 import threading
 import uuid
+import zipfile
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Any, Callable
@@ -15,6 +16,16 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.adaptadores.serializacion import a_dict, desde_dict
+from app.dominio.completitud_pago import (
+    actualizar_derivados,
+    completar_vacios,
+    conservar_por_confirmar,
+    contexto_del_pago,
+    evaluar_completitud,
+    pendientes_gil_f_010,
+    pendientes_grf_f_087,
+    pendientes_grf_f_089,
+)
 from app.dominio.modelos import EstadoTramiteModificacion, TipoModificacion
 from app.dominio.modificaciones import CATALOGO_MODIFICACIONES, analizar_viabilidad_modificacion
 from app.dominio.tramite_pago import (
@@ -36,14 +47,13 @@ from app.dominio.tramite_pago import (
     evaluar_plazo_siif,
     evaluar_requisitos_paquetes,
     inferir_naturaleza_contrato,
-    pendientes_gil_f_010,
-    pendientes_grf_f_087,
-    pendientes_grf_f_089,
     precargar_tramite_pago,
     sincronizar_pagos_en_informe,
     total_pago_comunicacion,
+    valor_vigente_contrato,
 )
 from app.dominio.tramite_pago_catalogos import (
+    CAMPOS_COMPARTIDOS,
     DATOS_CGAO_PREDETERMINADOS,
     GUIA_REGISTRO_SIIF,
     GUIAS_HITOS_PAGO,
@@ -71,11 +81,20 @@ _INSTRUCTIVOS_PERMITIDOS: dict[str, tuple[str, str]] = {
     ),
 }
 
+# Datos que «Aplicar fuentes» reescribe con la factura y las recibidas elegidas.
+_CLAVES_DE_FUENTES = frozenset(
+    {"valor_antes_iva", "valor_acta", "cantidad_consumo", "cantidad_devolutivos"}
+)
+
 _MEDIA_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _MEDIA_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _resumen_tramite(tramite: TramitePago, hoy: date) -> dict[str, Any]:
+def _otros_pagos(guardado, pago_id: str) -> tuple[TramitePago, ...]:
+    return tuple(t for t in guardado.gestion_pagos.tramites if t.identificador != pago_id)
+
+
+def _resumen_tramite(guardado, tramite: TramitePago, hoy: date) -> dict[str, Any]:
     com = tramite.comunicacion_obligacion
     factura = com.numero_factura or tramite.relacion_almacen.numero_factura
     nit = com.nit_cedula or tramite.acta_recibo.nit_cedula
@@ -86,7 +105,17 @@ def _resumen_tramite(tramite: TramitePago, hoy: date) -> dict[str, Any]:
         tramite.fecha_recepcion_factura_siif, tramite.factura_aprobada_siif, hoy
     )
     requisitos = evaluar_requisitos_paquetes(tramite, hoy)
-    correos = construir_correos_tramite_pago(tramite, hoy)
+    valor_contrato = valor_vigente_contrato(guardado.expediente, guardado.informe)
+    correos = construir_correos_tramite_pago(tramite, hoy, valor_contrato)
+    completitud = evaluar_completitud(
+        tramite,
+        contexto_del_pago(
+            guardado.expediente,
+            guardado.informe,
+            _otros_pagos(guardado, tramite.identificador),
+        ),
+    )
+    por_confirmar = tramite.campos_por_confirmar
     return {
         "tramite": a_dict(tramite),
         "total_pago": str(total_pago_comunicacion(com)),
@@ -95,10 +124,13 @@ def _resumen_tramite(tramite: TramitePago, hoy: date) -> dict[str, Any]:
         "requisitos_paquetes": a_dict(requisitos),
         "correos": a_dict(correos),
         "pendientes": {
-            "gil_f_010": list(pendientes_gil_f_010(tramite.acta_recibo)),
-            "grf_f_087": list(pendientes_grf_f_087(tramite.relacion_almacen)),
-            "grf_f_089": list(pendientes_grf_f_089(tramite.comunicacion_obligacion)),
+            "gil_f_010": list(pendientes_gil_f_010(tramite.acta_recibo, por_confirmar)),
+            "grf_f_087": list(pendientes_grf_f_087(tramite.relacion_almacen, por_confirmar)),
+            "grf_f_089": list(
+                pendientes_grf_f_089(tramite.comunicacion_obligacion, por_confirmar)
+            ),
         },
+        "completitud": a_dict(completitud),
     }
 
 
@@ -179,7 +211,7 @@ def _serializar_gestion(
         "naturaleza_sugerida": naturaleza_sugerida.value,
         "naturaleza_predeterminada": gestion.naturaleza_predeterminada.value,
         "siif_registrado_supervisor": gestion.siif_registrado_supervisor,
-        "tramites": [_resumen_tramite(t, hoy) for t in gestion.tramites],
+        "tramites": [_resumen_tramite(guardado, t, hoy) for t in gestion.tramites],
         "saldo_acumulado": a_dict(saldo),
         "modificacion_pendiente": mod_pendiente,
         "estado_radicacion": estado_radicacion,
@@ -193,6 +225,7 @@ def _serializar_gestion(
             "tipos_adquisicion": list(TIPOS_ADQUISICION_GIL010),
             "tipos_entrega": list(TIPOS_ENTREGA_GIL010),
             "tipos_movimiento": {str(k): v for k, v in TIPOS_MOVIMIENTO_GRF087.items()},
+            "campos_compartidos": [list(destinos) for destinos in CAMPOS_COMPARTIDOS],
             "guia_registro_siif": a_dict(GUIA_REGISTRO_SIIF),
             "guias_hitos": a_dict(GUIAS_HITOS_PAGO),
         },
@@ -304,7 +337,7 @@ def _aplicar_actualizacion(actual: TramitePago, datos: dict[str, Any], ahora: da
     if "recibidas_ids" in datos and isinstance(datos["recibidas_ids"], list):
         recibidas_sel = tuple(str(x).strip() for x in datos["recibidas_ids"] if str(x).strip())
 
-    return replace(
+    nuevo = replace(
         actual,
         naturaleza=naturaleza,
         tipo_pago=tipo_pago,
@@ -326,6 +359,42 @@ def _aplicar_actualizacion(actual: TramitePago, datos: dict[str, Any], ahora: da
         actualizado_en=ahora,
         factura_seleccionada=factura_sel,
         recibidas_ids=recibidas_sel,
+    )
+    recibidos = datos.get("campos_por_confirmar")
+    sin_confirmar = (
+        tuple(str(clave) for clave in recibidos)
+        if isinstance(recibidos, list)
+        else actual.campos_por_confirmar
+    )
+    nuevo = replace(
+        nuevo, campos_por_confirmar=conservar_por_confirmar(actual, nuevo, sin_confirmar)
+    )
+    return actualizar_derivados(actual, nuevo)
+
+
+def _o_actual(propuesto: Any, actual: Any) -> Any:
+    """Conserva el valor actual cuando la fuente no trae uno. El cero sí es un valor."""
+    return actual if propuesto is None else propuesto
+
+
+def _generar_formato(tramite: TramitePago, codigo: str, base: str, carpeta: str):
+    """Genera un formato oficial en la carpeta y devuelve su nombre, resultado y tipo."""
+    por_confirmar = tramite.campos_por_confirmar
+    if codigo == "gil-f-010":
+        nombre = f"GIL-F-010_Acta_{tramite.acta_recibo.acta_numero or tramite.numero_pago}_{base}.xlsx"
+        ruta = os.path.join(carpeta, nombre)
+        return nombre, generar_gil_f_010(tramite.acta_recibo, ruta, por_confirmar=por_confirmar), _MEDIA_XLSX
+    if codigo == "grf-f-087":
+        nombre = f"GRF-F-087_Pago_{tramite.numero_pago}_{base}.xlsx"
+        ruta = os.path.join(carpeta, nombre)
+        return nombre, generar_grf_f_087(tramite.relacion_almacen, ruta, por_confirmar=por_confirmar), _MEDIA_XLSX
+    if codigo == "grf-f-089":
+        nombre = f"GRF-F-089_Pago_{tramite.numero_pago}_{base}.docx"
+        ruta = os.path.join(carpeta, nombre)
+        return nombre, generar_grf_f_089(tramite.comunicacion_obligacion, ruta, por_confirmar=por_confirmar), _MEDIA_DOCX
+    raise HTTPException(
+        status_code=404,
+        detail="Formato no reconocido. Use gil-f-010, grf-f-087 o grf-f-089.",
     )
 
 
@@ -396,6 +465,7 @@ def crear_router_pagos(
                 perfil_supervisor=perfil,
                 factura_numero=factura_numero,
                 recibidas_ids=recibidas_ids,
+                otros_pagos=gestion.tramites,
             )
             nuevo = replace(nuevo, identificador=f"pago-{siguiente}-{uuid.uuid4().hex[:6]}")
             guardado.gestion_pagos = replace(
@@ -468,12 +538,17 @@ def crear_router_pagos(
                 perfil_supervisor=perfil,
                 factura_numero=factura_numero,
                 recibidas_ids=recibidas_ids,
+                otros_pagos=_otros_pagos(guardado, pago_id),
             )
             acta = replace(
                 actual.acta_recibo,
-                valor_total=base.acta_recibo.valor_total,
-                cantidad_consumo=base.acta_recibo.cantidad_consumo,
-                cantidad_devolutivos=base.acta_recibo.cantidad_devolutivos,
+                valor_total=_o_actual(base.acta_recibo.valor_total, actual.acta_recibo.valor_total),
+                cantidad_consumo=_o_actual(
+                    base.acta_recibo.cantidad_consumo, actual.acta_recibo.cantidad_consumo
+                ),
+                cantidad_devolutivos=_o_actual(
+                    base.acta_recibo.cantidad_devolutivos, actual.acta_recibo.cantidad_devolutivos
+                ),
                 supervisor_nombre=base.acta_recibo.supervisor_nombre or actual.acta_recibo.supervisor_nombre,
                 supervisor_identificacion=base.acta_recibo.supervisor_identificacion or actual.acta_recibo.supervisor_identificacion,
                 supervisor_cargo=base.acta_recibo.supervisor_cargo or actual.acta_recibo.supervisor_cargo,
@@ -494,7 +569,10 @@ def crear_router_pagos(
                 actual.comunicacion_obligacion,
                 numero_factura=base.comunicacion_obligacion.numero_factura or actual.comunicacion_obligacion.numero_factura,
                 concepto_pago=base.comunicacion_obligacion.concepto_pago or actual.comunicacion_obligacion.concepto_pago,
-                valor_antes_iva=base.comunicacion_obligacion.valor_antes_iva,
+                valor_antes_iva=_o_actual(
+                    base.comunicacion_obligacion.valor_antes_iva,
+                    actual.comunicacion_obligacion.valor_antes_iva,
+                ),
                 valor_iva=base.comunicacion_obligacion.valor_iva,
                 banco=base.comunicacion_obligacion.banco or actual.comunicacion_obligacion.banco,
                 tipo_cuenta=base.comunicacion_obligacion.tipo_cuenta or actual.comunicacion_obligacion.tipo_cuenta,
@@ -516,7 +594,14 @@ def crear_router_pagos(
                 comunicacion_obligacion=comunicacion,
                 vigencias=vigencias,
                 actualizado_en=ahora,
+                campos_por_confirmar=tuple(
+                    clave for clave in actual.campos_por_confirmar if clave not in _CLAVES_DE_FUENTES
+                )
+                + tuple(
+                    clave for clave in base.campos_por_confirmar if clave in _CLAVES_DE_FUENTES
+                ),
             )
+            actualizado = actualizar_derivados(actual, actualizado)
             lista = list(guardado.gestion_pagos.tramites)
             lista[idx] = actualizado
             guardado.gestion_pagos = replace(guardado.gestion_pagos, tramites=tuple(lista))
@@ -531,6 +616,47 @@ def crear_router_pagos(
                 perfil_supervisor=perfil,
                 informe_sincronizado=True,
             )
+
+    @router.post("/api/analisis/{clave}/pagos/{pago_id}/completar")
+    def completar_pago(clave: str, pago_id: str) -> dict[str, Any]:
+        """Vuelve a buscar en el expediente, la entrega, el perfil y el pago anterior."""
+        with _CANDADO_PAGOS:
+            guardado = buscar(clave)
+            idx, actual = _buscar_tramite(guardado, pago_id)
+            perfil = obtener_perfil()
+            ahora = datetime.now(timezone.utc)
+            base = precargar_tramite_pago(
+                guardado.expediente,
+                guardado.informe,
+                guardado.verificacion_entrega,
+                numero_pago=actual.numero_pago,
+                hoy=date.today(),
+                naturaleza=actual.naturaleza,
+                ahora=ahora,
+                perfil_supervisor=perfil,
+                factura_numero=actual.comunicacion_obligacion.numero_factura,
+                recibidas_ids=actual.recibidas_ids,
+                otros_pagos=_otros_pagos(guardado, pago_id),
+            )
+            completado = completar_vacios(actual, base)
+            lista = list(guardado.gestion_pagos.tramites)
+            lista[idx] = replace(completado, actualizado_en=ahora)
+            guardado.gestion_pagos = replace(guardado.gestion_pagos, tramites=tuple(lista))
+            guardado.informe = sincronizar_pagos_en_informe(
+                guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
+            )
+            aviso = persistir(guardado)
+            respuesta = _serializar_gestion(
+                guardado,
+                date.today(),
+                aviso,
+                perfil_supervisor=perfil,
+                informe_sincronizado=True,
+            )
+            antes = evaluar_completitud(actual)
+            despues = evaluar_completitud(completado)
+            respuesta["datos_completados"] = despues.datos_listos - antes.datos_listos
+            return respuesta
 
     @router.put("/api/analisis/{clave}/pagos/{pago_id}")
     async def actualizar_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
@@ -580,28 +706,8 @@ def crear_router_pagos(
         guardado = buscar(clave)
         _, tramite = _buscar_tramite(guardado, pago_id)
         base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
-        codigo_norm = codigo.strip().lower()
         with tempfile.TemporaryDirectory() as tmp:
-            if codigo_norm == "gil-f-010":
-                nombre = f"GIL-F-010_Acta_{tramite.acta_recibo.acta_numero or tramite.numero_pago}_{base}.xlsx"
-                ruta = os.path.join(tmp, nombre)
-                resultado = generar_gil_f_010(tramite.acta_recibo, ruta)
-                media = _MEDIA_XLSX
-            elif codigo_norm == "grf-f-087":
-                nombre = f"GRF-F-087_Pago_{tramite.numero_pago}_{base}.xlsx"
-                ruta = os.path.join(tmp, nombre)
-                resultado = generar_grf_f_087(tramite.relacion_almacen, ruta)
-                media = _MEDIA_XLSX
-            elif codigo_norm == "grf-f-089":
-                nombre = f"GRF-F-089_Pago_{tramite.numero_pago}_{base}.docx"
-                ruta = os.path.join(tmp, nombre)
-                resultado = generar_grf_f_089(tramite.comunicacion_obligacion, ruta)
-                media = _MEDIA_DOCX
-            else:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Formato no reconocido. Use gil-f-010, grf-f-087 o grf-f-089.",
-                )
+            nombre, resultado, media = _generar_formato(tramite, codigo.strip().lower(), base, tmp)
             with open(resultado.ruta, "rb") as archivo:
                 contenido = archivo.read()
         return Response(
@@ -610,6 +716,34 @@ def crear_router_pagos(
             headers={
                 "Content-Disposition": f'attachment; filename="{nombre}"',
                 "X-Campos-Pendientes": str(len(resultado.campos_pendientes)),
+            },
+        )
+
+    @router.get("/api/analisis/{clave}/pagos/{pago_id}/formatos.zip")
+    def descargar_formatos_pago(clave: str, pago_id: str) -> Response:
+        """Reúne los formatos que aplican al pago. Los de almacén no van en servicios."""
+        guardado = buscar(clave)
+        _, tramite = _buscar_tramite(guardado, pago_id)
+        base = nombre_seguro(guardado.numero_proceso or guardado.identificador)
+        codigos = ("gil-f-010", "grf-f-087", "grf-f-089")
+        if tramite.naturaleza == NaturalezaContratoPago.SERVICIOS:
+            codigos = ("grf-f-089",)
+        salida = io.BytesIO()
+        pendientes = 0
+        with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(
+            salida, "w", compression=zipfile.ZIP_DEFLATED
+        ) as paquete:
+            for codigo in codigos:
+                nombre, resultado, _ = _generar_formato(tramite, codigo, base, tmp)
+                paquete.write(resultado.ruta, nombre)
+                pendientes += len(resultado.campos_pendientes)
+        nombre_zip = f"Formatos_Pago_{tramite.numero_pago}_{base}.zip"
+        return Response(
+            content=salida.getvalue(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{nombre_zip}"',
+                "X-Campos-Pendientes": str(pendientes),
             },
         )
 

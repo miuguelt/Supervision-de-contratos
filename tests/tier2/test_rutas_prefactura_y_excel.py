@@ -232,6 +232,9 @@ def test_flujo_completo_prefactura_validar_revalidar_excel_y_eliminar() -> None:
     tramite_aplicado = pago_data["tramites"][0]["tramite"]
     assert tramite_aplicado["comunicacion_obligacion"]["numero_factura"] == "PF-101"
     assert tramite_aplicado["comunicacion_obligacion"]["valor_antes_iva"] == "200000"
+    # La prefactura respalda el valor, así que ya no es una propuesta por confirmar.
+    assert "valor_antes_iva" not in tramite_aplicado["campos_por_confirmar"]
+    assert tramite_aplicado["acta_recibo"]["valor_total"] == "200000"
     assert cliente.post(
         "/api/analisis/an-1/prefacturas/pf-inexistente/aplicar-a-pago",
         json={},

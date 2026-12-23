@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
 
 from app.dominio.modelos import (
+    AfectacionPresupuestal,
     AporteSeguridadSocial,
     Campo,
     CertificadoDisponibilidad,
@@ -32,7 +34,6 @@ from app.dominio.tramite_pago import (
     EstadoHitoPago,
     FilaPresupuestalRP,
     NaturalezaContratoPago,
-    NotaEntradaAlmacen,
     PerfilSupervisor,
     TipoPago,
     TramitePago,
@@ -46,14 +47,14 @@ from app.dominio.tramite_pago import (
     evaluar_requisitos_paquetes,
     formatear_fecha_corta_ddmmyyyy,
     inferir_naturaleza_contrato,
-    pendientes_gil_f_010,
-    pendientes_grf_f_087,
-    pendientes_grf_f_089,
+    es_codigo_pci,
+    pago_anterior,
     precargar_tramite_pago,
     sincronizar_pagos_en_informe,
     total_pago_comunicacion,
 )
 from app.dominio.tramite_pago_catalogos import (
+    DATOS_CGAO_PREDETERMINADOS,
     GUIA_REGISTRO_SIIF,
     GUIAS_HITOS_PAGO,
     TIPOS_ADQUISICION_GIL010,
@@ -126,7 +127,8 @@ def test_precargar_tramite_pago_bienes_y_servicios() -> None:
     t1 = precargar_tramite_pago(
         exp, inf, entrega, numero_pago=1, hoy=date(2026, 7, 15), ahora=ahora
     )
-    assert t1.tipo_pago == TipoPago.TOTAL
+    # La factura cubre la mitad del contrato: el primer pago no es el total.
+    assert t1.tipo_pago == TipoPago.PARCIAL
     assert t1.es_primer_desembolso is True
     assert t1.mes_cobro == "JUL"
     assert t1.acta_recibo.cantidad_consumo == 10
@@ -253,40 +255,11 @@ def test_correos_total_y_pendientes() -> None:
     assert "lreyeso@sena.edu.co" == correos.almacen.para
     assert "#$36-02-00-068-954610;CO1.PCCNTR.10;sup@sena.edu.co#$" in correos.proveedor_siif.cuerpo
 
-    # Pendientes vacíos vs completos
-    assert len(pendientes_gil_f_010(DatosActaRecibo(acta_numero=""))) == 12
-    acta_ok = DatosActaRecibo(
-        acta_numero="1",
-        fecha=date(2026, 7, 1),
-        ciudad_municipio="Vélez",
-        numero_acto_administrativo="C-1",
-        proveedor="ACME",
-        nit_cedula="900",
-        valor_total=Decimal("100"),
-        objeto="Compra",
-        observaciones_fichas="Ficha 1234",
-        supervisor_nombre="Ana",
-        supervisor_identificacion="123",
-        supervisor_correo="a@sena.edu.co",
-    )
-    assert pendientes_gil_f_010(acta_ok) == ()
-
-    assert len(pendientes_grf_f_087(DatosRelacionAlmacen())) == 9
-    rel_ok = DatosRelacionAlmacen(
-        numero_contrato="C-1",
-        contratista="ACME",
-        nit_cedula="900",
-        numero_factura="FE-1",
-        fecha_factura=date(2026, 7, 1),
-        notas=(NotaEntradaAlmacen(numero_nota="10"),),
-        supervisor_nombre="Ana",
-        supervisor_cedula="123",
-        supervisor_correo="a@sena.edu.co",
-    )
-    assert pendientes_grf_f_087(rel_ok) == ()
-
-    assert len(pendientes_grf_f_089(DatosComunicacionObligacion())) == 10
-    assert pendientes_grf_f_089(com) == ()
+    # El valor del contrato es un dato distinto del valor del pago.
+    assert "Valor del pago: $1.150\n" in correos.subdirector.cuerpo.replace("$ ", "$")
+    assert "Valor Total del Contrato: POR DILIGENCIAR" in correos.subdirector.cuerpo
+    con_contrato = construir_correos_tramite_pago(tramite, date(2026, 7, 31), Decimal("5000000"))
+    assert "Valor Total del Contrato: $5.000.000" in con_contrato.subdirector.cuerpo.replace("$ ", "$")
 
     assert formatear_fecha_corta_ddmmyyyy(None) == ""
     assert formatear_fecha_corta_ddmmyyyy(date(2026, 7, 1)) == "01/07/2026"
@@ -503,3 +476,213 @@ def test_saldo_acumulado_y_sincronizacion_en_informe() -> None:
         Expediente(valor_adjudicado=Decimal("1000000")), inf_vacio, (t1,)
     )
     assert saldo_exp.valor_vigente == Decimal("1000000")
+
+
+# --------------------------------------------------------------------------------------
+# Precarga desde el registro presupuestal, sin factura ni entrega, y desde el pago anterior
+# --------------------------------------------------------------------------------------
+
+_LINEA_BIENESTAR = AfectacionPresupuestal(
+    dependencia="954642 BIENESTAR",
+    fuente="Propios",
+    recurso="20",
+    posicion_gasto="C-1 ADQUISICIÓN",
+    situacion="CSF",
+    valor_actual=Decimal("600000"),
+)
+_LINEA_CAMPESENA = AfectacionPresupuestal(
+    dependencia="954645 CAMPESENA",
+    fuente="Nación",
+    recurso="10",
+    posicion_gasto="C-2 ADQUISICIÓN",
+    situacion="CSF",
+    valor_actual=Decimal("400000"),
+)
+
+
+def _expediente_con_rp(**cambios) -> Expediente:
+    rp = RegistroPresupuestal(
+        numero="389026",
+        fecha=date(2026, 11, 18),
+        lineas=(_LINEA_BIENESTAR,),
+        banco="Davivienda",
+        tipo_cuenta="ahorros",
+        numero_cuenta="046090610554",
+        ordenador_nombre="Clara Peña",
+        ordenador_cargo="Subdirectora",
+    )
+    base = {
+        "numero_contrato": "CO1.PCCNTR.1",
+        "objeto": "Compra de materiales",
+        "valor_adjudicado": Decimal("1000000"),
+        "registro_presupuestal": rp,
+        "fecha_terminacion": date(2026, 12, 18),
+        "items": (
+            ItemPrecio(1, "Balón de fútbol", "UND", Decimal("30"), Decimal("100")),
+            ItemPrecio(2, "Malla", "UND", Decimal("12"), Decimal("100")),
+        ),
+    }
+    return Expediente(**{**base, **cambios})
+
+
+def _precargar(exp: Expediente, numero: int = 1, informe=None, entrega=None, **opciones) -> TramitePago:
+    return precargar_tramite_pago(
+        exp,
+        informe or InformeSupervision(),
+        entrega or VerificacionEntrega(),
+        numero_pago=numero,
+        hoy=date(2026, 12, 1),
+        **opciones,
+    )
+
+
+def test_sin_factura_ni_entrega_propone_y_pide_confirmar() -> None:
+    informe = InformeSupervision(
+        lugar_ejecucion=Campo("Se entrega en el municipio de Vélez, departamento de Santander, sede 1."),
+        fecha_terminacion=Campo("15/02/2027"),
+    )
+    tramite = _precargar(_expediente_con_rp(), informe=informe)
+
+    acta, com = tramite.acta_recibo, tramite.comunicacion_obligacion
+    assert acta.ciudad_municipio == "Vélez, Santander"
+    assert acta.fecha_vencimiento == date(2027, 2, 15)  # Ya incluye la prórroga.
+    assert acta.rubro_presupuestal == "C-1 ADQUISICIÓN"
+    assert (acta.cantidad_consumo, acta.cantidad_devolutivos) == (42, 0)
+    assert com.valor_antes_iva == acta.valor_total == Decimal("1000000")
+    assert tramite.tipo_pago == TipoPago.TOTAL
+    assert com.filas_rp == (
+        FilaPresupuestalRP("954642 BIENESTAR", "C-1 ADQUISICIÓN", "Propios", "20", "CSF", Decimal("1000000")),
+    )
+    assert (com.banco, com.tipo_cuenta, com.numero_cuenta) == ("Davivienda", "ahorros", "046090610554")
+    assert (com.ordenador_gasto, com.cargo_ordenador) == ("Clara Peña", "Subdirectora")
+    assert set(tramite.campos_por_confirmar) == {
+        "valor_antes_iva", "valor_acta", "cantidad_consumo", "cantidad_devolutivos", "ordenador_gasto",
+    }
+
+
+def test_varias_lineas_solo_se_reparten_si_se_paga_todo_lo_registrado() -> None:
+    rp = RegistroPresupuestal(numero="1", lineas=(_LINEA_BIENESTAR, _LINEA_CAMPESENA))
+    completo = _precargar(_expediente_con_rp(registro_presupuestal=rp))
+    assert [f.valor_pac for f in completo.comunicacion_obligacion.filas_rp] == [600000, 400000]
+    assert completo.acta_recibo.rubro_presupuestal == "C-1 ADQUISICIÓN; C-2 ADQUISICIÓN"
+
+    factura = FacturaExpediente(numero="F-1", valor=Decimal("250000"))
+    parcial = _precargar(_expediente_con_rp(registro_presupuestal=rp, facturas=(factura,)))
+    assert [f.valor_pac for f in parcial.comunicacion_obligacion.filas_rp] == [0, 0]
+
+    sin_valor = replace(_LINEA_CAMPESENA, valor_actual=None)
+    rp_sin_valor = replace(rp, lineas=(_LINEA_BIENESTAR, sin_valor))
+    ilegible = _precargar(_expediente_con_rp(registro_presupuestal=rp_sin_valor))
+    assert [f.valor_pac for f in ilegible.comunicacion_obligacion.filas_rp] == [0, 0]
+
+
+def test_el_codigo_pci_de_un_analisis_antiguo_no_pasa_por_rubro() -> None:
+    assert es_codigo_pci(" 36-02-00-068-954610 ")
+    assert not es_codigo_pci("C-3603-1300-20")
+    antiguo = _expediente_con_rp(
+        cdp=CertificadoDisponibilidad(numero="8526", rubro="36-02-00-068-954610"),
+        registro_presupuestal=RegistroPresupuestal(
+            numero="389026", dependencia="954610 SANTANDER", fuente="Propios"
+        ),
+    )
+    tramite = _precargar(antiguo)
+    assert tramite.acta_recibo.rubro_presupuestal == ""
+    assert tramite.comunicacion_obligacion.filas_rp == ()
+
+    sin_dependencia = _expediente_con_rp(registro_presupuestal=RegistroPresupuestal(numero="1"))
+    assert _precargar(sin_dependencia).comunicacion_obligacion.filas_rp == ()
+
+
+def test_la_factura_sin_total_lo_calcula_y_sin_valores_usa_el_saldo() -> None:
+    con_iva = FacturaExpediente(numero="F-1", subtotal=Decimal("100"), iva=Decimal("19"))
+    assert _precargar(_expediente_con_rp(facturas=(con_iva,))).acta_recibo.valor_total == Decimal("119")
+    sin_iva = FacturaExpediente(numero="F-1", subtotal=Decimal("100"))
+    assert _precargar(_expediente_con_rp(facturas=(sin_iva,))).acta_recibo.valor_total == Decimal("100")
+    ilegible = _precargar(_expediente_con_rp(facturas=(FacturaExpediente(numero="F-1"),)))
+    assert ilegible.comunicacion_obligacion.valor_antes_iva == Decimal("1000000")
+    assert "valor_antes_iva" in ilegible.campos_por_confirmar
+
+
+def test_la_cuenta_combina_soportes_solo_si_son_del_mismo_banco() -> None:
+    def certificacion(banco: str) -> tuple[SoporteEjecucion, ...]:
+        return (
+            SoporteEjecucion(
+                tipo_documento=TipoDocumento.CERTIFICACION_BANCARIA, fecha=date(2026, 11, 9), banco=banco
+            ),
+        )
+
+    mismo = _precargar(_expediente_con_rp(soportes_ejecucion=certificacion("DAVIVIENDA")))
+    assert mismo.comunicacion_obligacion.numero_cuenta == "046090610554"
+    otro = _precargar(_expediente_con_rp(soportes_ejecucion=certificacion("Bancolombia")))
+    assert otro.comunicacion_obligacion.banco == "Bancolombia"
+    assert otro.comunicacion_obligacion.numero_cuenta == ""
+
+
+def test_el_ordenador_habitual_no_pide_confirmacion() -> None:
+    habitual = DATOS_CGAO_PREDETERMINADOS["ordenador_gasto"]
+    rp = RegistroPresupuestal(numero="1", ordenador_nombre=habitual.upper(), ordenador_cargo="Otro")
+    tramite = _precargar(_expediente_con_rp(registro_presupuestal=rp))
+    assert tramite.comunicacion_obligacion.ordenador_gasto == habitual
+    assert "ordenador_gasto" not in tramite.campos_por_confirmar
+
+
+def test_el_segundo_pago_hereda_del_anterior_y_propone_el_saldo() -> None:
+    facturas = tuple(
+        FacturaExpediente(numero=f"F-{n}", valor=Decimal("250000"), subtotal=Decimal("250000"))
+        for n in (1, 2)
+    )
+    exp = _expediente_con_rp(facturas=facturas)
+    primero = _precargar(exp, factura_numero="F-2")
+    primero = replace(
+        primero,
+        acta_recibo=replace(
+            primero.acta_recibo,
+            observaciones_fichas="Ficha 289",
+            supervisor_nombre="Ana",
+            supervisor_identificacion="123",
+            cantidad_consumo=40,
+        ),
+        comunicacion_obligacion=replace(
+            primero.comunicacion_obligacion, uso_presupuestal="A-02", banco="BBVA", numero_cuenta="99"
+        ),
+    )
+    segundo = _precargar(exp, 2, otros_pagos=(primero,))
+    com = segundo.comunicacion_obligacion
+    assert com.numero_factura == "F-1"  # La F-2 ya se pagó.
+    assert (com.uso_presupuestal, com.banco, com.numero_cuenta) == ("A-02", "BBVA", "99")
+    assert com.ordenador_gasto == "Clara Peña"
+    assert segundo.acta_recibo.observaciones_fichas == "Ficha 289"
+    assert segundo.acta_recibo.supervisor_identificacion == "123"
+    assert segundo.acta_recibo.cantidad_consumo == 2
+    assert {"ordenador_gasto", "observaciones_fichas"} <= set(segundo.campos_por_confirmar)
+    assert segundo.tipo_pago == TipoPago.PARCIAL
+
+    tercero = _precargar(_expediente_con_rp(), 3, otros_pagos=(segundo, primero))
+    assert tercero.comunicacion_obligacion.valor_antes_iva == Decimal("500000")
+    confirmado = replace(primero, campos_por_confirmar=())
+    assert "ordenador_gasto" not in _precargar(exp, 2, otros_pagos=(confirmado,)).campos_por_confirmar
+
+    # Un pago anterior sin cuenta ni ordenador no borra lo que dice el registro presupuestal.
+    vacio = TramitePago(
+        numero_pago=1,
+        comunicacion_obligacion=DatosComunicacionObligacion(ordenador_gasto="", valor_antes_iva=Decimal("1000000")),
+    )
+    agotado = _precargar(_expediente_con_rp(), 2, otros_pagos=(vacio,))
+    assert agotado.comunicacion_obligacion.valor_antes_iva is None
+    assert agotado.comunicacion_obligacion.banco == "Davivienda"
+    assert agotado.comunicacion_obligacion.ordenador_gasto == "Clara Peña"
+    assert agotado.comunicacion_obligacion.filas_rp[0].valor_pac == Decimal("0")
+
+    assert pago_anterior((primero, segundo), 3) is segundo
+    assert pago_anterior((segundo,), 1) is None
+
+
+def test_una_cantidad_con_decimales_queda_por_confirmar() -> None:
+    entrega = VerificacionEntrega(
+        elementos=(
+            ElementoEntrega(identificador="e1", numero=1, descripcion="Tela", cantidad_recibida=Decimal("2.6")),
+        )
+    )
+    tramite = _precargar(_expediente_con_rp(), entrega=entrega)
+    assert tramite.acta_recibo.cantidad_consumo == 3
+    assert "cantidad_consumo" in tramite.campos_por_confirmar

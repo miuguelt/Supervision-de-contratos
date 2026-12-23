@@ -412,6 +412,19 @@ def contrato_con_modificacion(cliente):
     return clave, aplicado.json()
 
 
+def _pagos_y_entrega(cliente, clave: str) -> tuple:
+    pagos = cliente.get(f"/api/analisis/{clave}/pagos").json()["tramites"]
+    entrega = cliente.get(f"/api/analisis/{clave}/entrega").json()
+    return [p["tramite"] for p in pagos], entrega["verificacion"]
+
+
+def _registrar_pago_y_entrega(cliente, clave: str) -> tuple:
+    assert cliente.post(f"/api/analisis/{clave}/pagos", json={}).status_code == 200
+    previo = _pagos_y_entrega(cliente, clave)
+    assert previo[0], "el contrato debe tener al menos un pago antes de volver a analizarlo"
+    return previo
+
+
 def test_la_carga_de_materiales_guarda_su_archivo_con_huella_y_advertencias(
     cliente, contrato_con_modificacion
 ) -> None:
@@ -442,6 +455,7 @@ def test_la_seccion_siete_sobrevive_a_la_carga_de_una_factura(
     clave, aplicado = contrato_con_modificacion
     items_antes = len(aplicado["informe"]["detalle_modificacion"]["items"])
     assert items_antes == 1
+    previo = _registrar_pago_y_entrega(cliente, clave)
 
     ruta_factura = tmp_path / "Factura electronica FE-9001.xml"
     ruta_factura.write_text(XML_FACTURA_SOBRE_EL_VALOR, encoding="utf-8")
@@ -472,6 +486,7 @@ def test_la_seccion_siete_sobrevive_a_la_carga_de_una_factura(
     guardado = cliente.get(f"/api/analisis/{clave}").json()
     assert guardado["informe"]["detalle_modificacion"]["activa"] is True
     assert len(guardado["informe"]["detalle_modificacion"]["items"]) == items_antes
+    assert _pagos_y_entrega(cliente, clave) == previo
     assert guardado["bitacora"]["asientos"][-1]["accion"] == "documento_agregado"
 
 
@@ -803,6 +818,7 @@ def test_volver_a_analizar_el_expediente_no_borra_la_memoria(cliente) -> None:
     ).json()
     asientos_antes = len(aplicado["bitacora"]["asientos"])
     assert asientos_antes >= 2
+    previo = _registrar_pago_y_entrega(cliente, clave)
 
     # Analizar otra vez el mismo expediente: el informe se reconstruye, la Sección 7 no.
     reanalisis = cliente.post(
@@ -814,6 +830,8 @@ def test_volver_a_analizar_el_expediente_no_borra_la_memoria(cliente) -> None:
     assert detalle["area_solicitante"] == "Bienestar al Aprendiz"
     assert "Balón de voleibol" in reanalisis["informe"]["justificacion_modificacion"]
     assert len(reanalisis["bitacora"]["asientos"]) == asientos_antes
+    # Tampoco se pierden los trámites de pago ni lo recibido en la entrega.
+    assert _pagos_y_entrega(cliente, clave) == previo
     assert reanalisis["integridad"]["problemas"] == []
 
 

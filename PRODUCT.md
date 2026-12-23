@@ -17,7 +17,7 @@ Aplicación web de uso local y en red controlada para apoyar a los supervisores 
 4. **Paso 3 de 6 — Hallazgos:** priorización por severidad (`alta`, `media`, `informativa`), evidencia con documento y página, certeza y plan de acción.
 5. **Paso 4 de 6 — Informe GCCON-F-031:** edición guiada por subpestañas de los 10 bloques, código de colores del borrador (sin resaltado, amarillo y turquesa), revisión previa, Sección 7 (bitácora de modificaciones) y exportación en Word.
 6. **Paso 5 de 6 — Entrega:** verificación física de elementos contratados (consumo o devolutivos), evidencias fotográficas y enlace público de recepción.
-7. **Paso 6 de 6 — Trámite de pago:** guía de los 6 hitos del instructivo 2026, precarga verificable desde expediente/entrega/perfil del supervisor, control de saldo acumulado, sincronización automática con el avance financiero del GCCON-F-031 y generación fiel de `GIL-F-010`, `GRF-F-087` y `GRF-F-089`.
+7. **Paso 6 de 6 — Trámite de pago:** guía de los 6 hitos del instructivo 2026, precarga verificable desde expediente/entrega/perfil del supervisor, panel «Completa lo que falta» que pide cada dato una sola vez y lo lleva a todos los formatos, control de saldo acumulado, sincronización automática con el avance financiero del GCCON-F-031 y generación fiel de `GIL-F-010`, `GRF-F-087` y `GRF-F-089`.
 
 ## Principios irrenunciables
 

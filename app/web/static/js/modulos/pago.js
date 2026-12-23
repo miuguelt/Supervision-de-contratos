@@ -1,7 +1,8 @@
 /* Módulo pago.js — Paso 6 (Trámite de pago guiado, formatos originales y ensamblador PDF). */
 
 import { elemento, estado, mostrarAviso } from "./estado.js";
-import { irABloqueInforme, mostrarVista } from "./navegacion.js";
+import { confirmarAccion, irABloqueInforme, mostrarVista } from "./navegacion.js";
+import { marcarCamposPendientes, proponerNota, renderizarPanelFaltantes } from "./pago_faltantes.js";
 import {
   escaparHtml,
   renderizarFormularioGil010,
@@ -108,6 +109,8 @@ function formatearMoneda(valor) {
 async function crearNuevoPago() {
   const clave = claveContratoActual();
   if (!clave) return;
+  // El pago nuevo hereda datos del que está abierto: primero se guarda lo que tenga escrito.
+  if (obtenerResumenActivo() && !(await guardarPagoActual({ silencioso: true }))) return;
   const naturaleza = datosPagos ? datosPagos.naturaleza_sugerida : "bienes";
   const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`, {
     method: "POST",
@@ -219,7 +222,53 @@ async function guardarPerfilSupervisor() {
   const guardado = await resp.json();
   if (datosPagos) datosPagos.perfil_supervisor = guardado;
   pintarPagos();
-  mostrarAviso("aviso-pago", "Perfil del supervisor guardado para precargar futuros trámites.");
+  if (obtenerResumenActivo() && !(await completarDesdeExpediente())) {
+    mostrarAviso("aviso-pago", "El perfil quedó guardado, pero no llegó a este pago. Usa «Buscar de nuevo en el expediente».", true);
+    return;
+  }
+  mostrarAviso("aviso-pago", "Perfil guardado. Llena los campos vacíos de este pago y de los próximos.");
+}
+
+/**
+ * Vuelve a buscar en el expediente, la entrega, el perfil y el pago anterior lo que esté vacío.
+ * Devuelve si pudo hacerlo.
+ */
+async function completarDesdeExpediente() {
+  const clave = claveContratoActual();
+  const resumen = obtenerResumenActivo();
+  if (!clave || !resumen) return false;
+  const pagoId = resumen.tramite.identificador;
+  let tramite;
+  let enviado;
+  let recibidos;
+  // Si se escribe algo mientras responde, se guarda y se busca otra vez para no perderlo.
+  do {
+    if (!(await guardarPagoActual({ silencioso: true }))) return false;
+    tramite = tramiteEnMemoria(pagoId);
+    enviado = JSON.stringify(tramite);
+    const resp = await fetch(
+      `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}/completar`,
+      { method: "POST" }
+    );
+    if (!resp.ok) {
+      mostrarAviso("aviso-pago", "No se pudo buscar de nuevo en el expediente. Tus cambios siguen guardados.", true);
+      return false;
+    }
+    recibidos = await resp.json();
+    if (claveContratoActual() !== clave || !tramiteEnMemoria(pagoId)) return false;
+  } while (JSON.stringify(tramite) !== enviado);
+  datosPagos = recibidos;
+  await refrescarInformeEnMemoria(clave);
+  pintarPagos();
+  actualizarInsigniaMenu();
+  const nuevos = recibidos.datos_completados;
+  mostrarAviso(
+    "aviso-pago",
+    nuevos > 0
+      ? `Se ${nuevos === 1 ? "completó 1 dato" : `completaron ${nuevos} datos`} con el expediente.`
+      : "El expediente no trae más datos. Escribe los que faltan o carga el documento que los contiene."
+  );
+  return true;
 }
 
 async function aplicarFuentesPago() {
@@ -230,6 +279,7 @@ async function aplicarFuentesPago() {
   const checksRec = Array.from(document.querySelectorAll("[data-fuente-recibida]:checked"));
   const factura_numero = selFact ? selFact.value : "";
   const recibidas_ids = checksRec.map((c) => c.dataset.fuenteRecibida);
+  if (!(await guardarPagoActual({ silencioso: true }))) return;
   const resp = await fetch(
     `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(resumen.tramite.identificador)}/aplicar-fuentes`,
     {
@@ -289,50 +339,11 @@ const MAPA_FORMATO_A_HITO = {
   "grf-f-089": { hito: "comunicacion_obligacion", selector: "#bloque-grf-f-089", nombre: "GRF-F-089", clavePendiente: "grf_f_089" },
 };
 
-const CAMPOS_COMPARTIDOS = [
-  [
-    ["comunicacion_obligacion", "numero_factura"],
-    ["relacion_almacen", "numero_factura"],
-  ],
-  [
-    ["acta_recibo", "supervisor_nombre"],
-    ["relacion_almacen", "supervisor_nombre"],
-  ],
-  [
-    ["acta_recibo", "supervisor_identificacion"],
-    ["relacion_almacen", "supervisor_cedula"],
-  ],
-  [
-    ["acta_recibo", "supervisor_cargo"],
-    ["relacion_almacen", "supervisor_cargo"],
-  ],
-  [
-    ["acta_recibo", "supervisor_correo"],
-    ["relacion_almacen", "supervisor_correo"],
-  ],
-  [
-    ["relacion_almacen", "ordenador_gasto"],
-    ["comunicacion_obligacion", "ordenador_gasto"],
-  ],
-  [
-    ["relacion_almacen", "cargo_ordenador"],
-    ["comunicacion_obligacion", "cargo_ordenador"],
-  ],
-  [
-    ["acta_recibo", "objeto"],
-    ["relacion_almacen", "objeto"],
-    ["comunicacion_obligacion", "objeto"],
-  ],
-  [
-    ["acta_recibo", "nit_cedula"],
-    ["relacion_almacen", "nit_cedula"],
-    ["comunicacion_obligacion", "nit_cedula"],
-  ],
-];
-
 function sincronizarCampoCompartido(tramite, grupoOrigen, campoOrigen, valorAnterior, valorNuevo) {
   const prevNorm = valorAnterior ?? "";
-  for (const grupoPares of CAMPOS_COMPARTIDOS) {
+  const compartidos = ((datosPagos && datosPagos.catalogos) || {}).campos_compartidos || [];
+  for (const destinos of compartidos) {
+    const grupoPares = destinos.map((destino) => destino.split("."));
     if (!grupoPares.some(([g, c]) => g === grupoOrigen && c === campoOrigen)) continue;
     for (const [g, c] of grupoPares) {
       if (g === grupoOrigen && c === campoOrigen) continue;
@@ -341,18 +352,45 @@ function sincronizarCampoCompartido(tramite, grupoOrigen, campoOrigen, valorAnte
       const actual = destino[c] ?? "";
       if (actual === "" || actual === prevNorm) {
         destino[c] = valorNuevo;
+        reflejarEnPantalla(g, c, valorNuevo);
       }
     }
   }
 }
 
+/** Un mismo dato puede verse a la vez en el panel de faltantes y en el formulario del formato. */
+function reflejarEnPantalla(grupo, campo, valor, origen = null) {
+  const selector = `[data-formato="${grupo}"][data-campo="${campo}"], [data-dato-destinos~="${grupo}.${campo}"]`;
+  for (const control of document.querySelectorAll(selector)) {
+    if (control !== origen) control.value = valor ?? "";
+  }
+}
+
+function escribirDestinos(tramite, destinos, valor, origen = null) {
+  for (const destino of destinos) {
+    const [grupo, campo] = destino.split(".");
+    tramite[grupo][campo] = valor;
+    reflejarEnPantalla(grupo, campo, valor, origen);
+  }
+}
+
+/** Valor de un control: vacío es ausencia de dato, no texto en blanco. */
+function valorDeControl(el) {
+  return el.value === "" ? null : el.value;
+}
+
 function aplicarEdicionCampoFormato(tramite, el) {
+  if (el.dataset.dato) {
+    escribirDestinos(tramite, el.dataset.datoDestinos.split(" "), valorDeControl(el), el);
+    return true;
+  }
   if (el.dataset.formato && el.dataset.campo) {
     const grupo = tramite[el.dataset.formato];
     if (grupo) {
       const anterior = grupo[el.dataset.campo];
-      const nuevo = el.value === "" ? null : el.value;
+      const nuevo = valorDeControl(el);
       grupo[el.dataset.campo] = nuevo;
+      reflejarEnPantalla(el.dataset.formato, el.dataset.campo, nuevo, el);
       sincronizarCampoCompartido(tramite, el.dataset.formato, el.dataset.campo, anterior, nuevo);
       return true;
     }
@@ -373,6 +411,64 @@ function aplicarEdicionCampoFormato(tramite, el) {
   return false;
 }
 
+function llevarAlPanelDeFaltantes() {
+  const titulo = elemento("pago-faltantes-titulo");
+  if (!titulo) return;
+  titulo.scrollIntoView({ behavior: "smooth", block: "start" });
+  const control = document.querySelector("#pago-faltantes [data-dato]");
+  (control || titulo).focus({ preventScroll: true });
+}
+
+/** Confirma el valor propuesto que se ve en el control y pasa al siguiente dato. */
+async function confirmarDato(controlId) {
+  const resumen = obtenerResumenActivo();
+  const control = elemento(controlId);
+  if (!resumen || !control) return;
+  aplicarEdicionCampoFormato(resumen.tramite, control);
+  const clave = control.dataset.dato;
+  resumen.tramite.campos_por_confirmar = (resumen.tramite.campos_por_confirmar || []).filter((c) => c !== clave);
+  if (await guardarPagoActual({ silencioso: true })) {
+    mostrarAviso("aviso-pago", "Dato confirmado.");
+    const siguiente = document.querySelector("#pago-faltantes [data-dato-confirmar]") || elemento("pago-faltantes-titulo");
+    if (siguiente) siguiente.focus({ preventScroll: true });
+  }
+}
+
+async function usarSugerencia(clave) {
+  const resumen = obtenerResumenActivo();
+  const dato = resumen && resumen.completitud.faltantes.find((f) => f.clave === clave);
+  if (!dato) return;
+  for (const [destino, valor] of dato.sugerencias) escribirDestinos(resumen.tramite, [destino], valor);
+  if (await guardarPagoActual({ silencioso: true })) mostrarAviso("aviso-pago", "Dato corregido con el soporte.");
+}
+
+/** Con datos pendientes avisa cuáles son; el supervisor decide si baja un borrador. */
+async function aceptaDescargarBorrador(nombre, pendientes) {
+  if (!pendientes.length) return true;
+  const visibles = pendientes.slice(0, 8);
+  if (pendientes.length > visibles.length) visibles.push(`Y ${pendientes.length - visibles.length} más.`);
+  const borrador = await confirmarAccion({
+    titulo: `${nombre}: ${pendientes.length} ${pendientes.length === 1 ? "dato pendiente" : "datos pendientes"}`,
+    mensaje: "El borrador sale con la marca POR DILIGENCIAR en las casillas vacías. No lo radiques así.",
+    detalles: visibles,
+    textoConfirmar: "Descargar borrador",
+    textoCancelar: "Completar ahora",
+    esPeligroso: false,
+  });
+  if (!borrador) llevarAlPanelDeFaltantes();
+  return borrador;
+}
+
+function iniciarDescarga(url) {
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = "";
+  enlace.rel = "noopener";
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+}
+
 function urlDescargaFormato(clave, pagoId, codigo) {
   return `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}/formato/${codigo}`;
 }
@@ -391,21 +487,32 @@ async function descargarFormatoSincronizado(codigo) {
     return;
   }
   const resumenActualizado = obtenerResumenActivo() || resumen;
-  const enlace = document.createElement("a");
-  enlace.href = urlDescargaFormato(clave, resumenActualizado.tramite.identificador, codigo);
-  enlace.download = "";
-  enlace.rel = "noopener";
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
   const pendientes =
     info.clavePendiente && resumenActualizado.pendientes
       ? resumenActualizado.pendientes[info.clavePendiente] || []
       : [];
+  if (!(await aceptaDescargarBorrador(info.nombre, pendientes))) return;
+  iniciarDescarga(urlDescargaFormato(clave, resumenActualizado.tramite.identificador, codigo));
   const detalle = pendientes.length
     ? ` (${pendientes.length} ${pendientes.length === 1 ? "campo pendiente" : "campos pendientes"} por completar antes de radicar)`
     : " — todos los campos obligatorios están completos";
   mostrarAviso("aviso-pago", `Descarga iniciada: ${info.nombre}${detalle}.`);
+}
+
+async function descargarTodosLosFormatos() {
+  const clave = claveContratoActual();
+  if (!clave || !obtenerResumenActivo()) return;
+  if (!(await guardarPagoActual({ silencioso: true }))) {
+    mostrarAviso("aviso-pago", "No se descargaron los formatos: primero hay que guardar los últimos cambios. Inténtalo de nuevo.", true);
+    return;
+  }
+  const { tramite, completitud } = obtenerResumenActivo();
+  const pendientes = completitud.faltantes.map((f) =>
+    f.estado === "falta" ? f.etiqueta : `${f.etiqueta} (${f.estado === "revisar" ? "revisar" : "por confirmar"})`
+  );
+  if (!(await aceptaDescargarBorrador("Formatos del pago", pendientes))) return;
+  iniciarDescarga(`/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(tramite.identificador)}/formatos.zip`);
+  mostrarAviso("aviso-pago", `Descarga iniciada${pendientes.length ? ": es un borrador con datos pendientes" : ": los formatos están completos"}.`);
 }
 
 export function abrirFormatoPago(codigo) {
@@ -1070,6 +1177,7 @@ export function pintarPagos() {
         </div>
       </details>
     </section>
+    ${renderizarPanelFaltantes(resumen, datosPagos.catalogos || {})}
     ${saldoHtml}
     ${renderizarPanelFormatosOficiales(resumen, claveActual)}
     <nav class="pago-hitos-nav" aria-label="Pasos del trámite de pago">${navHitos}</nav>
@@ -1080,6 +1188,7 @@ export function pintarPagos() {
     </details>
     ${utilidadesHtml}
   `;
+  marcarCamposPendientes(contenedor, resumen.completitud.faltantes);
 }
 
 async function ensamblarPdf(tipo) {
@@ -1177,6 +1286,18 @@ export function conectarEventosPagos() {
     }
     const btn = ev.target.closest("button");
     if (!btn) return;
+    if (btn.dataset.datoConfirmar) {
+      confirmarDato(btn.dataset.datoConfirmar);
+      return;
+    }
+    if (btn.dataset.datoSugerencia) {
+      usarSugerencia(btn.dataset.datoSugerencia);
+      return;
+    }
+    if (btn.dataset.datoIr) {
+      abrirFormatoPago(btn.dataset.datoIr);
+      return;
+    }
     if (btn.dataset.irFormato) {
       abrirFormatoPago(btn.dataset.irFormato);
       return;
@@ -1259,6 +1380,8 @@ export function conectarEventosPagos() {
     else if (accion === "ir-garantias") irABloqueInforme("bloque-garantias");
     else if (accion === "ir-informe") irABloqueInforme("bloque-aspectos");
     else if (accion === "guardar") guardarPagoActual();
+    else if (accion === "completar") completarDesdeExpediente();
+    else if (accion === "descargar-todos") descargarTodosLosFormatos();
     else if (accion === "eliminar") eliminarPagoActual();
     else if (accion === "guardar-perfil") guardarPerfilSupervisor();
     else if (accion === "aplicar-fuentes") aplicarFuentesPago();
@@ -1267,14 +1390,7 @@ export function conectarEventosPagos() {
       marcarSiifRegistrado(!actual);
     } else if (accion === "agregar-nota" && resumen) {
       const clavePci = (datosPagos.catalogos && datosPagos.catalogos.datos_cgao && datosPagos.catalogos.datos_cgao.clave_pci_grf087) || "";
-      resumen.tramite.relacion_almacen.notas.push({
-        item: resumen.tramite.relacion_almacen.notas.length + 1,
-        regional_centro: clavePci,
-        codigo_movimiento: 102,
-        numero_nota: "",
-        fecha: null,
-        valor: "0",
-      });
+      resumen.tramite.relacion_almacen.notas.push(proponerNota(resumen.tramite, clavePci));
       pintarPagos();
     } else if (accion === "agregar-rp" && resumen) {
       resumen.tramite.comunicacion_obligacion.filas_rp.push({

@@ -632,10 +632,12 @@ def _saldos_cdp(
         dep_clave = clave_rotulo(afectacion.dependencia)
         usado_linea = Decimal("0")
         for r in registros:
-            r_dep = clave_rotulo(r.dependencia)
-            r_val = r.valor_actual if r.valor_actual is not None else (r.valor_inicial or Decimal("0"))
-            if r_dep and (r_dep in dep_clave or dep_clave in r_dep or r_dep.split()[0] == dep_clave.split()[0]):
-                usado_linea += r_val
+            # Un registro con varias líneas compromete en cada dependencia solo su parte.
+            for parte in r.lineas if len(r.lineas) > 1 else (r,):
+                r_dep = clave_rotulo(parte.dependencia)
+                r_val = parte.valor_actual if parte.valor_actual is not None else (parte.valor_inicial or Decimal("0"))
+                if r_dep and (r_dep in dep_clave or dep_clave in r_dep or r_dep.split()[0] == dep_clave.split()[0]):
+                    usado_linea += r_val
         saldos_fuente.append(
             SaldoFuenteCdp(
                 dependencia=afectacion.dependencia,

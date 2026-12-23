@@ -12,7 +12,8 @@ from fastapi.responses import FileResponse, Response
 
 from app.adaptadores.extractores import renderizar_pagina_imagen
 from app.adaptadores.serializacion import a_dict
-from app.dominio.modelos import BitacoraModificaciones, nombre_modalidad
+from app.dominio.modelos import BitacoraModificaciones, VerificacionEntrega, nombre_modalidad
+from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.precios import FuenteNoDisponible
 from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
 from app.servicios.ingesta import clasificar_documentos, nombre_seguro, rutas_admitidas
@@ -241,7 +242,11 @@ def crear_router_expedientes(
                     pass
         informe_final = resultado.informe
         bitacora_previa = BitacoraModificaciones()
+        entrega_previa = VerificacionEntrega()
+        pagos_previos = GestionPagosContrato()
         if previo is not None:
+            entrega_previa = previo.verificacion_entrega
+            pagos_previos = previo.gestion_pagos
             informe_final = conservar_seccion_siete(previo.informe, resultado.informe)
             bitacora_previa = previo.bitacora
         guardado = AnalisisGuardado(
@@ -255,6 +260,8 @@ def crear_router_expedientes(
                 "consultas": consultas_a_texto(resultado.consultas),
             },
             bitacora=bitacora_previa,
+            verificacion_entrega=entrega_previa,
+            gestion_pagos=pagos_previos,
             usuario_id=previo.usuario_id if previo is not None and previo.usuario_id else usuario_actual_id(),
         )
         try:

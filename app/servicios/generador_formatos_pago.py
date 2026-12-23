@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import os
+import textwrap
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import BinaryIO, Sequence
@@ -25,16 +26,20 @@ from app.adaptadores.documento_docx import (
     escribir_celda,
 )
 from app.adaptadores.documento_xlsx import fecha_a_serial_excel, parchear_hoja_xlsx
+from app.dominio.completitud_pago import (
+    MAX_NOTAS_GRF087,
+    pendientes_gil_f_010,
+    pendientes_grf_f_087,
+    pendientes_grf_f_089,
+)
 from app.dominio.modelos import Clasificacion
 from app.dominio.normalizacion import formatear_pesos
 from app.dominio.tramite_pago import (
     DatosActaRecibo,
     DatosComunicacionObligacion,
     DatosRelacionAlmacen,
+    es_codigo_pci,
     formatear_fecha_corta_ddmmyyyy,
-    pendientes_gil_f_010,
-    pendientes_grf_f_087,
-    pendientes_grf_f_089,
     total_pago_comunicacion,
 )
 
@@ -45,7 +50,7 @@ PLANTILLA_GRF_F_089 = os.path.join(
 )
 
 _FILA_INICIO_NOTAS = 24
-_MAX_NOTAS_GRF087 = 33  # Filas 24..56 inclusive
+_POR_DILIGENCIAR = "POR DILIGENCIAR"
 
 
 @dataclass(frozen=True)
@@ -61,76 +66,86 @@ class ResultadoFormatoPago:
 # --------------------------------------------------------------------------------------
 
 
-def _celda_clasificacion_gil010(clasificacion: Clasificacion) -> str | None:
-    return {
-        Clasificacion.PUBLICA: "C9",
-        Clasificacion.PUBLICA_CLASIFICADA: "F9",
-        Clasificacion.PUBLICA_RESERVADA: "J9",
-    }.get(clasificacion)
+def _o_pendiente(valor: str) -> str:
+    """Texto del campo o la marca que avisa que falta. Un código PCI no vale como rubro."""
+    limpio = valor.strip()
+    return _POR_DILIGENCIAR if not limpio or es_codigo_pci(limpio) else limpio
+
+
+def _alto_para(texto: str, letras_por_linea: int, alto_linea: float) -> float:
+    """Alto en puntos para que el texto se lea completo al imprimir.
+
+    Excel no recalcula solo el alto de las celdas combinadas; sin esto el texto sale cortado.
+    """
+    lineas = sum(
+        max(1, len(textwrap.wrap(parrafo, letras_por_linea))) for parrafo in texto.split("\n")
+    )
+    return lineas * alto_linea + 4
+
+
+# Letras que caben en un renglón de C a J, con la letra de la plantilla.
+_LETRAS_RENGLON_GIL010 = 95
+
+# Las casillas son cuadros de texto anclados a las columnas B, E y H de la fila 9.
+_CUADROS_CLASIFICACION_GIL010: dict[Clasificacion, dict[int, str]] = {
+    Clasificacion.PUBLICA: {1: "X"},
+    Clasificacion.PUBLICA_CLASIFICADA: {4: "X"},
+    Clasificacion.PUBLICA_RESERVADA: {7: "X"},
+}
 
 
 def generar_gil_f_010(
     datos: DatosActaRecibo,
     ruta_salida: str,
     ruta_plantilla: str = PLANTILLA_GIL_F_010,
+    *,
+    por_confirmar: tuple[str, ...] = (),
 ) -> ResultadoFormatoPago:
     """Genera el formato oficial GIL-F-010 v08 sin alterar su diseño ni fórmulas."""
     textos: dict[str, str] = {}
     numeros: dict[str, int | float | Decimal] = {}
 
-    celda_clas = _celda_clasificacion_gil010(datos.clasificacion)
-    if celda_clas:
-        textos[celda_clas] = "X"
-
-    if datos.acta_numero.strip():
-        textos["G11"] = datos.acta_numero.strip()
-    if datos.fecha is not None:
-        textos["C12"] = formatear_fecha_corta_ddmmyyyy(datos.fecha)
-    if datos.ciudad_municipio.strip():
-        textos["H12"] = datos.ciudad_municipio.strip()
-    # C13 debe ser texto ('68') para coincidir con DATOS!A23 en el VLOOKUP de G13.
+    textos |= {
+        "H10": _o_pendiente(datos.acta_numero),  # Renglón de «Acta N°», combinado H10:J11.
+        "C12": _o_pendiente(formatear_fecha_corta_ddmmyyyy(datos.fecha)),
+        "H12": _o_pendiente(datos.ciudad_municipio),
+        "C14": _o_pendiente(datos.centro_costo),
+        "C15": _o_pendiente(datos.codigo_centro_costo),
+        "C16": _o_pendiente(datos.tipo_adquisicion),
+        "H16": _o_pendiente(datos.tipo_entrega),
+        "C17": _o_pendiente(datos.numero_acto_administrativo),
+        "H17": _o_pendiente(formatear_fecha_corta_ddmmyyyy(datos.fecha_acto_administrativo)),
+        "C18": _o_pendiente(datos.rubro_presupuestal),
+        "C19": _o_pendiente(datos.proveedor),
+        "C20": _o_pendiente(datos.nit_cedula),
+        "C22": _o_pendiente(formatear_fecha_corta_ddmmyyyy(datos.fecha_vencimiento)),
+        "C23": _o_pendiente(datos.objeto),
+        "C33": _o_pendiente(datos.observaciones_fichas),
+        "C40": _o_pendiente(datos.supervisor_nombre),
+        "C41": _o_pendiente(datos.supervisor_identificacion),
+        "C42": _o_pendiente(datos.supervisor_correo),
+        "C43": _o_pendiente(datos.supervisor_cargo),
+        "H43": _o_pendiente(datos.supervisor_contacto),
+    }
+    # C13 debe ser texto ('68') para coincidir con DATOS!A23 en el VLOOKUP de G13. Vacío se
+    # deja vacío: un aviso escrito ahí rompería la fórmula.
     if datos.codigo_regional.strip():
         textos["C13"] = datos.codigo_regional.strip()
-    if datos.centro_costo.strip():
-        textos["C14"] = datos.centro_costo.strip()
-    if datos.codigo_centro_costo.strip():
-        textos["C15"] = datos.codigo_centro_costo.strip()
-    if datos.tipo_adquisicion.strip():
-        textos["C16"] = datos.tipo_adquisicion.strip()
-    if datos.tipo_entrega.strip():
-        textos["H16"] = datos.tipo_entrega.strip()
-    if datos.numero_acto_administrativo.strip():
-        textos["C17"] = datos.numero_acto_administrativo.strip()
-    if datos.fecha_acto_administrativo is not None:
-        textos["H17"] = formatear_fecha_corta_ddmmyyyy(datos.fecha_acto_administrativo)
-    if datos.rubro_presupuestal.strip():
-        textos["C18"] = datos.rubro_presupuestal.strip()
-    if datos.proveedor.strip():
-        textos["C19"] = datos.proveedor.strip()
-    if datos.nit_cedula.strip():
-        textos["C20"] = datos.nit_cedula.strip()
-    if datos.valor_total is not None:
+    if datos.valor_total is None:
+        textos["C21"] = _POR_DILIGENCIAR
+    else:
         numeros["C21"] = datos.valor_total
-    if datos.fecha_vencimiento is not None:
-        textos["C22"] = formatear_fecha_corta_ddmmyyyy(datos.fecha_vencimiento)
-    if datos.objeto.strip():
-        textos["C23"] = datos.objeto.strip()
-    if datos.cantidad_devolutivos is not None:
-        numeros["D30"] = datos.cantidad_devolutivos
-    if datos.cantidad_consumo is not None:
-        numeros["H30"] = datos.cantidad_consumo
-    if datos.observaciones_fichas.strip():
-        textos["C33"] = datos.observaciones_fichas.strip()
-    if datos.supervisor_nombre.strip():
-        textos["C40"] = datos.supervisor_nombre.strip()
-    if datos.supervisor_identificacion.strip():
-        textos["C41"] = datos.supervisor_identificacion.strip()
-    if datos.supervisor_correo.strip():
-        textos["C42"] = datos.supervisor_correo.strip()
-    if datos.supervisor_cargo.strip():
-        textos["C43"] = datos.supervisor_cargo.strip()
-    if datos.supervisor_contacto.strip():
-        textos["G43"] = datos.supervisor_contacto.strip()
+    for celda, clave, cantidad in (
+        ("C30", "cantidad_devolutivos", datos.cantidad_devolutivos),
+        ("H30", "cantidad_consumo", datos.cantidad_consumo),
+    ):
+        if cantidad is None:
+            textos[celda] = _POR_DILIGENCIAR
+        elif clave in por_confirmar:
+            # El acta certifica lo recibido: una propuesta no puede pasar por cantidad real.
+            textos[celda] = f"POR CONFIRMAR ({cantidad})"
+        else:
+            numeros[celda] = cantidad
 
     parchear_hoja_xlsx(
         ruta_plantilla,
@@ -140,10 +155,19 @@ def generar_gil_f_010(
         celdas_numero=numeros,
         celdas_formula_limpiar=("G13",),
         recalcular_al_abrir=True,
+        dibujo_xml="xl/drawings/drawing1.xml",
+        cuadros_texto=_CUADROS_CLASIFICACION_GIL010.get(datos.clasificacion),
+        ajustar_texto=("C18", "C23", "C33"),
+        fuente_como={"H10": "H12"},  # La plantilla trae ese renglón con letra blanca.
+        combinar=("C18:J18",),
+        altos_fila={
+            fila: _alto_para(textos[f"C{fila}"], _LETRAS_RENGLON_GIL010, 13)
+            for fila in (18, 23, 33)
+        },
     )
     return ResultadoFormatoPago(
         ruta=ruta_salida,
-        campos_pendientes=pendientes_gil_f_010(datos),
+        campos_pendientes=pendientes_gil_f_010(datos, por_confirmar),
     )
 
 
@@ -152,49 +176,65 @@ def generar_gil_f_010(
 # --------------------------------------------------------------------------------------
 
 
+# Las casillas son cuadros de texto anclados a las columnas C, F e I de la fila 9.
+_CUADROS_CLASIFICACION_GRF087: dict[Clasificacion, dict[int, str]] = {
+    Clasificacion.PUBLICA: {2: "X"},
+    Clasificacion.PUBLICA_CLASIFICADA: {5: "X"},
+    Clasificacion.PUBLICA_RESERVADA: {8: "X"},
+}
+
+
 def generar_grf_f_087(
     datos: DatosRelacionAlmacen,
     ruta_salida: str,
     ruta_plantilla: str = PLANTILLA_GRF_F_087,
+    *,
+    por_confirmar: tuple[str, ...] = (),
 ) -> ResultadoFormatoPago:
     """Genera el formato oficial GRF-F-087 v03 conservando dibujos y fórmulas."""
     textos: dict[str, str] = {}
     numeros: dict[str, int | float | Decimal] = {}
     formulas_limpiar: list[str] = ["H16", "I57", "I59"]
 
-    if datos.fecha_diligenciamiento is not None:
-        numeros["I12"] = fecha_a_serial_excel(datos.fecha_diligenciamiento)
-    if datos.numero_contrato.strip():
-        textos["D15"] = datos.numero_contrato.strip()
-    if datos.fecha_suscripcion is not None:
-        numeros["H15"] = fecha_a_serial_excel(datos.fecha_suscripcion)
+    for celda, fecha in (
+        ("I12", datos.fecha_diligenciamiento),
+        ("H15", datos.fecha_suscripcion),
+        ("H19", datos.fecha_factura),
+    ):
+        if fecha is None:
+            textos[celda] = _POR_DILIGENCIAR
+        else:
+            numeros[celda] = fecha_a_serial_excel(fecha)
+    textos |= {
+        "D15": _o_pendiente(datos.numero_contrato),
+        "D17": _o_pendiente(datos.contratista),
+        "H17": _o_pendiente(datos.nit_cedula),
+        "D18": _o_pendiente(datos.objeto),
+        "D19": _o_pendiente(datos.numero_factura),
+        "D20": _o_pendiente(datos.ordenador_gasto),
+        "H20": _o_pendiente(datos.cargo_ordenador),
+        "D62": _o_pendiente(datos.supervisor_nombre),
+        "G62": _o_pendiente(datos.supervisor_cargo),
+        "D63": _o_pendiente(datos.supervisor_cedula),
+        "D64": _o_pendiente(datos.supervisor_correo),
+    }
+    # D16 alimenta el VLOOKUP de H16: vacío se deja vacío.
     if datos.regional_centro_ejecucion.strip():
         textos["D16"] = datos.regional_centro_ejecucion.strip()
-    if datos.contratista.strip():
-        textos["D17"] = datos.contratista.strip()
-    if datos.nit_cedula.strip():
-        textos["H17"] = datos.nit_cedula.strip()
-    if datos.objeto.strip():
-        textos["D18"] = datos.objeto.strip()
-    if datos.numero_factura.strip():
-        textos["D19"] = datos.numero_factura.strip()
-    if datos.fecha_factura is not None:
-        numeros["H19"] = fecha_a_serial_excel(datos.fecha_factura)
-    if datos.ordenador_gasto.strip():
-        textos["D20"] = datos.ordenador_gasto.strip()
-    if datos.cargo_ordenador.strip():
-        textos["H20"] = datos.cargo_ordenador.strip()
 
-    for idx, nota in enumerate(datos.notas[:_MAX_NOTAS_GRF087]):
+    if not datos.notas:
+        textos[f"G{_FILA_INICIO_NOTAS}"] = _POR_DILIGENCIAR
+    for idx, nota in enumerate(datos.notas[:MAX_NOTAS_GRF087]):
         fila = _FILA_INICIO_NOTAS + idx
         numeros[f"B{fila}"] = nota.item if nota.item > 0 else idx + 1
         if nota.regional_centro.strip():
             textos[f"C{fila}"] = nota.regional_centro.strip()
         # E{fila} debe ser numérico (102/202/204/208) para coincidir con LISTADO PCI's!J:K.
         numeros[f"E{fila}"] = int(nota.codigo_movimiento)
-        if nota.numero_nota.strip():
-            textos[f"G{fila}"] = nota.numero_nota.strip()
-        if nota.fecha is not None:
+        textos[f"G{fila}"] = _o_pendiente(nota.numero_nota)
+        if nota.fecha is None:
+            textos[f"H{fila}"] = _POR_DILIGENCIAR
+        else:
             numeros[f"H{fila}"] = fecha_a_serial_excel(nota.fecha)
         numeros[f"I{fila}"] = nota.valor
         formulas_limpiar.extend((f"D{fila}", f"F{fila}"))
@@ -202,15 +242,6 @@ def generar_grf_f_087(
     if datos.observaciones.strip():
         textos["B58"] = datos.observaciones.strip()
     numeros["I58"] = datos.iva
-
-    if datos.supervisor_nombre.strip():
-        textos["D62"] = datos.supervisor_nombre.strip()
-    if datos.supervisor_cargo.strip():
-        textos["G62"] = datos.supervisor_cargo.strip()
-    if datos.supervisor_cedula.strip():
-        textos["D63"] = datos.supervisor_cedula.strip()
-    if datos.supervisor_correo.strip():
-        textos["D64"] = datos.supervisor_correo.strip()
 
     parchear_hoja_xlsx(
         ruta_plantilla,
@@ -220,10 +251,21 @@ def generar_grf_f_087(
         celdas_numero=numeros,
         celdas_formula_limpiar=formulas_limpiar,
         recalcular_al_abrir=True,
+        dibujo_xml="xl/drawings/drawing2.xml",
+        cuadros_texto=_CUADROS_CLASIFICACION_GRF087.get(datos.clasificacion),
+        ajustar_texto=("D17", "D18", "D20", "H20", "B58", "D62", "G62"),
+        altos_fila={
+            17: _alto_para(textos["D17"], 50, 14.5),
+            18: _alto_para(textos["D18"], 100, 14.5),
+            20: max(_alto_para(textos["D20"], 50, 14.5), _alto_para(textos["H20"], 28, 14.5)),
+            # Las observaciones ocupan dos filas combinadas: la 58 ya aporta 18 puntos.
+            59: _alto_para(textos.get("B58", ""), 100, 14.5) - 18,
+            62: max(_alto_para(textos["D62"], 28, 14.5), _alto_para(textos["G62"], 50, 14.5)),
+        },
     )
     return ResultadoFormatoPago(
         ruta=ruta_salida,
-        campos_pendientes=pendientes_grf_f_087(datos),
+        campos_pendientes=pendientes_grf_f_087(datos, por_confirmar),
     )
 
 
@@ -280,12 +322,15 @@ def _llenar_tabla_rp(tabla, datos: DatosComunicacionObligacion) -> None:
         celdas = celdas_unicas(fila)
         total_valor += item.valor_pac
         if len(celdas) >= 7:
-            escribir_celda(celdas[0], item.dependencia or "POR DILIGENCIAR")
-            escribir_celda(celdas[1], item.posicion_gasto or "POR DILIGENCIAR")
+            escribir_celda(celdas[0], _o_pendiente(item.dependencia))
+            escribir_celda(celdas[1], _o_pendiente(item.posicion_gasto))
             escribir_celda(celdas[2], item.fuente or "POR DILIGENCIAR")
             escribir_celda(celdas[4], item.recurso or "POR DILIGENCIAR")
             escribir_celda(celdas[5], item.situacion or "CSF")
-            escribir_celda(celdas[6], formatear_pesos(item.valor_pac))
+            escribir_celda(
+                celdas[6],
+                formatear_pesos(item.valor_pac) if item.valor_pac else _POR_DILIGENCIAR,
+            )
 
     fila_total = tabla.rows[-2]
     celdas_total = celdas_unicas(fila_total)
@@ -328,6 +373,8 @@ def generar_grf_f_089(
     datos: DatosComunicacionObligacion,
     ruta_salida: str,
     ruta_plantilla: str = PLANTILLA_GRF_F_089,
+    *,
+    por_confirmar: tuple[str, ...] = (),
 ) -> ResultadoFormatoPago:
     """Genera el formato oficial GRF-F-089 V04 sobre la plantilla derivada del CGAO."""
     documento = docx.Document(ruta_plantilla)
@@ -443,7 +490,7 @@ def generar_grf_f_089(
     documento.save(ruta_salida)
     return ResultadoFormatoPago(
         ruta=ruta_salida,
-        campos_pendientes=pendientes_grf_f_089(datos),
+        campos_pendientes=pendientes_grf_f_089(datos, por_confirmar),
     )
 
 

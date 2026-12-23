@@ -247,7 +247,7 @@ def test_el_certificado_se_puede_leer_del_texto_corrido() -> None:
     assert certificado.numero == "8526"
     assert certificado.valor_total == Decimal("17000000.00")
     assert certificado.saldo == Decimal("12000000.00")
-    assert certificado.rubro == "36-02-00-068-954610"
+    assert certificado.rubro == ""  # La unidad ejecutora no es un rubro.
 
 
 # --------------------------------------------------------------------------------------

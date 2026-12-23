@@ -41,6 +41,7 @@ from app.dominio.normalizacion import (
     solo_digitos,
 )
 from app.servicios.extraccion_campos import (
+    banco_reconocido,
     AMPAROS_CONOCIDOS,
     DocumentoClasificado,
     _texto_de_tablas,
@@ -1128,27 +1129,6 @@ def leer_soporte_ejecucion(clasificado: DocumentoClasificado) -> SoporteEjecucio
     return _leer_soporte_comun(clasificado, clasificado.tipo)
 
 
-_BANCOS_COLOMBIA: tuple[tuple[str, str], ...] = (
-    ("BANCOLOMBIA", "Bancolombia"),
-    ("BANCO DE BOGOTA", "Banco de Bogotá"),
-    ("DAVIVIENDA", "Davivienda"),
-    ("BBVA", "BBVA Colombia"),
-    ("BANCO DE OCCIDENTE", "Banco de Occidente"),
-    ("BANCO POPULAR", "Banco Popular"),
-    ("BANCO AGRARIO", "Banco Agrario"),
-    ("AV VILLAS", "Banco AV Villas"),
-    ("SCOTIABANK COLPATRIA", "Scotiabank Colpatria"),
-    ("COLPATRIA", "Scotiabank Colpatria"),
-    ("ITAU", "Itaú"),
-    ("CAJA SOCIAL", "Banco Caja Social"),
-    ("BANCOOMEVA", "Bancoomeva"),
-    ("FINANDINA", "Banco Finandina"),
-    ("PICHINCHA", "Banco Pichincha"),
-    ("NEQUI", "Nequi"),
-    ("DAVIPLATA", "Daviplata"),
-)
-
-
 def leer_certificacion_bancaria(
     clasificado: DocumentoClasificado,
 ) -> SoporteEjecucion | None:
@@ -1159,11 +1139,6 @@ def leer_certificacion_bancaria(
     documento = clasificado.documento
     texto = f"{documento.texto()}\n{_texto_de_tablas(documento)}"
     clave = clave_rotulo(texto)
-    banco = ""
-    for patron, nombre in _BANCOS_COLOMBIA:
-        if patron in clave:
-            banco = nombre
-            break
     tipo_cuenta = ""
     if re.search(r"AHORROS?", clave):
         tipo_cuenta = "ahorros"
@@ -1178,7 +1153,7 @@ def leer_certificacion_bancaria(
     numero_cuenta = re.sub(r"\s+", "", m_cuenta.group(1)).strip("-") if m_cuenta else ""
     return replace(
         base,
-        banco=banco,
+        banco=banco_reconocido(texto),
         tipo_cuenta=tipo_cuenta,
         numero_cuenta=numero_cuenta,
     )

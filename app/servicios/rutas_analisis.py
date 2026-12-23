@@ -218,7 +218,9 @@ def crear_router_analisis(
                 "fuentes_sin_respuesta": "|".join(resultado.fuentes_sin_respuesta),
                 "consultas": consultas_a_texto(resultado.consultas),
             },
-            bitacora=guardado.bitacora,
+            bitacora=guardado.bitacora, usuario_id=guardado.usuario_id,
+            verificacion_entrega=guardado.verificacion_entrega,
+            gestion_pagos=guardado.gestion_pagos,
         )
         detalle = actualizado.informe.detalle_modificacion
         advertencias = guardado.bitacora.advertencias

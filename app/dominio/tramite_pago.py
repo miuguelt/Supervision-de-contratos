@@ -12,16 +12,18 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
+from app.dominio.entrega_elementos import sincronizar_elementos_desde_expediente
 from app.dominio.modelos import (
     Clasificacion,
     Expediente,
     FacturaExpediente,
     InformeSupervision,
     RegistroFinanciero,
+    RegistroPresupuestal,
     TipoDocumento,
     VerificacionEntrega,
 )
-from app.dominio.normalizacion import a_decimal, formatear_fecha, formatear_pesos
+from app.dominio.normalizacion import a_decimal, a_fecha, clave_rotulo, formatear_fecha, formatear_pesos
 from app.dominio.tramite_pago_catalogos import (
     DATOS_CGAO_PREDETERMINADOS,
     MESES_ABREVIADOS,
@@ -261,6 +263,8 @@ class TramitePago:
     actualizado_en: datetime | None = None
     factura_seleccionada: str = ""
     recibidas_ids: tuple[str, ...] = ()
+    # Claves de los datos que el sistema propuso y el supervisor todavía no confirma.
+    campos_por_confirmar: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -413,56 +417,90 @@ def _limpiar_numero_archivo(valor: str, respaldo: str) -> str:
     return limpio or respaldo
 
 
+def es_codigo_pci(texto: str) -> bool:
+    """Reconoce el código de la unidad ejecutora (36-02-00-068-954610), que no es un rubro."""
+    return re.fullmatch(r"\d{2}-\d{2}-\d{2}-\d{3}-\d{6}", texto.strip()) is not None
+
+
+def _municipio_y_departamento(lugar: str) -> str:
+    """Reduce la cláusula del lugar de ejecución a «Municipio, Departamento»."""
+    hallado = re.search(
+        r"municipio de ([^,.;()]+),\s*(?:departamento de )?([^,.;()]+)", lugar, re.IGNORECASE
+    )
+    return f"{hallado.group(1).strip()}, {hallado.group(2).strip()}" if hallado else lugar
+
+
 def _cantidades_entrega(
+    expediente: Expediente,
+    informe: InformeSupervision,
     verificacion_entrega: VerificacionEntrega,
     recibidas_ids: tuple[str, ...],
-) -> tuple[int | None, int | None]:
-    """Separa cantidades recibidas entre consumo y devolutivos."""
-    clasificacion_por_elem = {
-        e.identificador: (e.clasificacion_bien or "consumo").strip().lower()
-        for e in verificacion_entrega.elementos
+    otros_pagos: tuple[TramitePago, ...],
+) -> tuple[int | None, int | None, bool]:
+    """Cantidades de consumo y devolutivos del acta, y si son una propuesta por confirmar.
+
+    Usa las recibidas elegidas; si no se eligió ninguna, todo lo recibido; y si no hay nada
+    recibido, lo contratado como propuesta. En los dos últimos casos descuenta lo que ya
+    figura en las actas de otros pagos. La clase sin bienes lleva cero, como pide el formato.
+    """
+    entrega = verificacion_entrega
+    if not entrega.elementos:
+        entrega = sincronizar_elementos_desde_expediente(entrega, expediente, informe)
+    es_devolutivo = {
+        e.identificador: e.clasificacion_bien.strip().lower() == "devolutivo"
+        for e in entrega.elementos
     }
-    consumo = 0
-    devolutivos = 0
+    propuesta = False
     if recibidas_ids:
-        seleccion = {rid.strip() for rid in recibidas_ids if rid.strip()}
-        for recibida in verificacion_entrega.recibidas:
-            if recibida.identificador not in seleccion or recibida.anulada_en is not None:
-                continue
-            for partida in recibida.partidas:
-                cantidad = int(partida.cantidad)
-                if clasificacion_por_elem.get(partida.elemento_id, "consumo") == "devolutivo":
-                    devolutivos += cantidad
-                else:
-                    consumo += cantidad
+        partidas = [
+            (es_devolutivo.get(partida.elemento_id, False), partida.cantidad)
+            for recibida in entrega.recibidas
+            if recibida.identificador in recibidas_ids and recibida.anulada_en is None
+            for partida in recibida.partidas
+        ]
     else:
-        for elemento in verificacion_entrega.elementos:
-            if not elemento.cantidad_recibida:
-                continue
-            cantidad = int(elemento.cantidad_recibida)
-            if (elemento.clasificacion_bien or "consumo").strip().lower() == "devolutivo":
-                devolutivos += cantidad
-            else:
-                consumo += cantidad
-    return (consumo if consumo > 0 else None, devolutivos if devolutivos > 0 else None)
+        partidas = [
+            (es_devolutivo[e.identificador], e.cantidad_recibida)
+            for e in entrega.elementos
+            if e.cantidad_recibida
+        ]
+        if not partidas:
+            propuesta = True
+            partidas = [
+                (es_devolutivo[e.identificador], e.cantidad_contratada) for e in entrega.elementos
+            ]
+        partidas += [(False, Decimal(-(t.acta_recibo.cantidad_consumo or 0))) for t in otros_pagos]
+        partidas += [
+            (True, Decimal(-(t.acta_recibo.cantidad_devolutivos or 0))) for t in otros_pagos
+        ]
+    consumo = max(sum((c for d, c in partidas if not d), Decimal(0)), Decimal(0))
+    devolutivos = max(sum((c for d, c in partidas if d), Decimal(0)), Decimal(0))
+    if not consumo and not devolutivos:
+        return None, None, False
+    # El formato pide enteros: una cantidad con decimales se redondea y se deja por confirmar.
+    fraccion = consumo % 1 != 0 or devolutivos % 1 != 0
+    return round(consumo), round(devolutivos), propuesta or fraccion
 
 
 def _seleccionar_factura(
     expediente: Expediente,
     factura_numero: str | None,
+    otros_pagos: tuple[TramitePago, ...],
 ) -> FacturaExpediente | None:
-    """Devuelve la factura solicitada o la última factura radicada en el expediente."""
-    if not expediente.facturas:
-        return None
+    """Devuelve la factura solicitada o la última que no se haya usado en otro pago."""
     objetivo = (factura_numero or "").strip().lower()
-    if objetivo:
-        for factura in expediente.facturas:
-            if factura.numero.strip().lower() == objetivo:
-                return factura
-    return expediente.facturas[-1]
+    usadas = {t.comunicacion_obligacion.numero_factura.strip().lower() for t in otros_pagos}
+    libre: FacturaExpediente | None = None
+    for factura in expediente.facturas:
+        numero = factura.numero.strip().lower()
+        if objetivo and numero == objetivo:
+            return factura
+        if numero not in usadas:
+            libre = factura
+    return libre
 
 
-def _extraer_datos_bancarios_expediente(
+def datos_bancarios_expediente(
     expediente: Expediente,
 ) -> tuple[str, str, str, date | None]:
     """Toma banco, tipo, número de cuenta y fecha desde la última certificación bancaria."""
@@ -499,7 +537,7 @@ def _extraer_vigencias_expediente(
     )
 
 
-def _valor_vigente_contrato(
+def valor_vigente_contrato(
     expediente: Expediente,
     informe: InformeSupervision,
 ) -> Decimal | None:
@@ -510,6 +548,108 @@ def _valor_vigente_contrato(
     if expediente.valor_adjudicado is not None and expediente.valor_adjudicado > Decimal("0"):
         return expediente.valor_adjudicado
     return None
+
+
+def concepto_automatico(numero_contrato: str, numero_factura: str) -> str:
+    """Concepto del pago que se arma con el contrato y la factura."""
+    if not numero_contrato.strip():
+        return ""
+    factura = f", Factura No. {numero_factura.strip()}" if numero_factura.strip() else ""
+    return f"Pago Contrato No. {numero_contrato.strip()}{factura}"
+
+
+def documento_contractual_automatico(numero_contrato: str) -> str:
+    """Tipo de documento contractual que se arma con el número del contrato."""
+    return f"Contrato No. {numero_contrato.strip()}" if numero_contrato.strip() else ""
+
+
+def pago_anterior(otros_pagos: tuple[TramitePago, ...], numero_pago: int) -> TramitePago | None:
+    """Último trámite anterior al número indicado."""
+    previos = [t for t in otros_pagos if t.numero_pago < numero_pago]
+    return max(previos, key=lambda t: t.numero_pago, default=None)
+
+
+def _filas_registro(
+    rp: RegistroPresupuestal | None, rubro: str, valor_pago: Decimal | None
+) -> tuple[FilaPresupuestalRP, ...]:
+    """Una fila de la Tabla No. 1 por cada línea del registro presupuestal.
+
+    Con varias líneas solo se sabe cuánto toma cada una cuando se paga todo lo registrado;
+    en los demás casos el valor queda en cero para que el supervisor lo reparta.
+    """
+    if rp is None:
+        return ()
+    valor = valor_pago if valor_pago is not None else Decimal("0")
+    if not rp.lineas:
+        if not (rp.dependencia or rp.fuente):
+            return ()
+        return (
+            FilaPresupuestalRP(
+                dependencia=rp.dependencia.strip(),
+                posicion_gasto=rubro,
+                fuente=rp.fuente.strip(),
+                valor_pac=valor,
+            ),
+        )
+    if len(rp.lineas) == 1:
+        valores = [valor]
+    else:
+        valores = [
+            linea.valor_actual if linea.valor_actual is not None else Decimal("0")
+            for linea in rp.lineas
+        ]
+        if sum(valores) != valor:
+            valores = [Decimal("0")] * len(rp.lineas)
+    return tuple(
+        FilaPresupuestalRP(
+            dependencia=linea.dependencia,
+            posicion_gasto=linea.posicion_gasto,
+            fuente=linea.fuente,
+            recurso=linea.recurso,
+            situacion=linea.situacion,
+            valor_pac=valor_linea,
+        )
+        for linea, valor_linea in zip(rp.lineas, valores)
+    )
+
+
+def _cuenta_del_proveedor(
+    expediente: Expediente, anterior: TramitePago | None
+) -> tuple[str, str, str, date | None]:
+    """Cuenta de giro: la del pago anterior, la certificada o la del registro presupuestal.
+
+    El registro completa la certificación solo cuando los dos nombran el mismo banco.
+    """
+    banco, tipo, numero, fecha = datos_bancarios_expediente(expediente)
+    if anterior is not None:
+        previa = anterior.comunicacion_obligacion
+        if previa.banco.strip() and previa.numero_cuenta.strip():
+            return previa.banco, previa.tipo_cuenta, previa.numero_cuenta, fecha
+    rp = expediente.registro_presupuestal
+    if rp is not None and (not banco or clave_rotulo(banco) == clave_rotulo(rp.banco)):
+        return banco or rp.banco, tipo or rp.tipo_cuenta, numero or rp.numero_cuenta, fecha
+    return banco, tipo, numero, fecha
+
+
+def _ordenador_del_gasto(
+    rp: RegistroPresupuestal | None, anterior: TramitePago | None
+) -> tuple[str, str, bool]:
+    """Ordenador del gasto, cargo y si falta confirmarlo por no ser el predeterminado del Centro."""
+    nombre = DATOS_CGAO_PREDETERMINADOS["ordenador_gasto"]
+    cargo = DATOS_CGAO_PREDETERMINADOS["cargo_ordenador"]
+    if anterior is not None:
+        previa = anterior.comunicacion_obligacion
+        if previa.ordenador_gasto.strip() not in ("", nombre):
+            return (
+                previa.ordenador_gasto,
+                previa.cargo_ordenador,
+                "ordenador_gasto" in anterior.campos_por_confirmar,
+            )
+    if rp is None or not rp.ordenador_nombre:
+        return nombre, cargo, False
+    if clave_rotulo(rp.ordenador_nombre) == clave_rotulo(nombre):
+        return nombre, cargo, False
+    return rp.ordenador_nombre, rp.ordenador_cargo, True
 
 
 def precargar_tramite_pago(
@@ -524,8 +664,16 @@ def precargar_tramite_pago(
     perfil_supervisor: PerfilSupervisor | None = None,
     factura_numero: str | None = None,
     recibidas_ids: tuple[str, ...] = (),
+    otros_pagos: tuple[TramitePago, ...] = (),
 ) -> TramitePago:
-    """Construye un trámite precargado desde el expediente, Paso 4, Paso 5 y perfil."""
+    """Construye un trámite desde el expediente, el informe, la entrega, el perfil y otros pagos.
+
+    Lo que el sistema propone sin un documento que lo respalde queda anotado en
+    ``campos_por_confirmar``.
+    """
+    anterior = pago_anterior(otros_pagos, numero_pago)
+    acta_anterior = anterior.acta_recibo if anterior else DatosActaRecibo()
+    por_confirmar: list[str] = []
     nat = naturaleza or inferir_naturaleza_contrato(expediente, informe)
     numero_contrato = (
         informe.numero_contrato.valor
@@ -537,37 +685,61 @@ def precargar_tramite_pago(
     proveedor = (informe.contratista.valor or expediente.adjudicatario or "").strip()
     nit = (informe.documento_contratista.valor or expediente.nit_adjudicatario or "").strip()
     perfil = perfil_supervisor or PerfilSupervisor()
-    supervisor_nombre = (perfil.nombre.strip() or expediente.supervisor.strip())
-    supervisor_id = perfil.identificacion.strip()
-    supervisor_cargo = perfil.cargo.strip()
-    supervisor_correo = perfil.correo.strip()
-    supervisor_contacto = perfil.contacto.strip()
-    ciudad = (informe.lugar_ejecucion.valor or expediente.lugar_ejecucion or "").strip()
+    supervisor_nombre = (
+        perfil.nombre.strip() or acta_anterior.supervisor_nombre or expediente.supervisor.strip()
+    )
+    supervisor_id = perfil.identificacion.strip() or acta_anterior.supervisor_identificacion
+    supervisor_cargo = perfil.cargo.strip() or acta_anterior.supervisor_cargo
+    supervisor_correo = perfil.correo.strip() or acta_anterior.supervisor_correo
+    supervisor_contacto = perfil.contacto.strip() or acta_anterior.supervisor_contacto
+    ciudad = _municipio_y_departamento(
+        (informe.lugar_ejecucion.valor or expediente.lugar_ejecucion or "").strip()
+    )
     rp = expediente.registro_presupuestal
     numero_rp = rp.numero.strip() if rp else ""
     anio_rp = str(rp.fecha.year) if rp and rp.fecha else str(hoy.year)
-    rubro = expediente.cdp.rubro.strip() if expediente.cdp else ""
-    valor_contrato = expediente.valor_adjudicado
+    rubro_cdp = expediente.cdp.rubro.strip() if expediente.cdp else ""
+    lectura_antigua = es_codigo_pci(rubro_cdp)
+    posiciones = dict.fromkeys(linea.posicion_gasto for linea in rp.lineas) if rp else {}
+    rubro = "; ".join(posiciones) or ("" if lectura_antigua else rubro_cdp)
+    valor_vigente = valor_vigente_contrato(expediente, informe)
     fecha_suscripcion = expediente.fecha_suscripcion
-    fecha_vencimiento = expediente.fecha_terminacion
-    factura = _seleccionar_factura(expediente, factura_numero)
+    # El informe ya suma las prórrogas a la fecha de terminación del expediente.
+    fecha_vencimiento = a_fecha(informe.fecha_terminacion.valor) or expediente.fecha_terminacion
+    factura = _seleccionar_factura(expediente, factura_numero, otros_pagos)
     numero_factura = factura.numero.strip() if factura else ""
     fecha_factura = factura.fecha if factura else None
-    valor_pago = factura.valor if factura and factura.valor is not None else valor_contrato
+    pagado = sum((total_pago_comunicacion(t.comunicacion_obligacion) for t in otros_pagos), Decimal("0"))
+    valor_pago = factura.valor if factura else None
+    if factura and valor_pago is None and factura.subtotal is not None:
+        valor_pago = factura.subtotal + (factura.iva or Decimal("0"))
+    if valor_pago is None and valor_vigente is not None and valor_vigente > pagado:
+        valor_pago = valor_vigente - pagado
+        por_confirmar += ["valor_antes_iva", "valor_acta"]
     if factura and factura.subtotal is not None:
         valor_antes_iva: Decimal | None = factura.subtotal
         valor_iva = factura.iva if factura.iva is not None else Decimal("0")
     else:
         valor_antes_iva = valor_pago
         valor_iva = Decimal("0")
-    banco, tipo_cuenta_ext, numero_cuenta, fecha_bancaria = _extraer_datos_bancarios_expediente(
-        expediente
+    banco, tipo_cuenta_ext, numero_cuenta, fecha_bancaria = _cuenta_del_proveedor(
+        expediente, anterior
     )
     vigencias = _extraer_vigencias_expediente(expediente, fecha_bancaria)
     recibidas_limpias = tuple(rid.strip() for rid in recibidas_ids if rid.strip())
-    cantidad_consumo, cantidad_devolutivos = _cantidades_entrega(
-        verificacion_entrega, recibidas_limpias
-    )
+    cantidad_consumo: int | None = None
+    cantidad_devolutivos: int | None = None
+    if nat != NaturalezaContratoPago.SERVICIOS:
+        cantidad_consumo, cantidad_devolutivos, propuesta = _cantidades_entrega(
+            expediente, informe, verificacion_entrega, recibidas_limpias, otros_pagos
+        )
+        if propuesta:
+            por_confirmar += ["cantidad_consumo", "cantidad_devolutivos"]
+    ordenador_gasto, cargo_ordenador, confirmar_ordenador = _ordenador_del_gasto(rp, anterior)
+    if confirmar_ordenador:
+        por_confirmar.append("ordenador_gasto")
+    if acta_anterior.observaciones_fichas.strip():
+        por_confirmar.append("observaciones_fichas")
     mes_cobro = MESES_ABREVIADOS[hoy.month - 1]
     primer_desembolso = numero_pago == 1
 
@@ -585,6 +757,7 @@ def precargar_tramite_pago(
         objeto=objeto,
         cantidad_devolutivos=cantidad_devolutivos,
         cantidad_consumo=cantidad_consumo,
+        observaciones_fichas=acta_anterior.observaciones_fichas,
         supervisor_nombre=supervisor_nombre,
         supervisor_identificacion=supervisor_id,
         supervisor_correo=supervisor_correo,
@@ -601,6 +774,8 @@ def precargar_tramite_pago(
         objeto=objeto,
         numero_factura=numero_factura,
         fecha_factura=fecha_factura,
+        ordenador_gasto=ordenador_gasto,
+        cargo_ordenador=cargo_ordenador,
         iva=valor_iva,
         supervisor_nombre=supervisor_nombre,
         supervisor_cargo=supervisor_cargo,
@@ -608,35 +783,23 @@ def precargar_tramite_pago(
         supervisor_correo=supervisor_correo,
         clasificacion=informe.clasificacion,
     )
-    filas_rp: tuple[FilaPresupuestalRP, ...] = ()
-    if rp and (rp.dependencia or rp.fuente):
-        filas_rp = (
-            FilaPresupuestalRP(
-                dependencia=rp.dependencia.strip(),
-                posicion_gasto=rubro,
-                fuente=rp.fuente.strip(),
-                valor_pac=valor_pago if valor_pago is not None else Decimal("0"),
-            ),
-        )
-    tipo_doc = f"Contrato No. {numero_contrato}" if numero_contrato else ""
-    concepto = (
-        f"Pago Contrato No. {numero_contrato}, Factura No. {numero_factura}"
-        if numero_contrato and numero_factura
-        else (f"Pago Contrato No. {numero_contrato}" if numero_contrato else "")
-    )
     comunicacion = DatosComunicacionObligacion(
         numero_contrato=numero_contrato,
-        tipo_documento_contractual=tipo_doc,
+        ordenador_gasto=ordenador_gasto,
+        cargo_ordenador=cargo_ordenador,
+        tipo_documento_contractual=documento_contractual_automatico(numero_contrato),
         numero_factura=numero_factura,
         objeto=objeto,
         proveedor=proveedor,
         nit_cedula=nit,
-        concepto_pago=concepto,
+        concepto_pago=concepto_automatico(numero_contrato, numero_factura),
         valor_antes_iva=valor_antes_iva,
         valor_iva=valor_iva,
         numero_rp=numero_rp,
         anio_rp=anio_rp,
-        filas_rp=filas_rp,
+        # Una lectura antigua del expediente trae la unidad ejecutora en lugar de la línea.
+        filas_rp=() if lectura_antigua else _filas_registro(rp, rubro, valor_pago),
+        uso_presupuestal=anterior.comunicacion_obligacion.uso_presupuestal if anterior else "",
         tipo_cuenta=tipo_cuenta_ext or "ahorros",
         numero_cuenta=numero_cuenta,
         banco=banco,
@@ -646,7 +809,11 @@ def precargar_tramite_pago(
         identificador=f"pago-{numero_pago}",
         numero_pago=numero_pago,
         naturaleza=nat,
-        tipo_pago=TipoPago.TOTAL if primer_desembolso else TipoPago.PARCIAL,
+        tipo_pago=(
+            TipoPago.TOTAL
+            if primer_desembolso and valor_pago in (None, valor_vigente)
+            else TipoPago.PARCIAL
+        ),
         es_primer_desembolso=primer_desembolso,
         mes_cobro=mes_cobro,
         anio_cobro=hoy.year,
@@ -659,6 +826,7 @@ def precargar_tramite_pago(
         actualizado_en=ahora,
         factura_seleccionada=numero_factura,
         recibidas_ids=recibidas_limpias,
+        campos_por_confirmar=tuple(por_confirmar),
     )
 
 
@@ -668,7 +836,7 @@ def calcular_saldo_acumulado_pagos(
     tramites: tuple[TramitePago, ...],
 ) -> ResumenSaldoPagos:
     """Calcula el total comprometido en trámites de pago y el saldo frente al valor vigente."""
-    valor_vigente = _valor_vigente_contrato(expediente, informe)
+    valor_vigente = valor_vigente_contrato(expediente, informe)
     total_pagos = sum(
         (total_pago_comunicacion(t.comunicacion_obligacion) for t in tramites),
         Decimal("0"),
@@ -724,7 +892,7 @@ def sincronizar_pagos_en_informe(
     )
     if not elegibles:
         return informe
-    valor_vigente = _valor_vigente_contrato(expediente, informe)
+    valor_vigente = valor_vigente_contrato(expediente, informe)
     ejecutado = Decimal("0")
     filas: list[RegistroFinanciero] = []
     for tramite in elegibles:
@@ -1043,6 +1211,7 @@ def _fecha_asunto_correo(hoy: date) -> str:
 def construir_correos_tramite_pago(
     tramite: TramitePago,
     hoy: date,
+    valor_contrato: Decimal | None = None,
 ) -> CorreosTramitePago:
     """Redacta los tres correos/instrucciones listos para copiar del instructivo 2026."""
     com = tramite.comunicacion_obligacion
@@ -1112,7 +1281,7 @@ def construir_correos_tramite_pago(
             f"Valor del pago: {formatear_pesos(valor_total)}\n"
             f"No. Factura: {factura or 'POR DILIGENCIAR'}\n"
             f"Descripción del pago: {tipo_txt}\n"
-            f"Valor Total del Contrato: {formatear_pesos(tramite.acta_recibo.valor_total) if tramite.acta_recibo.valor_total is not None else 'POR DILIGENCIAR'}\n"
+            f"Valor Total del Contrato: {formatear_pesos(valor_contrato) if valor_contrato is not None else 'POR DILIGENCIAR'}\n"
             f"Objeto Contractual: {com.objeto or 'POR DILIGENCIAR'}\n"
             f"Entidad Bancaria, tipo de cuenta y número: {cuenta_txt}\n"
             f"Número del registro presupuestal: {com.numero_rp or 'POR DILIGENCIAR'}\n\n"
@@ -1130,91 +1299,6 @@ def construir_correos_tramite_pago(
         almacen=correo_almacen,
         subdirector=correo_subdirector,
     )
-
-
-# --------------------------------------------------------------------------------------
-# Pendientes de cada formato (nunca se inventan valores faltantes)
-# --------------------------------------------------------------------------------------
-
-
-def pendientes_gil_f_010(datos: DatosActaRecibo) -> tuple[str, ...]:
-    """Lista los campos obligatorios faltantes antes de radicar GIL-F-010."""
-    faltan: list[str] = []
-    if not datos.acta_numero.strip():
-        faltan.append("Acta N°")
-    if datos.fecha is None:
-        faltan.append("Fecha")
-    if not datos.ciudad_municipio.strip():
-        faltan.append("Ciudad o municipio")
-    if not datos.numero_acto_administrativo.strip():
-        faltan.append("N° de acto administrativo")
-    if not datos.proveedor.strip():
-        faltan.append("Proveedor contratista")
-    if not datos.nit_cedula.strip():
-        faltan.append("NIT o cédula")
-    if datos.valor_total is None:
-        faltan.append("Valor total")
-    if not datos.objeto.strip():
-        faltan.append("Objeto del contrato")
-    if not datos.observaciones_fichas.strip():
-        faltan.append("Observaciones (programas y fichas)")
-    if not datos.supervisor_nombre.strip():
-        faltan.append("Nombre del supervisor")
-    if not datos.supervisor_identificacion.strip():
-        faltan.append("Identificación del supervisor")
-    if not datos.supervisor_correo.strip():
-        faltan.append("Correo institucional del supervisor")
-    return tuple(faltan)
-
-
-def pendientes_grf_f_087(datos: DatosRelacionAlmacen) -> tuple[str, ...]:
-    """Lista los campos obligatorios faltantes antes de radicar GRF-F-087."""
-    faltan: list[str] = []
-    if not datos.numero_contrato.strip():
-        faltan.append("Número de contrato")
-    if not datos.contratista.strip():
-        faltan.append("Contratista")
-    if not datos.nit_cedula.strip():
-        faltan.append("NIT o cédula")
-    if not datos.numero_factura.strip():
-        faltan.append("Número de factura")
-    if datos.fecha_factura is None:
-        faltan.append("Fecha de la factura")
-    if not datos.notas:
-        faltan.append("Al menos una nota de entrada de almacén")
-    if not datos.supervisor_nombre.strip():
-        faltan.append("Nombre del supervisor")
-    if not datos.supervisor_cedula.strip():
-        faltan.append("Cédula del supervisor")
-    if not datos.supervisor_correo.strip():
-        faltan.append("Correo del supervisor")
-    return tuple(faltan)
-
-
-def pendientes_grf_f_089(datos: DatosComunicacionObligacion) -> tuple[str, ...]:
-    """Lista los campos obligatorios faltantes antes de radicar GRF-F-089."""
-    faltan: list[str] = []
-    if not datos.numero_contrato.strip():
-        faltan.append("Número de contrato")
-    if not datos.numero_factura.strip():
-        faltan.append("Número de factura")
-    if not datos.proveedor.strip():
-        faltan.append("Proveedor")
-    if not datos.nit_cedula.strip():
-        faltan.append("NIT o cédula")
-    if datos.valor_antes_iva is None:
-        faltan.append("Valor antes de IVA")
-    if not datos.numero_rp.strip():
-        faltan.append("Número de RP")
-    if not datos.filas_rp:
-        faltan.append("Filas de la Tabla No. 1 (RP)")
-    if not datos.uso_presupuestal.strip():
-        faltan.append("Uso presupuestal")
-    if not datos.numero_cuenta.strip():
-        faltan.append("Número de cuenta bancaria")
-    if not datos.banco.strip():
-        faltan.append("Banco")
-    return tuple(faltan)
 
 
 def formatear_fecha_corta_ddmmyyyy(fecha: date | None) -> str:

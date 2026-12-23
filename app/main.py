@@ -2810,6 +2810,7 @@ aplicacion.include_router(
         buscar=_buscar,
         persistir=_persistir,
         nombre_seguro=nombre_seguro,
+        obtener_perfil=_obtener_perfil_supervisor_actual,
     )
 )
 

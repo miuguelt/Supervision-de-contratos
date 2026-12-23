@@ -9,6 +9,7 @@ configuración de impresión, hojas auxiliares y todas las fórmulas.
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import zipfile
@@ -28,6 +29,15 @@ _TAG_IS = f"{{{NS_MAIN}}}is"
 _TAG_T = f"{{{NS_MAIN}}}t"
 _TAG_SHEET_DATA = f"{{{NS_MAIN}}}sheetData"
 _TAG_CALC_PR = f"{{{NS_MAIN}}}calcPr"
+_TAG_CELL_XFS = f"{{{NS_MAIN}}}cellXfs"
+_TAG_ALINEACION = f"{{{NS_MAIN}}}alignment"
+_TAG_COMBINADAS = f"{{{NS_MAIN}}}mergeCells"
+_TAG_COMBINADA = f"{{{NS_MAIN}}}mergeCell"
+_ALTO_MAXIMO_FILA = 409.0  # Límite de Excel, en puntos.
+_RUTA_ESTILOS = "xl/styles.xml"
+
+NS_DIBUJO_HOJA = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+NS_DIBUJO = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 _EXCEL_EPOCH = date(1899, 12, 30)
 _RE_CELDA = re.compile(r"^([A-Z]+)(\d+)$")
@@ -122,6 +132,66 @@ def _limpiar_cache_formula(sheet_data: etree._Element, ref: str) -> None:
                     return
 
 
+def _celda(sheet_data: etree._Element, ref: str) -> etree._Element:
+    coinc = _RE_CELDA.match(ref)
+    if not coinc:
+        raise ValueError(f"Referencia de celda no válida: {ref}")
+    fila = _obtener_o_crear_fila(sheet_data, int(coinc.group(2)))
+    return _obtener_o_crear_celda(fila, ref, coinc.group(1))
+
+
+def _derivar_estilos(
+    sheet_data: etree._Element,
+    datos_estilos: bytes,
+    ajustar_texto: Sequence[str],
+    fuente_como: Mapping[str, str],
+) -> bytes:
+    """Agrega estilos copiados de los originales y los asigna a las celdas indicadas.
+
+    Los estilos de la plantilla no se modifican, porque otras celdas también los usan.
+    """
+    raiz = etree.fromstring(datos_estilos)
+    formatos = raiz.find(_TAG_CELL_XFS)
+    if formatos is None:
+        raise ValueError("Libro sin estilos de celda")
+    for ref in dict.fromkeys((*ajustar_texto, *fuente_como)):
+        celda = _celda(sheet_data, ref)
+        nuevo = copy.deepcopy(formatos[int(celda.get("s", "0"))])
+        if ref in fuente_como:
+            modelo = formatos[int(_celda(sheet_data, fuente_como[ref]).get("s", "0"))]
+            nuevo.set("fontId", modelo.get("fontId", "0"))
+            nuevo.set("applyFont", "1")
+        if ref in ajustar_texto:
+            alineacion = nuevo.find(_TAG_ALINEACION)
+            if alineacion is None:
+                alineacion = etree.Element(_TAG_ALINEACION)
+                nuevo.insert(0, alineacion)  # El esquema la exige antes de la protección.
+            alineacion.set("wrapText", "1")
+            nuevo.set("applyAlignment", "1")
+        formatos.append(nuevo)
+        celda.set("s", str(len(formatos) - 1))
+    formatos.set("count", str(len(formatos)))
+    return etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def _combinar_celdas(raiz: etree._Element, rangos: Sequence[str]) -> None:
+    combinadas = raiz.find(_TAG_COMBINADAS)
+    if combinadas is None:
+        raise ValueError("La hoja no tiene celdas combinadas")
+    for rango in rangos:
+        etree.SubElement(combinadas, _TAG_COMBINADA, ref=rango)
+    combinadas.set("count", str(len(combinadas)))
+
+
+def _ampliar_filas(sheet_data: etree._Element, altos: Mapping[int, float]) -> None:
+    """Sube el alto de las filas que lo necesitan. Nunca reduce el de la plantilla."""
+    for num_fila, alto in altos.items():
+        fila = _obtener_o_crear_fila(sheet_data, num_fila)
+        if alto > float(fila.get("ht", "0")):
+            fila.set("ht", str(round(min(alto, _ALTO_MAXIMO_FILA), 2)))
+            fila.set("customHeight", "1")
+
+
 def _activar_recalculo_workbook(datos_xml: bytes) -> bytes:
     parser = etree.XMLParser(remove_blank_text=False)
     raiz = etree.fromstring(datos_xml, parser)
@@ -129,6 +199,24 @@ def _activar_recalculo_workbook(datos_xml: bytes) -> bytes:
     if calc_pr is None:
         calc_pr = etree.SubElement(raiz, _TAG_CALC_PR)
     calc_pr.set("fullCalcOnLoad", "1")
+    return etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def _escribir_cuadro_texto(datos_xml: bytes, columna: int, texto: str) -> bytes:
+    """Escribe en el cuadro de texto anclado a la columna indicada (contada desde cero)."""
+    raiz = etree.fromstring(datos_xml)
+    for parrafo in raiz.xpath(
+        ".//xdr:twoCellAnchor[xdr:from/xdr:col=$columna]/xdr:sp/xdr:txBody/a:p[1]",
+        namespaces={"xdr": NS_DIBUJO_HOJA, "a": NS_DIBUJO},
+        columna=columna,
+    ):
+        for tramo in parrafo.findall(f"{{{NS_DIBUJO}}}r"):
+            parrafo.remove(tramo)
+        tramo = etree.Element(f"{{{NS_DIBUJO}}}r")
+        etree.SubElement(tramo, f"{{{NS_DIBUJO}}}rPr", lang="es-CO", sz="1100", b="1")
+        etree.SubElement(tramo, f"{{{NS_DIBUJO}}}t").text = texto
+        propiedades = parrafo.find(f"{{{NS_DIBUJO}}}pPr")
+        parrafo.insert(0 if propiedades is None else 1, tramo)
     return etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
@@ -141,11 +229,20 @@ def parchear_hoja_xlsx(
     celdas_numero: Mapping[str, int | float | Decimal] = (),  # type: ignore[assignment]
     celdas_formula_limpiar: Sequence[str] = (),
     recalcular_al_abrir: bool = True,
+    dibujo_xml: str = "",
+    cuadros_texto: Mapping[int, str] | None = None,
+    ajustar_texto: Sequence[str] = (),
+    fuente_como: Mapping[str, str] | None = None,
+    combinar: Sequence[str] = (),
+    altos_fila: Mapping[int, float] | None = None,
 ) -> str:
     """Copia un ``.xlsx`` original y actualiza únicamente las celdas indicadas.
 
     Preserva estilos (atributo ``s``), combinaciones, validaciones ``<extLst>``, imágenes,
     dibujos DrawingML, configuración de impresión y todas las celdas con fórmula.
+    ``cuadros_texto`` escribe en los cuadros de texto de ``dibujo_xml``, por columna de anclaje.
+    ``ajustar_texto`` reparte el texto de esas celdas en varias líneas, ``fuente_como`` les copia
+    la fuente de otra celda, ``combinar`` une rangos y ``altos_fila`` fija el alto mínimo.
     """
     textos = dict(celdas_texto) if celdas_texto else {}
     numeros = dict(celdas_numero) if celdas_numero else {}
@@ -154,8 +251,11 @@ def parchear_hoja_xlsx(
     with zipfile.ZipFile(ruta_plantilla, "r") as origen, zipfile.ZipFile(
         ruta_salida, "w", compression=zipfile.ZIP_DEFLATED
     ) as destino:
-        for info in origen.infolist():
-            contenido = origen.read(info.filename)
+        estilos = origen.read(_RUTA_ESTILOS)
+        # Los estilos dependen de la hoja: se escriben al final, cuando ya se conocen.
+        entradas = sorted(origen.infolist(), key=lambda i: i.filename == _RUTA_ESTILOS)
+        for info in entradas:
+            contenido = estilos if info.filename == _RUTA_ESTILOS else origen.read(info.filename)
             if info.filename == nombre_hoja_xml:
                 parser = etree.XMLParser(remove_blank_text=False)
                 raiz = etree.fromstring(contenido, parser)
@@ -178,11 +278,21 @@ def parchear_hoja_xlsx(
                     _escribir_numero(celda, valor)
                 for ref in celdas_formula_limpiar:
                     _limpiar_cache_formula(sheet_data, ref)
+                if ajustar_texto or fuente_como:
+                    estilos = _derivar_estilos(
+                        sheet_data, estilos, ajustar_texto, fuente_como or {}
+                    )
+                if combinar:
+                    _combinar_celdas(raiz, combinar)
+                _ampliar_filas(sheet_data, altos_fila or {})
                 contenido = etree.tostring(
                     raiz, xml_declaration=True, encoding="UTF-8", standalone=True
                 )
             elif info.filename == "xl/workbook.xml" and recalcular_al_abrir:
                 contenido = _activar_recalculo_workbook(contenido)
+            elif info.filename == dibujo_xml:
+                for columna, texto in (cuadros_texto or {}).items():
+                    contenido = _escribir_cuadro_texto(contenido, columna, texto)
             destino.writestr(info, contenido)
 
     return ruta_salida
