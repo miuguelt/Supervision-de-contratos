@@ -167,10 +167,13 @@ async function descargarInformeContrato(tipo) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
     const disp = resp.headers.get("Content-Disposition") || "";
+    const coincUtf8 = disp.match(/filename\*=UTF-8''([^;]+)/i);
     const coinc = disp.match(/filename="([^"]+)"/);
-    const nombre = coinc
-      ? coinc[1]
-      : `${esAdicion ? "Informe de adicion" : "Informe final"} GCCON-F-031.docx`;
+    const nombre = coincUtf8
+      ? decodeURIComponent(coincUtf8[1])
+      : coinc
+        ? coinc[1]
+        : `${esAdicion ? "Informe de adicion" : "Informe final"} GCCON-F-031.docx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
