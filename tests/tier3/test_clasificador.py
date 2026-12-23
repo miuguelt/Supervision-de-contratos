@@ -131,6 +131,15 @@ def _rutas_de_muestra() -> tuple[str, ...]:
 
 
 _MUESTRA = _rutas_de_muestra()
+# Pólizas escaneadas: su reconocimiento óptico tarda más que el resto de la carpeta. Se corren
+# con ``herramientas/pruebas_expediente.ps1`` y no en cada push.
+_POLIZAS_ESCANEADAS = frozenset(
+    {
+        "CUM_100087722_0 VELEZ.pdf",
+        "CUM_100087722_0_VELEZ.pdf",
+        "POL_51_10_100087722_1_FIRMADA.pdf",
+    }
+)
 _TIPOS_OBLIGATORIOS = {
     "CO1_PCCNTR_10147763.pdf": TipoDocumento.CONTRATO,
     "CO1_PCCNTR_10147763_En ejecución.pdf": TipoDocumento.CONTRATO,
@@ -152,7 +161,16 @@ def test_la_muestra_conserva_los_archivos_que_se_verifican() -> None:
 
 
 @pytest.mark.skipif(not _MUESTRA, reason="No existe la carpeta doc/.")
-@pytest.mark.parametrize("numero", range(len(_MUESTRA)))
+@pytest.mark.parametrize(
+    "numero",
+    [
+        pytest.param(
+            numero,
+            marks=[pytest.mark.slow] if os.path.basename(ruta) in _POLIZAS_ESCANEADAS else [],
+        )
+        for numero, ruta in enumerate(_MUESTRA)
+    ],
+)
 def test_clasificacion_de_los_archivos_de_muestra_no_cambia(numero: int) -> None:
     from app.servicios.ingesta import clasificar_documentos
 

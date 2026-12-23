@@ -213,6 +213,7 @@ _PRUEBAS_OCR_LENTAS = frozenset(
         "test_un_analisis_sin_carpeta_registrada_se_elimina_igual",
         "test_cargar_ejemplo_reutiliza_borrador_intacto_sin_duplicar",
         "test_flujo_completo_modificacion_ejemplo_real_y_word",
+        "test_la_adicion_que_el_rp_real_ya_incluye_no_queda_sin_respaldo",
         "test_la_modificacion_formalizada_queda_contando_para_la_siguiente",
         "test_volver_a_analizar_el_expediente_no_borra_la_memoria",
         "test_extraer_excel_exportar_y_aplicar_solo_con_materiales",
