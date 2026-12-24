@@ -257,9 +257,9 @@ def test_modificaciones_concurrencia_optimista(servidor) -> None:  # noqa: F811
         advertencias=(
             AdvertenciaModificacion(
                 codigo="ADV-01",
-                categoria=CategoriaAdvertencia.PRESUPUESTO,
+                categoria=CategoriaAdvertencia.PARSEO,
                 severidad=Severidad.MEDIA,
-                mensaje="Verificar disponibilidad presupuestal.",
+                mensaje="Revisar formato de la hoja cargada.",
                 estado=EstadoAdvertencia.VIGENTE,
                 registrada=ahora,
             ),
@@ -304,8 +304,10 @@ def test_modificaciones_concurrencia_optimista(servidor) -> None:  # noqa: F811
             },
         )
         _es_conflicto_claro(conflicto)
+        despues_conflicto = _leer(main, clave)
+        assert despues_conflicto.version == ver_2
         adv_actual = next(
-            a for a in _leer(main, clave).bitacora.advertencias if a.codigo == "ADV-01"
+            a for a in despues_conflicto.bitacora.advertencias if a.codigo == "ADV-01"
         )
         assert adv_actual.estado is EstadoAdvertencia.VIGENTE
 
@@ -484,13 +486,19 @@ def test_hallazgos_gestion_y_validacion_version_invalida(servidor) -> None:  # n
         ver_2 = ok.json()["version"]
         assert ver_2 == ver_inicial + 1
 
-        # (a) Versión vieja => 409
+        # (a) Versión vieja => 409 (con nota >= 10 caracteres para pasar la validación de negocio)
         conflicto = cliente.put(
             f"/api/analisis/{clave}/hallazgos/{clave_h}/gestion",
-            json={"estado": "justificado", "nota": "No pisar", "version_esperada": ver_inicial},
+            json={
+                "estado": "justificado",
+                "nota": "No pisar el cambio previo.",
+                "version_esperada": ver_inicial,
+            },
         )
         _es_conflicto_claro(conflicto)
-        assert _leer(main, clave).metadatos["gestion_hallazgos"]
+        guardado_tras_409 = _leer(main, clave)
+        assert guardado_tras_409.version == ver_2
+        assert "atendido" in guardado_tras_409.metadatos["gestion_hallazgos"]
 
 
 def test_persistir_traduce_conflicto_a_409_y_helpers(servidor) -> None:  # noqa: F811
