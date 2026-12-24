@@ -498,7 +498,7 @@ def test_hallazgos_gestion_y_validacion_version_invalida(servidor) -> None:  # n
         _es_conflicto_claro(conflicto)
         guardado_tras_409 = _leer(main, clave)
         assert guardado_tras_409.version == ver_2
-        assert "atendido" in guardado_tras_409.metadatos["gestion_hallazgos"]
+        assert guardado_tras_409.metadatos["gestion_hallazgos"][clave_h]["estado"] == "atendido"
 
 
 def test_persistir_traduce_conflicto_a_409_y_helpers(servidor) -> None:  # noqa: F811
