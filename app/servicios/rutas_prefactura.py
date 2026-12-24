@@ -31,6 +31,11 @@ from app.servicios.generador_excel_items import (
     generar_excel_validacion_prefactura,
 )
 from app.servicios.descargas import disposicion
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 from app.servicios.rutas_pagos import _serializar_gestion
 from app.servicios.sincronia import CANDADO_ANALISIS
 
@@ -141,6 +146,7 @@ def crear_router_prefactura(
             )
             aviso = persistir(guardado)
         return {
+            "version": int(guardado.version or 1),
             "validacion": a_dict(resultado),
             "validaciones_prefactura": [a_dict(v) for v in nuevas],
             "aviso": aviso,
@@ -153,8 +159,10 @@ def crear_router_prefactura(
         cuerpo: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         payload = cuerpo or {}
+        version_esperada = extraer_version_esperada(payload)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             previas = guardado.gestion_pagos.validaciones_prefactura
             indice = next(
                 (i for i, v in enumerate(previas) if v.identificador == validacion_id),
@@ -201,17 +209,26 @@ def crear_router_prefactura(
             guardado.gestion_pagos = replace(
                 guardado.gestion_pagos, validaciones_prefactura=nuevas
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
         return {
+            "version": int(guardado.version or 1),
             "validacion": a_dict(resultado),
             "validaciones_prefactura": [a_dict(v) for v in nuevas],
             "aviso": aviso,
         }
 
     @router.delete("/api/analisis/{clave}/prefacturas/{validacion_id}")
-    def eliminar_validacion_prefactura(clave: str, validacion_id: str) -> dict[str, Any]:
+    def eliminar_validacion_prefactura(
+        clave: str, validacion_id: str, version_esperada: int | None = None
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, ver)
             previas = guardado.gestion_pagos.validaciones_prefactura
             nuevas = tuple(v for v in previas if v.identificador != validacion_id)
             if len(nuevas) == len(previas):
@@ -222,8 +239,9 @@ def crear_router_prefactura(
             guardado.gestion_pagos = replace(
                 guardado.gestion_pagos, validaciones_prefactura=nuevas
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, ver)
         return {
+            "version": int(guardado.version or 1),
             "eliminada": validacion_id,
             "validaciones_prefactura": [a_dict(v) for v in nuevas],
             "aviso": aviso,
@@ -261,9 +279,11 @@ def crear_router_prefactura(
         cuerpo: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         payload = cuerpo or {}
+        version_esperada = extraer_version_esperada(payload)
         pago_id_solicitado = str(payload.get("pago_id") or "").strip()
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             resultado = next(
                 (
                     v
@@ -361,7 +381,7 @@ def crear_router_prefactura(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             respuesta = _serializar_gestion(
                 guardado,
                 hoy,

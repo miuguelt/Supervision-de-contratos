@@ -68,6 +68,11 @@ from app.servicios.generador_formatos_pago import (
     generar_grf_f_089,
 )
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 from app.servicios.sincronia import CANDADO_ANALISIS
 
 _INSTRUCTIVOS_PERMITIDOS: dict[str, tuple[str, str, str]] = {
@@ -222,6 +227,7 @@ def _serializar_gestion(
     }
     respuesta = {
         "analisis_id": guardado.identificador,
+        "version": int(guardado.version or 1),
         "naturaleza_sugerida": naturaleza_sugerida.value,
         "naturaleza_predeterminada": gestion.naturaleza_predeterminada.value,
         "siif_registrado_supervisor": gestion.siif_registrado_supervisor,
@@ -452,8 +458,10 @@ def crear_router_pagos(
     @router.post("/api/analisis/{clave}/pagos")
     async def crear_pago(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             gestion = guardado.gestion_pagos
             siguiente = max((t.numero_pago for t in gestion.tramites), default=0) + 1
             naturaleza = None
@@ -490,7 +498,7 @@ def crear_router_pagos(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             respuesta = _serializar_gestion(
                 guardado,
                 date.today(),
@@ -504,8 +512,10 @@ def crear_router_pagos(
     @router.put("/api/analisis/{clave}/pagos/configuracion")
     async def actualizar_configuracion_pagos(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             gestion = guardado.gestion_pagos
             nat = gestion.naturaleza_predeterminada
             if "naturaleza_predeterminada" in datos:
@@ -521,7 +531,7 @@ def crear_router_pagos(
                 naturaleza_predeterminada=nat,
                 siif_registrado_supervisor=siif_ok,
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return _serializar_gestion(
                 guardado, date.today(), aviso, perfil_supervisor=obtener_perfil()
             )
@@ -529,8 +539,10 @@ def crear_router_pagos(
     @router.post("/api/analisis/{clave}/pagos/{pago_id}/aplicar-fuentes")
     async def aplicar_fuentes_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             idx, actual = _buscar_tramite(guardado, pago_id)
             factura_numero = str(datos.get("factura_numero") or "").strip() or None
             recibidas_raw = datos.get("recibidas_ids")
@@ -622,7 +634,7 @@ def crear_router_pagos(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return _serializar_gestion(
                 guardado,
                 date.today(),
@@ -632,10 +644,13 @@ def crear_router_pagos(
             )
 
     @router.post("/api/analisis/{clave}/pagos/{pago_id}/completar")
-    def completar_pago(clave: str, pago_id: str) -> dict[str, Any]:
+    async def completar_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
         """Vuelve a buscar en el expediente, la entrega, el perfil y el pago anterior."""
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             idx, actual = _buscar_tramite(guardado, pago_id)
             perfil = obtener_perfil()
             ahora = datetime.now(timezone.utc)
@@ -659,7 +674,7 @@ def crear_router_pagos(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             respuesta = _serializar_gestion(
                 guardado,
                 date.today(),
@@ -675,8 +690,10 @@ def crear_router_pagos(
     @router.put("/api/analisis/{clave}/pagos/{pago_id}")
     async def actualizar_pago(clave: str, pago_id: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             idx, actual = _buscar_tramite(guardado, pago_id)
             actualizado = _aplicar_actualizacion(actual, datos, datetime.now(timezone.utc))
             lista = list(guardado.gestion_pagos.tramites)
@@ -685,7 +702,7 @@ def crear_router_pagos(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return _serializar_gestion(
                 guardado,
                 date.today(),
@@ -695,9 +712,17 @@ def crear_router_pagos(
             )
 
     @router.delete("/api/analisis/{clave}/pagos/{pago_id}")
-    def eliminar_pago(clave: str, pago_id: str) -> dict[str, Any]:
+    def eliminar_pago(
+        clave: str, pago_id: str, version_esperada: int | None = None
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, ver)
             _buscar_tramite(guardado, pago_id)
             restantes = tuple(
                 t for t in guardado.gestion_pagos.tramites if t.identificador != pago_id
@@ -706,7 +731,7 @@ def crear_router_pagos(
             guardado.informe = sincronizar_pagos_en_informe(
                 guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, ver)
             return _serializar_gestion(
                 guardado,
                 date.today(),

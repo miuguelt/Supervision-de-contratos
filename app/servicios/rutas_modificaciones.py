@@ -35,6 +35,11 @@ from app.dominio.normalizacion import a_fecha
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.dominio.tramite_modificacion import preparar_tramite
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 
 
 def crear_router_modificaciones(
@@ -198,6 +203,7 @@ def crear_router_modificaciones(
     @router.post("/api/analisis/{clave}/modificacion/aplicar")
     async def aplicar_modificacion(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         detalle = desde_dict(DetalleJustificacionModificacion, datos.get("detalle") or {})
         if detalle is None:
             raise HTTPException(status_code=400, detail="El detalle de modificación no es interpretable.")
@@ -205,6 +211,7 @@ def crear_router_modificaciones(
         fecha_corte = a_fecha(datos.get("fecha_corte")) or date.today()
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, guardado.informe)
             detalle_completo = completar_detalle_minimo(expediente_enriquecido, guardado.informe, detalle)
             ahora = ahora_utc()
@@ -235,7 +242,7 @@ def crear_router_modificaciones(
             )
             if not guardado.verificacion_entrega.cerrada:
                 guardado.verificacion_entrega = sincronizar_entrega_de(guardado)
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
         tramite = preparar_tramite(
             expediente_enriquecido, actualizado, detalle_completo, fecha_corte, diagnostico, advertencias
         )
@@ -244,7 +251,9 @@ def crear_router_modificaciones(
 
         gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
-            "analisis": guardado.identificador, "aviso_persistencia": aviso,
+            "analisis": guardado.identificador,
+            "version": int(guardado.version or 1),
+            "aviso_persistencia": aviso,
             "informe": a_dict(actualizado),
             "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
             **resumen_hallazgos(hallazgos, guardado.metadatos),
@@ -278,6 +287,7 @@ def crear_router_modificaciones(
     @router.post("/api/analisis/{clave}/modificacion/advertencias/{codigo}")
     async def marcar_advertencia_modificacion(clave: str, codigo: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         crudo = str(datos.get("estado") or "").strip()
         try:
             estado = EstadoAdvertencia(crudo)
@@ -288,6 +298,7 @@ def crear_router_modificaciones(
         nota = str(datos.get("nota") or "")
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             if buscar_advertencia(guardado.bitacora, codigo) is None:
                 raise HTTPException(
                     status_code=404, detail=f"La bitácora de esta modificación no tiene la advertencia {codigo}."
@@ -298,8 +309,13 @@ def crear_router_modificaciones(
                     detail="Para aceptar una advertencia escribe la constancia motivada: el informe la cita tal como quede aquí.",
                 )
             guardado.bitacora = marcar_advertencia(guardado.bitacora, codigo, estado, nota, ahora_utc())
-            aviso = persistir(guardado)
-            return {"analisis": guardado.identificador, "aviso_persistencia": aviso, **respuesta_bitacora(guardado)}
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
+            return {
+                "analisis": guardado.identificador,
+                "version": int(guardado.version or 1),
+                "aviso_persistencia": aviso,
+                **respuesta_bitacora(guardado),
+            }
 
     @router.get("/api/analisis/{clave}/modificacion/bitacora")
     def obtener_bitacora_modificacion(clave: str) -> dict[str, Any]:

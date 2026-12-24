@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Any, Callable
@@ -38,6 +39,66 @@ from app.servicios.sincronia import CANDADO_ANALISIS
 def _leer(ruta: str) -> bytes:
     with open(ruta, "rb") as archivo:
         return archivo.read()
+
+
+def extraer_version_esperada(datos: Mapping[str, Any] | None) -> int | None:
+    """Lee ``version_esperada`` opcional del cuerpo JSON; devuelve ``None`` si se omite."""
+    if not isinstance(datos, Mapping):
+        return None
+    crudo = datos.get("version_esperada")
+    if crudo is None:
+        return None
+    if isinstance(crudo, bool):
+        raise HTTPException(
+            status_code=400,
+            detail="El campo version_esperada debe ser un número entero positivo.",
+        )
+    if isinstance(crudo, int):
+        if crudo < 1:
+            raise HTTPException(
+                status_code=400,
+                detail="El campo version_esperada debe ser un número entero positivo.",
+            )
+        return crudo
+    texto = str(crudo).strip()
+    if not texto:
+        return None
+    try:
+        valor = int(texto)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail="El campo version_esperada debe ser un número entero positivo.",
+        ) from error
+    if valor < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="El campo version_esperada debe ser un número entero positivo.",
+        )
+    return valor
+
+
+def verificar_version_esperada(
+    guardado: AnalisisGuardado, version_esperada: int | None
+) -> None:
+    """Comprueba la versión antes de mutar el análisis para no alterar el estado en conflicto."""
+    if version_esperada is None:
+        return
+    version_actual = int(guardado.version or 1)
+    if version_actual != version_esperada:
+        error = ConflictoVersion(guardado.identificador, version_actual, version_esperada)
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+def persistir_con_version(
+    persistir: Callable[..., str],
+    guardado: AnalisisGuardado,
+    version_esperada: int | None = None,
+) -> str:
+    """Invoca ``persistir`` enviando ``version_esperada`` solo cuando viene definida."""
+    if version_esperada is None:
+        return persistir(guardado)
+    return persistir(guardado, version_esperada=version_esperada)
 
 
 def crear_router_analisis(
@@ -333,7 +394,7 @@ def crear_router_analisis(
             aviso = str(error)
         guardar_inventario(carpeta, clasificados)
         return {
-            "analisis": clave_final, "carpeta": carpeta, **respuesta_de_carga(carga),
+            "analisis": clave_final, "version": int(actualizado.version or 1), "carpeta": carpeta, **respuesta_de_carga(carga),
             "documentos": resumen_clasificados(clasificados),
             "documentos_visuales": documentos_visuales(clasificados),
             "aviso_persistencia": aviso, "asistente_disponible": resultado.asistente_disponible,
@@ -360,8 +421,7 @@ def crear_router_analisis(
         informe = desde_dict(InformeSupervision, datos.get("informe") or {})
         if informe is None:
             raise HTTPException(status_code=400, detail="El informe recibido no es interpretable.")
-        ver_raw = datos.get("version_esperada")
-        version_esperada = int(ver_raw) if ver_raw is not None and str(ver_raw).strip() != "" else None
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             return _guardar_informe_recibido(
                 buscar_analisis(clave), informe, version_esperada=version_esperada
@@ -373,6 +433,7 @@ def crear_router_analisis(
         *,
         version_esperada: int | None = None,
     ) -> dict[str, Any]:
+        verificar_version_esperada(guardado, version_esperada)
         expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, informe)
         previas = {(o.numero, o.texto): o for o in guardado.informe.obligaciones}
         obligaciones_normalizadas = []
@@ -397,7 +458,10 @@ def crear_router_analisis(
         except ConflictoVersion as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         except RepositorioNoDisponible as error:
-            obtener_memoria().guardar(guardado)
+            try:
+                obtener_memoria().guardar(guardado, version_esperada=version_esperada)
+            except ConflictoVersion as conflicto:
+                raise HTTPException(status_code=409, detail=str(conflicto)) from conflicto
             aviso = str(error)
         return {
             "analisis": guardado.identificador,
@@ -419,6 +483,7 @@ def crear_router_analisis(
     ) -> dict[str, Any]:
         """Registra el estado de atención (`pendiente`, `atendido` o `justificado`) de un hallazgo."""
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         estado_raw = str(datos.get("estado") or "").strip().lower()
         try:
             estado_nuevo = EstadoGestionHallazgo(estado_raw)
@@ -443,6 +508,7 @@ def crear_router_analisis(
 
         with CANDADO_ANALISIS:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             claves_actuales = {clave_estable_hallazgo(h) for h in guardado.hallazgos}
             if registro.clave not in claves_actuales:
                 raise HTTPException(status_code=404, detail="No se encontró ese hallazgo en el análisis actual.")
@@ -464,13 +530,19 @@ def crear_router_analisis(
             guardado.actualizado = datetime.now(timezone.utc)
             repositorio, aviso = obtener_repositorio()
             try:
-                repositorio.guardar(guardado)
+                repositorio.guardar(guardado, version_esperada=version_esperada)
                 sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+            except ConflictoVersion as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
             except RepositorioNoDisponible as error:
-                obtener_memoria().guardar(guardado)
+                try:
+                    obtener_memoria().guardar(guardado, version_esperada=version_esperada)
+                except ConflictoVersion as conflicto:
+                    raise HTTPException(status_code=409, detail=str(conflicto)) from conflicto
                 aviso = str(error)
             return {
                 "analisis": guardado.identificador,
+                "version": int(guardado.version or 1),
                 "aviso_persistencia": aviso,
                 "clave_estable": registro.clave,
                 "hallazgos": serializar_hallazgos(guardado.hallazgos, guardado.metadatos),

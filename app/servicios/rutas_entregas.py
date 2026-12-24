@@ -36,6 +36,11 @@ from app.servicios.entrega import (
 )
 from app.servicios.descargas import disposicion
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 from app.servicios.rutas_entregas_recibidas import aplicar_verificacion_datos
 
 
@@ -70,22 +75,27 @@ def crear_router_entregas(
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.post("/api/analisis/{clave}/entrega/sincronizar")
-    def sincronizar_entrega(clave: str, peticion: Request) -> dict[str, Any]:
+    async def sincronizar_entrega(clave: str, peticion: Request) -> dict[str, Any]:
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        version_esperada = extraer_version_esperada(datos)
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             guardado.verificacion_entrega = sincronizar_entrega_de(guardado)
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.post("/api/analisis/{clave}/entrega/elementos")
     async def crear_elemento_entrega(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         cantidad_raw = datos.get("cantidad_contratada")
         cantidad = a_decimal(cantidad_raw) if cantidad_raw not in (None, "") else Decimal(1)
         if cantidad is None:
             raise HTTPException(status_code=400, detail="La cantidad contratada no es válida.")
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             if guardado.verificacion_entrega.cerrada:
                 raise HTTPException(status_code=409, detail="La verificación de entrega ya está cerrada y no admite nuevos elementos.")
             try:
@@ -99,12 +109,13 @@ def crear_router_entregas(
                 )
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.put("/api/analisis/{clave}/entrega/elementos/{elemento_id}")
     async def actualizar_elemento_entrega(clave: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         descripcion = str(datos.get("descripcion") or "")
         unidad = str(datos.get("unidad") or "")
         cantidad_raw = datos.get("cantidad_contratada")
@@ -118,6 +129,7 @@ def crear_router_entregas(
                 raise HTTPException(status_code=400, detail="La clasificación del bien debe ser 'consumo' o 'devolutivo'.")
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             if guardado.verificacion_entrega.cerrada:
                 raise HTTPException(status_code=409, detail="La verificación de entrega ya está cerrada.")
             ahora = datetime.now(timezone.utc)
@@ -152,13 +164,21 @@ def crear_router_entregas(
                             for e in guardado.verificacion_entrega.elementos
                         ),
                     )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.delete("/api/analisis/{clave}/entrega/elementos/{elemento_id}")
-    def borrar_elemento_entrega(clave: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
+    def borrar_elemento_entrega(
+        clave: str, elemento_id: str, peticion: Request, version_esperada: int | None = None
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, ver)
             if guardado.verificacion_entrega.cerrada:
                 raise HTTPException(status_code=409, detail="La verificación de entrega ya está cerrada.")
             try:
@@ -175,17 +195,19 @@ def crear_router_entregas(
                 for ev in retirado.evidencias:
                     eliminar_archivo_evidencia(expedientes, carpeta, ev.archivo)
             guardado.verificacion_entrega = nueva
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, ver)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.patch("/api/analisis/{clave}/entrega/elementos/{elemento_id}/verificar")
     async def verificar_elemento_supervisor(clave: str, elemento_id: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             verificador = str(datos.get("verificado_por") or "").strip() or nombre_supervisor_defecto(guardado)
             aplicar_verificacion_datos(guardado, elemento_id, datos, verificador=verificador, via_publica=False)
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.post("/api/analisis/{clave}/entrega/elementos/{elemento_id}/evidencias")
@@ -238,9 +260,21 @@ def crear_router_entregas(
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.delete("/api/analisis/{clave}/entrega/elementos/{elemento_id}/evidencias/{evidencia_id}")
-    def borrar_evidencia_supervisor(clave: str, elemento_id: str, evidencia_id: str, peticion: Request) -> dict[str, Any]:
+    def borrar_evidencia_supervisor(
+        clave: str,
+        elemento_id: str,
+        evidencia_id: str,
+        peticion: Request,
+        version_esperada: int | None = None,
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, ver)
             try:
                 nueva, eliminada = eliminar_evidencia_elemento(
                     guardado.verificacion_entrega, elemento_id, evidencia_id, ahora=datetime.now(timezone.utc)
@@ -254,7 +288,7 @@ def crear_router_entregas(
             if carpeta and expedientes.existe(carpeta):
                 eliminar_archivo_evidencia(expedientes, carpeta, eliminada.archivo)
             guardado.verificacion_entrega = nueva
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, ver)
             registrar_evento_auditoria(
                 usuario_id=usuario_actual_id(), accion="eliminar_evidencia_entrega",
                 recurso_tipo="entrega", recurso_id=guardado.identificador, propietario_id=guardado.usuario_id,
@@ -284,11 +318,13 @@ def crear_router_entregas(
     @router.post("/api/analisis/{clave}/entrega/enlace")
     async def gestionar_enlace_entrega(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         activo = datos.get("activo")
         regenerar = bool(datos.get("regenerar"))
         cerrada = datos.get("cerrada")
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             actual = guardado.verificacion_entrega
             token = secrets.token_urlsafe(24) if (regenerar or (activo is True and not actual.token_publico)) else actual.token_publico
             try:
@@ -299,7 +335,7 @@ def crear_router_entregas(
                 )
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             registrar_evento_auditoria(
                 usuario_id=usuario_actual_id(), accion="configurar_enlace_entrega",
                 recurso_tipo="entrega", recurso_id=guardado.identificador, propietario_id=guardado.usuario_id,

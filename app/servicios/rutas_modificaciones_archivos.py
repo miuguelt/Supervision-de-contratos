@@ -30,6 +30,11 @@ from app.dominio.modelos import (
 from app.dominio.reglas.catalogo import evaluar, resumen, resumen_por_perspectiva
 from app.servicios.ingesta import clasificar_documentos, nombre_carpeta_proyecto
 from app.servicios.descargas import disposicion
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 from app.servicios.sincronia import CANDADO_ANALISIS
 from app.servicios.vista_previa import generar_vista_previa
 
@@ -65,7 +70,9 @@ def crear_router_modificaciones_archivos(
         *,
         limpiar_todas: bool = False,
         reiniciar_detalle: bool = False,
+        version_esperada: int | None = None,
     ) -> dict[str, Any]:
+        verificar_version_esperada(guardado, version_esperada)
         ahora = ahora_utc()
         if reiniciar_detalle:
             guardado.informe = replace(
@@ -94,7 +101,7 @@ def crear_router_modificaciones_archivos(
             resumen=resumen_asiento, tipo=detalle.tipo, estado_tramite=detalle.estado_tramite,
             advertencias=advertencias, fuentes_vigentes=fuentes_restantes,
         )
-        aviso = persistir(guardado)
+        aviso = persistir_con_version(persistir, guardado, version_esperada)
         expedientes = obtener_expedientes()
         carpeta = carpeta_del_analisis(guardado)
         docs_mod = (
@@ -105,7 +112,9 @@ def crear_router_modificaciones_archivos(
         from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
 
         return {
-            "analisis": guardado.identificador, "aviso_persistencia": aviso,
+            "analisis": guardado.identificador,
+            "version": int(guardado.version or 1),
+            "aviso_persistencia": aviso,
             "facturas": a_dict(guardado.expediente.facturas),
             "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
             **resumen_hallazgos(hallazgos, guardado.metadatos),
@@ -187,7 +196,9 @@ def crear_router_modificaciones_archivos(
         from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
 
         return {
-            "analisis": guardado.identificador, "aviso_persistencia": aviso, "rechazados": rechazados,
+            "analisis": guardado.identificador,
+            "version": int(guardado.version or 1),
+            "aviso_persistencia": aviso, "rechazados": rechazados,
             "facturas": a_dict(guardado.expediente.facturas),
             "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
             **resumen_hallazgos(hallazgos, guardado.metadatos),
@@ -269,9 +280,17 @@ def crear_router_modificaciones_archivos(
         )
 
     @router.delete("/api/analisis/{clave}/modificacion/archivos/{nombre}")
-    def eliminar_archivo_modificacion(clave: str, nombre: str) -> dict[str, Any]:
+    def eliminar_archivo_modificacion(
+        clave: str, nombre: str, version_esperada: int | None = None
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with CANDADO_ANALISIS:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, ver)
             expedientes = obtener_expedientes()
             carpeta = carpeta_del_analisis(guardado)
             eliminado_disco = expedientes.eliminar_fuente_modificacion(carpeta, nombre) if carpeta and expedientes.existe(carpeta) else ""
@@ -281,13 +300,26 @@ def crear_router_modificaciones_archivos(
             if not eliminado_disco and not hubo_en_bitacora:
                 raise HTTPException(status_code=404, detail="No se encontró ese archivo en la modificación.")
             archivo_reportado = eliminado_disco or nombre
-            respuesta = _aplicar_retiro(guardado, objetivos, f"Se eliminó el soporte «{archivo_reportado}» de la modificación.")
+            respuesta = _aplicar_retiro(
+                guardado,
+                objetivos,
+                f"Se eliminó el soporte «{archivo_reportado}» de la modificación.",
+                version_esperada=ver,
+            )
             return {**respuesta, "eliminado": True, "archivo": archivo_reportado}
 
     @router.delete("/api/analisis/{clave}/modificacion/soportes")
-    def limpiar_soportes_modificacion(clave: str, reiniciar_detalle: bool = False) -> dict[str, Any]:
+    def limpiar_soportes_modificacion(
+        clave: str, reiniciar_detalle: bool = False, version_esperada: int | None = None
+    ) -> dict[str, Any]:
+        ver = (
+            extraer_version_esperada({"version_esperada": version_esperada})
+            if version_esperada is not None
+            else None
+        )
         with CANDADO_ANALISIS:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, ver)
             expedientes = obtener_expedientes()
             carpeta = carpeta_del_analisis(guardado)
             eliminados_disco = expedientes.limpiar_fuentes_modificacion(carpeta) if carpeta and expedientes.existe(carpeta) else ()
@@ -303,7 +335,12 @@ def crear_router_modificaciones_archivos(
                 else f"Se eliminaron {len(todos_objetivos)} soportes de la modificación."
             )
             respuesta = _aplicar_retiro(
-                guardado, todos_objetivos, resumen_accion, limpiar_todas=True, reiniciar_detalle=reiniciar_detalle
+                guardado,
+                todos_objetivos,
+                resumen_accion,
+                limpiar_todas=True,
+                reiniciar_detalle=reiniciar_detalle,
+                version_esperada=ver,
             )
             return {**respuesta, "eliminados": list(todos_objetivos), "reiniciado": reiniciar_detalle}
 

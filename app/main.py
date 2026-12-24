@@ -166,7 +166,7 @@ from app.dominio.tramite_pago import GestionPagosContrato, valor_vigente_contrat
 from app.dominio.tramite_modificacion import preparar_tramite
 from app.dominio.reglas.catalogo import CATALOGO, evaluar, resumen, resumen_por_perspectiva
 from app.dominio.reglas.base import ContextoAnalisis
-from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
+from app.puertos.repositorio import AnalisisGuardado, ConflictoVersion, RepositorioNoDisponible
 from app.servicios.analisis import NOMBRE_SECOP, ServicioAnalisis
 from app.servicios.anexo_analisis import generar_anexo
 from app.servicios.entrega import (
@@ -1914,6 +1914,7 @@ def _respuesta_garantia_actualizada(
     informe: InformeSupervision,
     indice: int,
     actualizada: Garantia,
+    version_esperada: int | None = None,
 ) -> dict[str, Any]:
     """Re-evalúa el expediente tras actualizar una garantía, persiste y arma la respuesta."""
     garantias_nuevas = list(informe.garantias)
@@ -1934,13 +1935,14 @@ def _respuesta_garantia_actualizada(
     guardado.informe = informe_actualizado
     guardado.hallazgos = hallazgos
     guardado.metadatos["estado"] = "informe_guardado"
-    aviso = _persistir(guardado)
+    aviso = _persistir(guardado, version_esperada=version_esperada)
     from app.dominio.guias_hallazgos import cargar_gestion_desde_metadatos
     from app.servicios.presentacion_hallazgos import resumen_hallazgos, serializar_hallazgos
 
     gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
     return {
         "analisis": guardado.identificador,
+        "version": int(guardado.version or 1),
         "aviso_persistencia": aviso,
         "garantia": a_dict(actualizada),
         "expediente": a_dict(expediente_enriquecido),
@@ -2220,14 +2222,25 @@ def _aviso_proceso_duplicado(identificador: str, numero_proceso: str) -> str:
     )
 
 
-def _persistir(guardado: AnalisisGuardado) -> str:
-    """Guarda el análisis y devuelve el aviso cuando hubo que recurrir a la memoria."""
+def _persistir(
+    guardado: AnalisisGuardado, version_esperada: int | None = None
+) -> str:
+    """Guarda el análisis y devuelve el aviso cuando hubo que recurrir a la memoria.
+
+    Si ``version_esperada`` no coincide con la versión almacenada, traduce
+    ``ConflictoVersion`` a HTTP 409 sin sobrescribir cambios previos.
+    """
     repositorio, aviso = _repositorio()
     try:
-        repositorio.guardar(guardado)
+        repositorio.guardar(guardado, version_esperada=version_esperada)
         _sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+    except ConflictoVersion as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except RepositorioNoDisponible as error:
-        _MEMORIA.guardar(guardado)
+        try:
+            _MEMORIA.guardar(guardado, version_esperada=version_esperada)
+        except ConflictoVersion as conflicto:
+            raise HTTPException(status_code=409, detail=str(conflicto)) from conflicto
         aviso = str(error)
     return aviso
 
@@ -2464,6 +2477,7 @@ def _registrar_items_cargados(
         aviso = _persistir(guardado)
         return {
             **_respuesta_bitacora(guardado),
+            "version": int(guardado.version or 1),
             "aviso_persistencia": aviso,
             "archivos_guardados": [
                 os.path.basename(f.ruta_relativa) if f.ruta_relativa else ""
@@ -2771,6 +2785,7 @@ def _serializar_entrega_privada(
     activo_enlace = guardado.verificacion_entrega.enlace_publico_activo and bool(token)
     return {
         "analisis": guardado.identificador,
+        "version": int(guardado.version or 1),
         "aviso_persistencia": aviso,
         **_datos_contrato_entrega(guardado),
         "verificacion": a_dict(guardado.verificacion_entrega),

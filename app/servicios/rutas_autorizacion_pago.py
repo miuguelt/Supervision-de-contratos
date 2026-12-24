@@ -46,6 +46,11 @@ from app.servicios.descargas import disposicion, nombre_de_archivo
 from app.servicios.generador_formatos_pago import generar_grf_f_089
 from app.servicios.ingesta import Expedientes
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 from app.servicios.sincronia import CANDADO_ANALISIS
 
 
@@ -100,6 +105,7 @@ def _serializar_estado(
     )
     respuesta: dict[str, Any] = {
         "analisis_id": guardado.identificador,
+        "version": int(guardado.version or 1),
         "pago_id": tramite.identificador,
         "numero_pago": tramite.numero_pago,
         "naturaleza": tramite.naturaleza.value,
@@ -145,6 +151,7 @@ def crear_router_autorizacion_pago(
             if not guardado.gestion_pagos.tramites:
                 return {
                     "analisis_id": guardado.identificador,
+                    "version": int(guardado.version or 1),
                     "pago_id": "",
                     "tramites_resumen": [],
                     "configuracion_autorizacion": a_dict(
@@ -156,14 +163,17 @@ def crear_router_autorizacion_pago(
         return _serializar_estado(guardado, obtener_expedientes(), tramite, date.today())
 
     @router.post("/api/analisis/{clave}/autorizacion-pago/iniciar")
-    def iniciar_tramite_si_no_existe(clave: str) -> dict[str, Any]:
+    async def iniciar_tramite_si_no_existe(clave: str, peticion: Request) -> dict[str, Any]:
         """Crea el Pago 1 desde el expediente cuando el usuario entra directo al Paso 7."""
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        version_esperada = extraer_version_esperada(datos)
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
             gestion = guardado.gestion_pagos
             if gestion.tramites:
                 tramite = gestion.tramites[0]
             else:
+                verificar_version_esperada(guardado, version_esperada)
                 ahora = datetime.now(timezone.utc)
                 nuevo = precargar_tramite_pago(
                     guardado.expediente,
@@ -183,16 +193,18 @@ def crear_router_autorizacion_pago(
                 guardado.informe = sincronizar_pagos_en_informe(
                     guardado.informe, guardado.expediente, guardado.gestion_pagos.tramites
                 )
-                persistir(guardado)
+                persistir_con_version(persistir, guardado, version_esperada)
                 tramite = nuevo
         return _serializar_estado(guardado, obtener_expedientes(), tramite, date.today())
 
     @router.put("/api/analisis/{clave}/autorizacion-pago/configuracion")
     async def guardar_configuracion_autorizacion(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         pago_id = str(datos.get("pago_id") or "").strip()
         with CANDADO_ANALISIS:
             guardado = buscar(clave)
+            verificar_version_esperada(guardado, version_esperada)
             nueva = ConfiguracionAutorizacionPago(
                 nombre_subdireccion=str(datos.get("nombre_subdireccion") or "").strip(),
                 correo_subdireccion=str(datos.get("correo_subdireccion") or "").strip(),
@@ -206,10 +218,11 @@ def crear_router_autorizacion_pago(
             guardado.gestion_pagos = replace(
                 guardado.gestion_pagos, configuracion_autorizacion=nueva
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             if not guardado.gestion_pagos.tramites:
                 return {
                     "analisis_id": guardado.identificador,
+                    "version": int(guardado.version or 1),
                     "pago_id": "",
                     "tramites_resumen": [],
                     "configuracion_autorizacion": a_dict(nueva),
