@@ -121,6 +121,23 @@ def _tiene_trabajo(fila: sqlite3.Row) -> bool:
     return False
 
 
+def _tiene_edicion_guardada(fila: sqlite3.Row) -> bool:
+    """Distingue trabajo guardado por el supervisor frente a un análisis recién ejecutado."""
+    if str(fila["estado"] or "") == "informe_guardado":
+        return True
+    if any(_cargar_json(fila["bitacora"]).values()):
+        return True
+    pagos = _cargar_json(fila["gestion_pagos"])
+    if any(
+        pagos.get(k) for k in ("tramites", "validaciones_prefactura", "siif_registrado_supervisor")
+    ):
+        return True
+    entrega = _cargar_json(fila["verificacion_entrega"])
+    return any(
+        entrega.get(k) for k in ("recibidas", "token_publico", "enlace_publico_activo", "cerrada")
+    )
+
+
 class ColaboracionSqliteMixin:
     """Métodos de colaboración, índice SHA-256, caché y fusión para ``RepositorioSqlite``."""
 
@@ -490,6 +507,7 @@ class ColaboracionSqliteMixin:
                             ),
                             tiene_trabajo_propio=_tiene_trabajo(f),
                             actualizado=datetime.fromisoformat(str(f["actualizado"])),
+                            tiene_edicion_guardada=_tiene_edicion_guardada(f),
                         )
                         for f in grupo
                     ]

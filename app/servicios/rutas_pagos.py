@@ -713,7 +713,7 @@ def crear_router_pagos(
 
     @router.delete("/api/analisis/{clave}/pagos/{pago_id}")
     def eliminar_pago(
-        clave: str, pago_id: str, version_esperada: int | None = None
+        clave: str, pago_id: str, version_esperada: str | None = None
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})

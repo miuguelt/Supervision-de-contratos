@@ -219,7 +219,7 @@ def crear_router_prefactura(
 
     @router.delete("/api/analisis/{clave}/prefacturas/{validacion_id}")
     def eliminar_validacion_prefactura(
-        clave: str, validacion_id: str, version_esperada: int | None = None
+        clave: str, validacion_id: str, version_esperada: str | None = None
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})

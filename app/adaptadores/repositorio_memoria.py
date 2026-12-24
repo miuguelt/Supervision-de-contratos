@@ -649,8 +649,38 @@ class RepositorioMemoria:
                     identificador=a.identificador,
                     campos_informe_llenos=len(a.informe.obligaciones),
                     total_documentos=len(a.expediente.documentos),
-                    tiene_trabajo_propio=str(a.metadatos.get("estado") or "") not in ("", "cargado"),
+                    tiene_trabajo_propio=(
+                        str(a.metadatos.get("estado") or "") not in ("", "cargado")
+                        or bool(a.bitacora.asientos or a.bitacora.advertencias or a.bitacora.fuentes)
+                        or bool(
+                            a.verificacion_entrega.elementos
+                            or a.verificacion_entrega.recibidas
+                            or a.verificacion_entrega.token_publico
+                            or a.verificacion_entrega.enlace_publico_activo
+                            or a.verificacion_entrega.cerrada
+                        )
+                        or bool(
+                            a.gestion_pagos.tramites
+                            or a.gestion_pagos.validaciones_prefactura
+                            or a.gestion_pagos.siif_registrado_supervisor
+                        )
+                    ),
                     actualizado=a.actualizado,
+                    tiene_edicion_guardada=(
+                        str(a.metadatos.get("estado") or "") == "informe_guardado"
+                        or bool(a.bitacora.asientos or a.bitacora.advertencias or a.bitacora.fuentes)
+                        or bool(
+                            a.gestion_pagos.tramites
+                            or a.gestion_pagos.validaciones_prefactura
+                            or a.gestion_pagos.siif_registrado_supervisor
+                        )
+                        or bool(
+                            a.verificacion_entrega.recibidas
+                            or a.verificacion_entrega.token_publico
+                            or a.verificacion_entrega.enlace_publico_activo
+                            or a.verificacion_entrega.cerrada
+                        )
+                    ),
                 )
                 for a in grupo
             ]

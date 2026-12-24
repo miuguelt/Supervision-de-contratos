@@ -524,3 +524,125 @@ def test_persistir_traduce_conflicto_a_409_y_helpers(servidor) -> None:  # noqa:
     with pytest.raises(HTTPException) as exc_ver:
         verificar_version_esperada(viejo, ver)
     assert exc_ver.value.status_code == 409
+
+
+def test_recibidas_finalizar_y_anular_concurrencia_optimista(servidor) -> None:  # noqa: F811
+    main = servidor
+    clave = _guardar(main, _contrato("MC-CONC-RECIBIDAS-2026"))
+    ver_inicial = _leer(main, clave).version
+
+    with TestClient(main.aplicacion) as cliente:
+        # Crear elemento y registrar una partida para habilitar la finalización
+        alta = cliente.post(
+            f"/api/analisis/{clave}/entrega/elementos",
+            json={
+                "descripcion": "Guante dieléctrico",
+                "unidad": "Par",
+                "cantidad_contratada": "5",
+                "version_esperada": ver_inicial,
+            },
+        )
+        assert alta.status_code == 200, alta.text
+        elem_id = alta.json()["verificacion"]["elementos"][-1]["identificador"]
+
+        partida = cliente.patch(
+            f"/api/analisis/{clave}/entrega/recibidas/partida",
+            json={"elemento_id": elem_id, "cantidad": "2"},
+        )
+        assert partida.status_code == 200, partida.text
+        ver_tras_partida = partida.json()["version"]
+        rec1_id = partida.json()["recibida_activa_id"]
+        assert rec1_id
+
+        # finalizar con versión inválida => 400
+        fin_invalida = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/finalizar",
+            json={"version_esperada": "abc"},
+        )
+        assert fin_invalida.status_code == 400, fin_invalida.text
+        assert "entero positivo" in fin_invalida.json()["detail"]
+
+        # finalizar con versión vieja => 409 y sigue en curso
+        fin_409 = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/finalizar",
+            json={"version_esperada": ver_inicial},
+        )
+        _es_conflicto_claro(fin_409)
+        rec1_estado = next(
+            r for r in _leer(main, clave).verificacion_entrega.recibidas if r.identificador == rec1_id
+        )
+        assert rec1_estado.estado.value == "en_curso"
+
+        # finalizar con versión vigente => 200 e incrementa version
+        fin_ok = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/finalizar",
+            json={"version_esperada": ver_tras_partida},
+        )
+        assert fin_ok.status_code == 200, fin_ok.text
+        ver_tras_fin = fin_ok.json()["version"]
+        assert ver_tras_fin == ver_tras_partida + 1
+        rec1_final = next(
+            r for r in _leer(main, clave).verificacion_entrega.recibidas if r.identificador == rec1_id
+        )
+        assert rec1_final.estado.value == "finalizada"
+
+        # Crear segunda recibida para probar anular
+        segunda = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas",
+            json={"recibido_por": "Supervisora Prueba"},
+        )
+        assert segunda.status_code == 200, segunda.text
+        ver_rec2 = segunda.json()["version"]
+        rec2_id = segunda.json()["recibida_activa_id"]
+        assert rec2_id and rec2_id != rec1_id
+
+        # anular con versión inválida => 400
+        anul_invalida = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/{rec2_id}/anular",
+            json={"motivo": "Error", "version_esperada": "xyz"},
+        )
+        assert anul_invalida.status_code == 400, anul_invalida.text
+        assert "entero positivo" in anul_invalida.json()["detail"]
+
+        # anular con versión vieja => 409 y no la anula
+        anul_409 = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/{rec2_id}/anular",
+            json={"motivo": "Error", "version_esperada": ver_tras_partida},
+        )
+        _es_conflicto_claro(anul_409)
+        rec2_estado = next(
+            r for r in _leer(main, clave).verificacion_entrega.recibidas if r.identificador == rec2_id
+        )
+        assert rec2_estado.anulada_en is None
+
+        # anular con versión vigente => 200 e incrementa version
+        anul_ok = cliente.post(
+            f"/api/analisis/{clave}/entrega/recibidas/{rec2_id}/anular",
+            json={"motivo": "Registro duplicado", "version_esperada": ver_rec2},
+        )
+        assert anul_ok.status_code == 200, anul_ok.text
+        assert anul_ok.json()["version"] == ver_rec2 + 1
+        rec2_final = next(
+            r for r in _leer(main, clave).verificacion_entrega.recibidas if r.identificador == rec2_id
+        )
+        assert rec2_final.anulada_en is not None
+
+
+def test_delete_version_esperada_no_numerica_devuelve_400(servidor) -> None:  # noqa: F811
+    main = servidor
+    clave = _guardar(main, _contrato("MC-CONC-DEL400-2026"))
+
+    rutas_delete = [
+        f"/api/analisis/{clave}/entrega/elementos/elem-1",
+        f"/api/analisis/{clave}/entrega/elementos/elem-1/evidencias/ev-1",
+        f"/api/analisis/{clave}/modificacion/archivos/noexiste.pdf",
+        f"/api/analisis/{clave}/modificacion/soportes",
+        f"/api/analisis/{clave}/pagos/pago-1",
+        f"/api/analisis/{clave}/prefacturas/pf-1",
+    ]
+    with TestClient(main.aplicacion) as cliente:
+        for ruta in rutas_delete:
+            for valor in ("abc", "0", "-1"):
+                resp = cliente.delete(ruta, params={"version_esperada": valor})
+                assert resp.status_code == 400, (ruta, valor, resp.text)
+                assert "entero positivo" in resp.json()["detail"]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -23,6 +22,11 @@ from app.dominio.modelos import EstadoElementoEntrega
 from app.dominio.normalizacion import a_decimal
 from app.servicios.entrega import guardar_firma_data_url
 from app.servicios.peticiones import leer_cuerpo_json
+from app.servicios.rutas_analisis import (
+    extraer_version_esperada,
+    persistir_con_version,
+    verificar_version_esperada,
+)
 
 
 def aplicar_verificacion_datos(
@@ -189,13 +193,15 @@ def crear_router_entregas_recibidas(
     @router.post("/api/analisis/{clave}/entrega/recibidas/finalizar")
     async def finalizar_recibida_supervisor(clave: str, peticion: Request) -> dict[str, Any]:
         datos = await leer_cuerpo_json(peticion)
+        version_esperada = extraer_version_esperada(datos)
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             aplicar_finalizacion_recibida(
                 guardado, datos, verificador_defecto=nombre_supervisor_defecto(guardado),
                 expedientes=obtener_expedientes(), carpeta=carpeta_del_analisis(guardado),
             )
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     @router.post("/api/analisis/{clave}/entrega/recibidas/{recibida_id}/reabrir")
@@ -215,10 +221,11 @@ def crear_router_entregas_recibidas(
 
     @router.post("/api/analisis/{clave}/entrega/recibidas/{recibida_id}/anular")
     async def anular_recibida_supervisor(clave: str, recibida_id: str, peticion: Request) -> dict[str, Any]:
-        cuerpo = await peticion.body()
-        datos = json.loads(cuerpo) if cuerpo else {}
+        datos = await leer_cuerpo_json(peticion, admite_vacio=True)
+        version_esperada = extraer_version_esperada(datos)
         with candado_entregas:
             guardado = buscar_analisis(clave)
+            verificar_version_esperada(guardado, version_esperada)
             try:
                 guardado.verificacion_entrega = anular_recibida(
                     guardado.verificacion_entrega, recibida_id,
@@ -230,7 +237,7 @@ def crear_router_entregas_recibidas(
                 raise HTTPException(status_code=404, detail=str(error)) from error
             except ValueError as error:
                 raise HTTPException(status_code=409, detail=str(error)) from error
-            aviso = persistir(guardado)
+            aviso = persistir_con_version(persistir, guardado, version_esperada)
             return serializar_entrega_privada(guardado, peticion, aviso)
 
     return router

@@ -62,6 +62,7 @@ class CandidatoFusion:
     total_documentos: int
     tiene_trabajo_propio: bool
     actualizado: datetime
+    tiene_edicion_guardada: bool = False
 
 
 def proceso_comparable(numero_proceso: str) -> str:
@@ -179,6 +180,7 @@ def elegir_principal_fusion(candidatos: Sequence[CandidatoFusion]) -> str:
     elegido = max(
         candidatos,
         key=lambda c: (
+            c.tiene_edicion_guardada,
             c.tiene_trabajo_propio,
             c.campos_informe_llenos,
             c.total_documentos,

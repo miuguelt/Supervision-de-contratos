@@ -127,6 +127,27 @@ def _tiene_trabajo_propio(fila: dict) -> bool:
     return False
 
 
+def _tiene_edicion_guardada(fila: dict) -> bool:
+    """Distingue trabajo guardado por el supervisor frente a un análisis recién ejecutado."""
+    metadatos = fila.get("metadatos") or {}
+    if isinstance(metadatos, dict) and str(metadatos.get("estado") or "") == "informe_guardado":
+        return True
+    bitacora = fila.get("bitacora") or {}
+    if isinstance(bitacora, dict) and any(bitacora.values()):
+        return True
+    pagos = fila.get("gestion_pagos") or {}
+    if isinstance(pagos, dict) and any(
+        pagos.get(k) for k in ("tramites", "validaciones_prefactura", "siif_registrado_supervisor")
+    ):
+        return True
+    entrega = fila.get("verificacion_entrega") or {}
+    if isinstance(entrega, dict) and any(
+        entrega.get(k) for k in ("recibidas", "token_publico", "enlace_publico_activo", "cerrada")
+    ):
+        return True
+    return False
+
+
 class ColaboracionPostgresMixin:
     """Métodos de colaboración, índice SHA-256, caché y fusión para ``RepositorioPostgres``."""
 
@@ -500,6 +521,7 @@ class ColaboracionPostgresMixin:
                         total_documentos=len((f.get("expediente") or {}).get("documentos") or []),
                         tiene_trabajo_propio=_tiene_trabajo_propio(f),
                         actualizado=f["actualizado"],
+                        tiene_edicion_guardada=_tiene_edicion_guardada(f),
                     )
                     for f in filas
                 ]

@@ -179,5 +179,14 @@ def test_elegir_principal_fusion_prioriza_trabajo_completitud_y_recencia() -> No
     c1 = CandidatoFusion("uno", 5, 2, False, datetime(2026, 12, 1, tzinfo=timezone.utc))
     c2 = CandidatoFusion("dos", 3, 1, True, datetime(2026, 11, 1, tzinfo=timezone.utc))
     c3 = CandidatoFusion("tres", 3, 1, True, datetime(2026, 12, 5, tzinfo=timezone.utc))
+    c4 = CandidatoFusion(
+        "cuatro",
+        1,
+        1,
+        True,
+        datetime(2026, 10, 1, tzinfo=timezone.utc),
+        tiene_edicion_guardada=True,
+    )
     assert elegir_principal_fusion([c1, c2]) == "dos"
     assert elegir_principal_fusion([c1, c2, c3]) == "tres"
+    assert elegir_principal_fusion([c1, c2, c3, c4]) == "cuatro"

@@ -169,7 +169,7 @@ def crear_router_entregas(
 
     @router.delete("/api/analisis/{clave}/entrega/elementos/{elemento_id}")
     def borrar_elemento_entrega(
-        clave: str, elemento_id: str, peticion: Request, version_esperada: int | None = None
+        clave: str, elemento_id: str, peticion: Request, version_esperada: str | None = None
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})
@@ -265,7 +265,7 @@ def crear_router_entregas(
         elemento_id: str,
         evidencia_id: str,
         peticion: Request,
-        version_esperada: int | None = None,
+        version_esperada: str | None = None,
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})

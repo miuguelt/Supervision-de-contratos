@@ -281,7 +281,7 @@ def crear_router_modificaciones_archivos(
 
     @router.delete("/api/analisis/{clave}/modificacion/archivos/{nombre}")
     def eliminar_archivo_modificacion(
-        clave: str, nombre: str, version_esperada: int | None = None
+        clave: str, nombre: str, version_esperada: str | None = None
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})
@@ -310,7 +310,7 @@ def crear_router_modificaciones_archivos(
 
     @router.delete("/api/analisis/{clave}/modificacion/soportes")
     def limpiar_soportes_modificacion(
-        clave: str, reiniciar_detalle: bool = False, version_esperada: int | None = None
+        clave: str, reiniciar_detalle: bool = False, version_esperada: str | None = None
     ) -> dict[str, Any]:
         ver = (
             extraer_version_esperada({"version_esperada": version_esperada})
