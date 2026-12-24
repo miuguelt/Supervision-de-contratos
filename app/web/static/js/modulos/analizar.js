@@ -1,7 +1,8 @@
 /* Módulo analizar.js — extraído de aplicacion.js sin dependencias externas. */
 
-import { cargarSalud, pintarFuentes, rotuloLegible } from "./api.js";
+import { cargarSalud, conVersionEsperada, pedirConVersion, pintarFuentes, rotuloLegible, sincronizarVersionContrato } from "./api.js";
 import { pintarDocumentos } from "./cargar.js";
+import { cargarColaboradoresContrato } from "./colaboracion.js";
 import { actualizarPanelResumen, actualizarResumenMenu, actualizarRevisionPrevia, cargarHistorico, pintarContratos } from "./dashboard.js";
 import { pintarEntrega } from "./entrega.js";
 import { conProgreso, conPunto, elemento, estado, fechaYHora, formatearPesos, mostrarAviso, pedir, plural, recordarContratoActivo, soloFecha, texto } from "./estado.js";
@@ -24,13 +25,15 @@ export async function analizar() {
       "aviso-analisis",
       "Analizando: extracción de datos, reglas y contraste de precios",
       () =>
-        pedir(`/api/expedientes/${estado.expediente}/analizar`, {
+        pedirConVersion(`/api/expedientes/${estado.expediente}/analizar`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            tipos,
-            analisis_id: estado.analisis || estado.borradorId || undefined,
-          }),
+          body: JSON.stringify(
+            conVersionEsperada({
+              tipos,
+              analisis_id: estado.analisis || estado.borradorId || undefined,
+            })
+          ),
         })
     );
     estado.borradorId = datos.analisis || "";
@@ -79,12 +82,12 @@ export async function abrirAnalisis(clave, { desplazar = true } = {}) {
   pintarContratos();
   try {
     const datos = await conProgreso("aviso-contratos", "Abriendo el contrato", () =>
-      pedir(`/api/analisis/${encodeURIComponent(clave)}`)
+      pedirConVersion(`/api/analisis/${encodeURIComponent(clave)}`)
     );
     datos.analisis = clave;
     estado.expediente = datos.carpeta || "";
     estado.carpeta = datos.carpeta || "";
-    estado.versionContrato = Number(datos.version) || 1;
+    sincronizarVersionContrato(datos);
     const esBorradorCargado =
       !(datos.hallazgos || []).length &&
       !(datos.expediente && datos.expediente.numero_proceso);
@@ -134,6 +137,7 @@ export async function abrirAnalisis(clave, { desplazar = true } = {}) {
       pintarDocumentos(estado.documentos || []);
       completarInventarioDocumentos(clave);
     }
+    cargarColaboradoresContrato(clave);
   } catch (error) {
     mostrarAviso("aviso-contratos", error.message, true);
     mostrarAviso("aviso-analisis", error.message, true);
@@ -157,7 +161,7 @@ async function completarInventarioDocumentos(clave) {
     const datos = await conProgreso(
       "aviso-documentos",
       "Revisando los documentos del expediente",
-      () => pedir(`/api/analisis/${encodeURIComponent(clave)}/documentos`)
+      () => pedirConVersion(`/api/analisis/${encodeURIComponent(clave)}/documentos`)
     );
     // Si mientras llegaba la respuesta se abrió otro contrato, esta ya no describe lo que
     // está en pantalla y se descarta.
@@ -182,8 +186,9 @@ async function completarInventarioDocumentos(clave) {
 export function aplicarResultado(datos) {
   const analisisPrevio = estado.analisis;
   estado.analisis = datos.analisis;
-  if (datos.version) {
-    estado.versionContrato = Number(datos.version) || 1;
+  sincronizarVersionContrato(datos);
+  if (datos.analisis && datos.analisis !== analisisPrevio) {
+    cargarColaboradoresContrato(datos.analisis);
   }
   if (analisisPrevio && analisisPrevio !== datos.analisis) {
     pintarResultadosExcelModificacion([]);
@@ -532,7 +537,12 @@ export async function contrastarSecopAnalisis() {
     const datos = await conProgreso(
       "aviso-secop",
       "Contrastando el análisis con datos abiertos de SECOP II",
-      () => pedir(`/api/analisis/${estado.analisis}/secop/contrastar`, { method: "POST" })
+      () =>
+        pedirConVersion(`/api/analisis/${estado.analisis}/secop/contrastar`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(conVersionEsperada({})),
+        })
     );
     estado.expedienteDatos = datos.expediente;
     estado.informe = datos.informe;

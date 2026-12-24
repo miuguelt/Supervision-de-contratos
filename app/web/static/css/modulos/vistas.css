@@ -896,4 +896,109 @@
   flex: 1 1 20rem;
 }
 
+/* ------------------------------------------------------------------ colaboradores del contrato */
+
+.panel-colaboradores {
+  container-type: inline-size;
+  margin-block-start: var(--paso-1);
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.panel-colaboradores__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.panel-colaboradores__cabeza h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.colaboradores-propietario {
+  padding: 0.45rem 0.65rem;
+  border-radius: calc(var(--radio) - 2px);
+  border: 1px solid var(--borde);
+  background: var(--superficie-alterna);
+  font-size: 0.9rem;
+  color: var(--tinta);
+}
+
+.colaboradores-propietario__rotulo {
+  color: var(--tinta-suave);
+}
+
+.colaboradores-estado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: calc(var(--radio) - 2px);
+  border: 1px dashed var(--borde);
+  background: var(--superficie);
+}
+
+.colaboradores-estado .prosa {
+  margin: 0;
+  flex: 1 1 16rem;
+  color: var(--tinta-suave);
+  font-size: 0.9rem;
+}
+
+.colaboradores-estado--error {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--alta) 40%, var(--borde));
+  background: var(--alta-fondo);
+}
+
+.colaboradores-estado--error .prosa {
+  color: var(--alta);
+}
+
+.lista-colaboradores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.colaborador-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio) - 2px);
+  background: var(--superficie);
+  min-inline-size: 0;
+}
+
+.colaborador-item__info {
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.12rem;
+}
+
+.colaborador-item__nombre {
+  font-size: 0.92rem;
+  color: var(--tinta);
+}
+
+.colaborador-item__meta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--tinta-suave);
+}
+
+
 

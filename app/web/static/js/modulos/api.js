@@ -4,6 +4,83 @@ import { RESULTADO_CONSULTA } from "./analizar.js";
 import { cargarHistorico } from "./dashboard.js";
 import { ROTULOS_GENERALES, conProgreso, elemento, estado, fechaYHora, mostrarAviso, pedir, plural, soloFecha, texto } from "./estado.js";
 
+export const MENSAJE_CONFLICTO_VERSION =
+  "Otro usuario actualizó este contrato antes de guardar tus cambios. Recarga el contrato para continuar con la versión más reciente.";
+
+export function sincronizarVersionContrato(datos) {
+  if (datos && typeof datos === "object" && datos.version !== undefined && datos.version !== null) {
+    const version = Number(datos.version);
+    if (Number.isInteger(version) && version > 0) {
+      estado.versionContrato = version;
+    }
+  }
+  return estado.versionContrato;
+}
+
+export function conVersionEsperada(cuerpo = {}) {
+  const version = Number(estado.versionContrato);
+  if (Number.isInteger(version) && version > 0) {
+    return { ...cuerpo, version_esperada: version };
+  }
+  return { ...cuerpo };
+}
+
+export function esConflictoVersion(status, detalle = "") {
+  if (Number(status) !== 409) return false;
+  const textoDetalle = String(detalle || "").toLowerCase();
+  if (
+    textoDetalle.includes("supera lo contratado") ||
+    textoDetalle.includes("ya está cerrada") ||
+    textoDetalle.includes("ya fue resuelta") ||
+    textoDetalle.includes("en curso")
+  ) {
+    return false;
+  }
+  return (
+    textoDetalle.includes("versión") ||
+    textoDetalle.includes("version") ||
+    textoDetalle.includes("modific") ||
+    textoDetalle.includes("actualiz") ||
+    textoDetalle.includes("otro usuario") ||
+    textoDetalle.includes("recarg") ||
+    textoDetalle.trim() === ""
+  );
+}
+
+export function mensajeErrorHttp(status, detalle = "") {
+  const limpio = String(detalle || "").trim();
+  if (esConflictoVersion(status, limpio)) {
+    if (limpio && limpio.toLowerCase().includes("recarg")) {
+      return limpio;
+    }
+    return MENSAJE_CONFLICTO_VERSION;
+  }
+  return limpio || `Error ${status}`;
+}
+
+export async function pedirConVersion(url, opciones = {}) {
+  const respuesta = await fetch(url, opciones);
+  if (!respuesta.ok) {
+    if (respuesta.status === 401 && !url.startsWith("/api/auth/")) {
+      window.dispatchEvent(new CustomEvent("supervision:requiere-auth"));
+    }
+    let detalle = "";
+    try {
+      const cuerpo = await respuesta.json();
+      detalle = cuerpo && cuerpo.detail ? String(cuerpo.detail) : "";
+    } catch (_) {
+      /* la respuesta no trae JSON */
+    }
+    const error = new Error(mensajeErrorHttp(respuesta.status, detalle));
+    error.status = respuesta.status;
+    error.esConflictoVersion = esConflictoVersion(respuesta.status, detalle);
+    throw error;
+  }
+  const datos = await respuesta.json();
+  sincronizarVersionContrato(datos);
+  return datos;
+}
+
 export async function cargarSalud() {
   try {
     const salud = await pedir("/salud");

@@ -1,5 +1,6 @@
 /* Módulo pago.js — Paso 6 (Trámite de pago guiado, formatos originales y ensamblador PDF). */
 
+import { conVersionEsperada, mensajeErrorHttp, sincronizarVersionContrato } from "./api.js";
 import { elemento, estado, mostrarAviso } from "./estado.js";
 import { confirmarAccion, irABloqueInforme, mostrarVista } from "./navegacion.js";
 import { marcarCamposPendientes, proponerNota, renderizarPanelFaltantes } from "./pago_faltantes.js";
@@ -198,8 +199,9 @@ export async function cargarPagos({ silencioso = false } = {}) {
     // Leer antes de que termine un guardado traería datos anteriores a él.
     await guardadoEnCurso;
     const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (!resp.ok) throw new Error(await leerDetalleErrorPago(resp));
     datosPagos = await resp.json();
+    sincronizarVersionContrato(datosPagos);
     if (!pagoActivoId || !datosPagos.tramites.some((t) => t.tramite.identificador === pagoActivoId)) {
       pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
     }
@@ -211,11 +213,23 @@ export async function cargarPagos({ silencioso = false } = {}) {
   }
 }
 
+async function leerDetalleErrorPago(resp, respaldo = "") {
+  let detalle = "";
+  try {
+    const cuerpo = await resp.json();
+    detalle = cuerpo && cuerpo.detail ? String(cuerpo.detail) : "";
+  } catch (_err) {
+    /* respuesta sin JSON */
+  }
+  return mensajeErrorHttp(resp.status, detalle || respaldo);
+}
+
 async function refrescarInformeEnMemoria(clave) {
   try {
     const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}`);
     if (!resp.ok) return;
     const actualizado = await resp.json();
+    sincronizarVersionContrato(actualizado);
     if (estado.analisis && estado.analisis.identificador === clave && actualizado && actualizado.informe) {
       estado.analisis.informe = actualizado.informe;
     }
@@ -241,13 +255,14 @@ async function crearNuevoPago() {
   const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ naturaleza }),
+    body: JSON.stringify(conVersionEsperada({ naturaleza })),
   });
   if (!resp.ok) {
-    mostrarAviso("aviso-pago", "No se pudo crear el trámite de pago.");
+    mostrarAviso("aviso-pago", await leerDetalleErrorPago(resp, "No se pudo crear el trámite de pago."), true);
     return;
   }
   datosPagos = await resp.json();
+  sincronizarVersionContrato(datosPagos);
   pagoActivoId = datosPagos.tramite_creado_id || pagoActivoId;
   if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
   pintarPagos();
@@ -284,13 +299,22 @@ async function enviarPago(clave, pagoId, opciones) {
     enviado = JSON.stringify(tramite);
     const resp = await fetch(
       `/api/analisis/${encodeURIComponent(clave)}/pagos/${encodeURIComponent(pagoId)}`,
-      { method: "PUT", headers: { "Content-Type": "application/json" }, body: enviado }
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(conVersionEsperada(tramite)),
+      }
     );
     if (!resp.ok) {
-      mostrarAviso("aviso-pago", "No se pudieron guardar los cambios del trámite.", true);
+      mostrarAviso(
+        "aviso-pago",
+        await leerDetalleErrorPago(resp, "No se pudieron guardar los cambios del trámite."),
+        true
+      );
       return false;
     }
     recibidos = await resp.json();
+    sincronizarVersionContrato(recibidos);
     if (recibidos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
   } while (JSON.stringify(tramite) !== enviado);
   // Mientras se guardaba pudo abrirse otro contrato o eliminarse este trámite.
@@ -313,10 +337,11 @@ async function eliminarPagoActual() {
     { method: "DELETE" }
   );
   if (!resp.ok) {
-    mostrarAviso("aviso-pago", "No se pudo eliminar el trámite de pago.");
+    mostrarAviso("aviso-pago", await leerDetalleErrorPago(resp, "No se pudo eliminar el trámite de pago."), true);
     return;
   }
   datosPagos = await resp.json();
+  sincronizarVersionContrato(datosPagos);
   pagoActivoId = datosPagos.tramites.length ? datosPagos.tramites[0].tramite.identificador : "";
   if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
   pintarPagos();
@@ -377,10 +402,18 @@ async function completarDesdeExpediente() {
       { method: "POST" }
     );
     if (!resp.ok) {
-      mostrarAviso("aviso-pago", "No se pudo buscar de nuevo en el expediente. Tus cambios siguen guardados.", true);
+      mostrarAviso(
+        "aviso-pago",
+        await leerDetalleErrorPago(
+          resp,
+          "No se pudo buscar de nuevo en el expediente. Tus cambios siguen guardados."
+        ),
+        true
+      );
       return false;
     }
     recibidos = await resp.json();
+    sincronizarVersionContrato(recibidos);
     if (claveContratoActual() !== clave || !tramiteEnMemoria(pagoId)) return false;
   } while (JSON.stringify(tramite) !== enviado);
   datosPagos = recibidos;
@@ -411,14 +444,15 @@ async function aplicarFuentesPago() {
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ factura_numero, recibidas_ids }),
+      body: JSON.stringify(conVersionEsperada({ factura_numero, recibidas_ids })),
     }
   );
   if (!resp.ok) {
-    mostrarAviso("aviso-pago", "No se pudieron aplicar las fuentes seleccionadas.");
+    mostrarAviso("aviso-pago", await leerDetalleErrorPago(resp, "No se pudieron aplicar las fuentes seleccionadas."), true);
     return;
   }
   datosPagos = await resp.json();
+  sincronizarVersionContrato(datosPagos);
   if (datosPagos.informe_sincronizado) await refrescarInformeEnMemoria(clave);
   pintarPagos();
   actualizarInsigniaMenu();
@@ -434,11 +468,14 @@ async function marcarSiifRegistrado(valor) {
   const resp = await fetch(`/api/analisis/${encodeURIComponent(clave)}/pagos/configuracion`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ siif_registrado_supervisor: valor }),
+    body: JSON.stringify(conVersionEsperada({ siif_registrado_supervisor: valor })),
   });
   if (resp.ok) {
     datosPagos = await resp.json();
+    sincronizarVersionContrato(datosPagos);
     pintarPagos();
+  } else {
+    mostrarAviso("aviso-pago", await leerDetalleErrorPago(resp, "No se pudo actualizar la configuración de SIIF."), true);
   }
 }
 

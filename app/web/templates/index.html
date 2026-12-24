@@ -387,6 +387,34 @@
                 <div class="dashboard-bloques__grid" id="dashboard-bloques-grid"></div>
               </div>
             </details>
+
+            <section class="tarjeta panel-colaboradores region-prosa" id="panel-colaboradores"
+                     aria-labelledby="titulo-panel-colaboradores" data-estado-colaboradores="inactivo">
+              <div class="panel-colaboradores__cabeza">
+                <div class="tarjeta__titulo-grupo">
+                  <h2 id="titulo-panel-colaboradores">Colaboradores</h2>
+                  <span class="tarjeta__insignia" id="insignia-colaboradores" aria-live="polite">—</span>
+                </div>
+                <button type="button" class="boton boton--compacto" id="boton-recargar-colaboradores">
+                  Actualizar
+                </button>
+              </div>
+              <p class="aviso" id="aviso-colaboradores" role="status" aria-live="polite" hidden></p>
+              <div class="colaboradores-propietario" id="colaboradores-propietario" hidden></div>
+              <div class="colaboradores-estado" id="colaboradores-cargando" role="status" aria-live="polite" hidden>
+                <p class="prosa prosa--izquierda">Cargando propietario y colaboradores del contrato…</p>
+              </div>
+              <div class="colaboradores-estado" id="colaboradores-vacio" hidden>
+                <p class="prosa prosa--izquierda">Este contrato todavía no tiene colaboradores vinculados.</p>
+              </div>
+              <div class="colaboradores-estado colaboradores-estado--error" id="colaboradores-error" role="alert" hidden>
+                <p class="prosa prosa--izquierda" id="colaboradores-error-texto">No fue posible cargar los colaboradores de este contrato.</p>
+                <button type="button" class="boton boton--compacto" id="boton-reintentar-colaboradores">
+                  Reintentar
+                </button>
+              </div>
+              <ul class="lista-colaboradores" id="colaboradores-lista" aria-label="Lista de colaboradores vinculados" hidden></ul>
+            </section>
           </div>
         </section>
 

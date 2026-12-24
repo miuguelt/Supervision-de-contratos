@@ -1,7 +1,8 @@
 /* Módulo entrega.js — gestión de recibidas parciales, cámara en vivo, galería, QR, firma táctil y reportes. */
 
+import { conVersionEsperada, mensajeErrorHttp, pedirConVersion, sincronizarVersionContrato } from "./api.js";
 import { actualizarPanelResumen, actualizarResumenMenu } from "./dashboard.js";
-import { elemento, estado, mostrarAviso, pedir, texto } from "./estado.js";
+import { elemento, estado, mostrarAviso, texto } from "./estado.js";
 import { confirmarAccion } from "./navegacion.js";
 import {
   abrirModalCamara,
@@ -96,7 +97,7 @@ export async function cargarEntrega({ silencioso = false } = {}) {
   }
   estado.cargandoEntrega = true;
   try {
-    const datos = await pedir(`/api/analisis/${encodeURIComponent(clave)}/entrega`);
+    const datos = await pedirConVersion(`/api/analisis/${encodeURIComponent(clave)}/entrega`);
     estado.entrega = datos;
     pintarEntrega();
     pintarBannerAdicionEntrega();
@@ -178,7 +179,7 @@ async function registrarPartidaSupervisor(
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(carga),
+        body: JSON.stringify(conVersionEsperada(carga)),
       }
     );
     const datos = await respuesta.json();
@@ -198,8 +199,9 @@ async function registrarPartidaSupervisor(
         }
         return;
       }
-      throw new Error(datos.detail || "No se pudo actualizar la recibida.");
+      throw new Error(mensajeErrorHttp(respuesta.status, datos.detail || "No se pudo actualizar la recibida."));
     }
+    sincronizarVersionContrato(datos);
     estado.entrega = datos;
     mostrarAviso("aviso-entrega", "Registro actualizado en la recibida en curso.");
     pintarEntrega({ preservarScroll: true });
@@ -223,8 +225,9 @@ async function subirEvidenciasSupervisor(elementoId, archivos) {
   );
   const datos = await respuesta.json();
   if (!respuesta.ok) {
-    throw new Error(datos.detail || "No se pudo guardar la evidencia.");
+    throw new Error(mensajeErrorHttp(respuesta.status, datos.detail || "No se pudo guardar la evidencia."));
   }
+  sincronizarVersionContrato(datos);
   estado.entrega = datos;
   mostrarAviso("aviso-entrega", "Evidencia agregada al elemento.");
   pintarEntrega({ preservarScroll: true });
@@ -240,7 +243,7 @@ async function eliminarEvidenciaSupervisor(elementoId, evidenciaId) {
   });
   if (!confirmar) return false;
   try {
-    const datos = await pedir(
+    const datos = await pedirConVersion(
       `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos/${encodeURIComponent(elementoId)}/evidencias/${encodeURIComponent(evidenciaId)}`,
       { method: "DELETE" }
     );
@@ -264,7 +267,7 @@ async function eliminarElementoManualUI(elem) {
   });
   if (!confirmar) return;
   try {
-    const datos = await pedir(
+    const datos = await pedirConVersion(
       `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos/${encodeURIComponent(elem.identificador)}`,
       { method: "DELETE" }
     );
@@ -280,7 +283,7 @@ async function reabrirRecibidaUI(recibida) {
   const clave = claveContratoEntrega();
   if (!clave) return;
   try {
-    const datos = await pedir(
+    const datos = await pedirConVersion(
       `/api/analisis/${encodeURIComponent(clave)}/entrega/recibidas/${encodeURIComponent(recibida.identificador)}/reabrir`,
       { method: "POST" }
     );
@@ -303,12 +306,12 @@ async function anularRecibidaUI(recibida) {
   });
   if (!confirmar) return;
   try {
-    const datos = await pedir(
+    const datos = await pedirConVersion(
       `/api/analisis/${encodeURIComponent(clave)}/entrega/recibidas/${encodeURIComponent(recibida.identificador)}/anular`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo: "Anulada por el supervisor" }),
+        body: JSON.stringify(conVersionEsperada({ motivo: "Anulada por el supervisor" })),
       }
     );
     estado.entrega = datos;
@@ -788,12 +791,12 @@ export function pintarEntrega({ preservarScroll = false } = {}) {
             const clave = claveContratoEntrega();
             if (!clave) return;
             try {
-              const datos = await pedir(
+              const datos = await pedirConVersion(
                 `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos/${encodeURIComponent(elem.identificador)}`,
                 {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ clasificacion_bien: selClasif.value }),
+                  body: JSON.stringify(conVersionEsperada({ clasificacion_bien: selClasif.value })),
                 }
               );
               estado.entrega = datos;
@@ -1057,7 +1060,7 @@ export function conectarEventosEntrega() {
       const clave = claveContratoEntrega();
       if (!clave) return;
       try {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/sincronizar`,
           { method: "POST" }
         );
@@ -1138,12 +1141,12 @@ export function conectarEventosEntrega() {
         observacion: activa.observacion || "",
       },
       onConfirmar: async (carga) => {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/recibidas/finalizar`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(carga),
+            body: JSON.stringify(conVersionEsperada(carga)),
           }
         );
         estado.entrega = datos;
@@ -1182,16 +1185,18 @@ export function conectarEventosEntrega() {
       const unidad = elemento("entrega-nuevo-unidad")?.value.trim() || "UND";
       const cantidad = elemento("entrega-nuevo-cantidad")?.value.trim() || "1";
       try {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/elementos`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              descripcion,
-              unidad,
-              cantidad_contratada: cantidad,
-            }),
+            body: JSON.stringify(
+              conVersionEsperada({
+                descripcion,
+                unidad,
+                cantidad_contratada: cantidad,
+              })
+            ),
           }
         );
         estado.entrega = datos;
@@ -1218,12 +1223,12 @@ export function conectarEventosEntrega() {
         estado.entrega && estado.entrega.verificacion && estado.entrega.verificacion.enlace_publico_activo
       );
       try {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/enlace`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ activo: !activoActual }),
+            body: JSON.stringify(conVersionEsperada({ activo: !activoActual })),
           }
         );
         estado.entrega = datos;
@@ -1250,12 +1255,12 @@ export function conectarEventosEntrega() {
       });
       if (!ok) return;
       try {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/enlace`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ activo: true, regenerar: true }),
+            body: JSON.stringify(conVersionEsperada({ activo: true, regenerar: true })),
           }
         );
         estado.entrega = datos;
@@ -1276,12 +1281,12 @@ export function conectarEventosEntrega() {
         estado.entrega && estado.entrega.verificacion && estado.entrega.verificacion.cerrada
       );
       try {
-        const datos = await pedir(
+        const datos = await pedirConVersion(
           `/api/analisis/${encodeURIComponent(clave)}/entrega/enlace`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ cerrada: !cerradaActual }),
+            body: JSON.stringify(conVersionEsperada({ cerrada: !cerradaActual })),
           }
         );
         estado.entrega = datos;
