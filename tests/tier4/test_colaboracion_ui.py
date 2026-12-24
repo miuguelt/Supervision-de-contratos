@@ -304,3 +304,71 @@ def test_version_contrato_y_aviso_409_en_espanol(pagina) -> None:
     assert resultado["errorCapturado"]["status"] == 409
     assert resultado["errorCapturado"]["esConflictoVersion"] is True
     assert "Recarga el contrato" in resultado["errorCapturado"]["message"]
+
+
+def test_aprobar_solicitud_recarga_colaboradores_una_sola_vez(pagina, tmp_path) -> None:
+    clave = _preparar_contrato_y_volver_al_dashboard(pagina, tmp_path)
+    ruta_colab = f"**/api/analisis/{clave}/colaboradores"
+    ruta_solicitudes = "**/api/solicitudes-acceso"
+    ruta_resolver = "**/api/solicitudes-acceso/sol-01/resolver"
+    peticiones_colab = {"n": 0}
+    solicitudes = [
+        {
+            "identificador": "sol-01",
+            "analisis_id": clave,
+            "numero_proceso": "PROC-001",
+            "solicitante_id": "usr-sol",
+            "solicitante_nombre": "Elena Torres",
+            "evidencia_resumen": "Mismo expediente.",
+        }
+    ]
+
+    def responder_colab(route):
+        peticiones_colab["n"] += 1
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"propietario_id": "usr-prop", "colaboradores": []}),
+        )
+
+    def responder_resolver(route):
+        solicitudes.clear()
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"estado": "aprobada"}),
+        )
+
+    pagina.route(ruta_colab, responder_colab)
+    pagina.route(
+        ruta_solicitudes,
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"solicitudes": solicitudes}),
+        ),
+    )
+    pagina.route(ruta_resolver, responder_resolver)
+
+    _fijar_usuario(pagina, {"identificador": "usr-prop", "nombre": "Ana", "rol": "supervisor"})
+    pagina.evaluate(
+        """async () => {
+            const url = [...document.scripts].map((s) => s.src).find((s) => s.includes('aplicacion.js'));
+            const { cargarSolicitudesAcceso } = await import(new URL('./modulos/colaboracion.js', url).href);
+            await cargarSolicitudesAcceso();
+        }"""
+    )
+    pagina.wait_for_selector("#bandeja-solicitudes-acceso:not([hidden])")
+    peticiones_colab["n"] = 0
+
+    with pagina.expect_response(lambda r: f"/api/analisis/{clave}/colaboradores" in r.url):
+        pagina.click("#lista-solicitudes-acceso button:has-text('Aprobar')")
+    pagina.wait_for_selector("#bandeja-solicitudes-acceso[hidden]", state="attached")
+    pagina.wait_for_load_state("networkidle")
+
+    assert peticiones_colab["n"] == 1
+    assert "Solicitud aprobada" in pagina.inner_text("#aviso-contratos")
+
+    pagina.unroute(ruta_resolver)
+    pagina.unroute(ruta_solicitudes)
+    pagina.unroute(ruta_colab)

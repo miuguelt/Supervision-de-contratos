@@ -318,7 +318,7 @@ export async function cargarSolicitudesAcceso(alResolver) {
         btnAprobar.className = "boton boton--compacto boton--primario";
         btnAprobar.textContent = "Aprobar";
         btnAprobar.addEventListener("click", () =>
-          resolverSolicitud(s.identificador, "aprobada", alResolver, s.analisis_id)
+          resolverSolicitud(s.identificador, "aprobada", alResolver)
         );
 
         const btnRechazar = document.createElement("button");
@@ -326,7 +326,7 @@ export async function cargarSolicitudesAcceso(alResolver) {
         btnRechazar.className = "boton boton--compacto boton--peligro";
         btnRechazar.textContent = "Rechazar";
         btnRechazar.addEventListener("click", () =>
-          resolverSolicitud(s.identificador, "rechazada", alResolver, s.analisis_id)
+          resolverSolicitud(s.identificador, "rechazada", alResolver)
         );
 
         acciones.append(btnAprobar, btnRechazar);
@@ -345,7 +345,7 @@ export async function cargarSolicitudesAcceso(alResolver) {
   }
 }
 
-async function resolverSolicitud(solicitudId, estadoDestino, alResolver, analisisId = "") {
+async function resolverSolicitud(solicitudId, estadoDestino, alResolver) {
   try {
     await pedirConVersion(`/api/solicitudes-acceso/${encodeURIComponent(solicitudId)}/resolver`, {
       method: "POST",
@@ -361,9 +361,6 @@ async function resolverSolicitud(solicitudId, estadoDestino, alResolver, analisi
       );
     }
     await cargarSolicitudesAcceso(alResolver);
-    if (estadoDestino === "aprobada" && analisisId && analisisId === claveContratoActivo()) {
-      await cargarColaboradoresContrato(analisisId);
-    }
     if (typeof alResolver === "function") alResolver();
   } catch (error) {
     if (elemento("aviso-contratos")) {

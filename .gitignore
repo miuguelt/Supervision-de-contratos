@@ -49,6 +49,7 @@ datos/ipc_dane.csv
 datos/*.db
 datos/*.db-wal
 datos/*.db-shm
+datos/*.db.bak-*
 
 # Copias de seguridad locales
 respaldos/
