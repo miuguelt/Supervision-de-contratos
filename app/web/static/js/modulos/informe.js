@@ -50,9 +50,13 @@ async function autoguardarInforme(claveObjetivo) {
     const datos = await pedir(`/api/analisis/${encodeURIComponent(claveObjetivo)}/informe`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ informe: estado.informe }),
+      body: JSON.stringify({
+        informe: estado.informe,
+        version_esperada: estado.versionContrato || undefined,
+      }),
     });
     if (estado.analisis !== claveObjetivo) return;
+    if (datos.version) estado.versionContrato = Number(datos.version) || estado.versionContrato;
     estado.hallazgos = datos.hallazgos || [];
     const conteo = datos.conteo_efectivo || datos.conteo_severidad || {};
     texto(elemento("conteo-alta"), conteo.alta || 0);
@@ -1828,8 +1832,12 @@ export async function guardarInforme() {
     const datos = await pedir(`/api/analisis/${estado.analisis}/informe`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ informe: estado.informe }),
+      body: JSON.stringify({
+        informe: estado.informe,
+        version_esperada: estado.versionContrato || undefined,
+      }),
     });
+    if (datos.version) estado.versionContrato = Number(datos.version) || estado.versionContrato;
     sincronizarInformeGuardado(datos);
     estado.hallazgos = datos.hallazgos || [];
     const conteo = datos.conteo_efectivo || datos.conteo_severidad || {};
@@ -1880,8 +1888,12 @@ export async function generarInforme(tipo = "final") {
     const datos = await pedir(`/api/analisis/${estado.analisis}/informe`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ informe: estado.informe }),
+      body: JSON.stringify({
+        informe: estado.informe,
+        version_esperada: estado.versionContrato || undefined,
+      }),
     });
+    if (datos.version) estado.versionContrato = Number(datos.version) || estado.versionContrato;
     sincronizarInformeGuardado(datos);
     marcarCambiosSinGuardar(false);
     if (datos && datos.pendientes) {

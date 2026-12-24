@@ -6,6 +6,7 @@ precios de un mismo ítem entre procesos del Centro y retomar un informe a medio
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -24,6 +25,19 @@ from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 
 class RepositorioNoDisponible(RuntimeError):
     """La base de datos no está accesible o el esquema no está instalado."""
+
+
+class ConflictoVersion(RuntimeError):
+    """Otro usuario modificó el contrato antes de guardar esta versión."""
+
+    def __init__(self, analisis_id: str, version_actual: int, version_esperada: int) -> None:
+        super().__init__(
+            "Otro colaborador guardó cambios en este contrato antes que tú. "
+            "Recarga para ver la versión más reciente sin sobrescribir su trabajo."
+        )
+        self.analisis_id = analisis_id
+        self.version_actual = version_actual
+        self.version_esperada = version_esperada
 
 
 @dataclass
@@ -47,6 +61,75 @@ class AnalisisGuardado:
     usuario_id: str = ""
     verificacion_entrega: VerificacionEntrega = field(default_factory=VerificacionEntrega)
     gestion_pagos: GestionPagosContrato = field(default_factory=GestionPagosContrato)
+    version: int = 1
+
+
+@dataclass(frozen=True)
+class ColaboradorContrato:
+    """Vínculo de un usuario con un contrato compartido (propietario o colaborador)."""
+
+    analisis_id: str
+    usuario_id: str
+    rol: str
+    origen_vinculo: str
+    agregado_por: str
+    creado: datetime
+    correo: str = ""
+    nombre: str = ""
+
+
+@dataclass(frozen=True)
+class SolicitudAccesoContrato:
+    """Solicitud pendiente o resuelta para acceder a un contrato con coincidencia débil."""
+
+    identificador: str
+    analisis_id: str
+    solicitante_id: str
+    estado: str
+    evidencia_resumen: str
+    documentos_coincidentes: int
+    creado: datetime
+    revisado_por: str = ""
+    revisado_en: datetime | None = None
+    numero_proceso: str = ""
+    solicitante_correo: str = ""
+    solicitante_nombre: str = ""
+
+
+@dataclass(frozen=True)
+class EntradaIndiceDocumento:
+    """Registro indexado por SHA-256 de un archivo cargado en un contrato."""
+
+    analisis_id: str
+    sha256: str
+    nombre_archivo: str
+    ruta_relativa: str
+    tamano_bytes: int
+    tipo_documento: str = "desconocido"
+    subido_por: str = ""
+    creado: datetime | None = None
+
+
+@dataclass(frozen=True)
+class CacheLecturaDocumento:
+    """Resultado persistente de lectura y clasificación de un archivo por SHA-256."""
+
+    sha256: str
+    version_extractor: int
+    datos_json: dict[str, object]
+    paginas: int = 0
+    paginas_sin_texto: tuple[int, ...] = ()
+    codigo_formato: str = ""
+    actualizado: datetime | None = None
+
+
+@dataclass(frozen=True)
+class ResultadoMigracionDuplicados:
+    """Resumen de la fusión automática de contratos duplicados por proceso."""
+
+    grupos_procesados: int = 0
+    duplicados_archivados: int = 0
+    detalles: tuple[dict[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -67,6 +150,9 @@ class ResumenAnalisis:
     carpeta: str = ""
     estado: str = "analizado"
     usuario_id: str = ""
+    version: int = 1
+    rol_acceso: str = "propietario"
+    total_colaboradores: int = 1
 
 
 @dataclass(frozen=True)
@@ -89,7 +175,7 @@ class RepositorioAnalisis(Protocol):
         """Crea el esquema si no existe. Es idempotente."""
         ...
 
-    def guardar(self, analisis: AnalisisGuardado) -> str:
+    def guardar(self, analisis: AnalisisGuardado, version_esperada: int | None = None) -> str:
         """Guarda o actualiza un análisis y devuelve su identificador."""
         ...
 
@@ -192,4 +278,83 @@ class RepositorioAnalisis(Protocol):
         self, usuario_id: str, perfil: PerfilSupervisor
     ) -> PerfilSupervisor:
         """Persiste el perfil reutilizable del supervisor para precargar trámites de pago."""
+        ...
+
+    def agregar_colaborador(
+        self,
+        *,
+        analisis_id: str,
+        usuario_id: str,
+        rol: str = "colaborador",
+        origen_vinculo: str = "automatico_sha256",
+        agregado_por: str = "",
+    ) -> ColaboradorContrato:
+        """Vincula un usuario como colaborador de un contrato compartido."""
+        ...
+
+    def listar_colaboradores(self, analisis_id: str) -> tuple[ColaboradorContrato, ...]:
+        """Lista los colaboradores vinculados a un contrato."""
+        ...
+
+    def retirar_colaborador(self, analisis_id: str, usuario_id: str) -> bool:
+        """Retira a un colaborador del contrato. Devuelve ``False`` si no existía."""
+        ...
+
+    def usuario_tiene_acceso(self, analisis_id: str, usuario_id: str) -> bool:
+        """Indica si el usuario es propietario o colaborador activo del contrato."""
+        ...
+
+    def crear_solicitud_acceso(
+        self,
+        *,
+        analisis_id: str,
+        solicitante_id: str,
+        evidencia_resumen: str,
+        documentos_coincidentes: int,
+    ) -> SolicitudAccesoContrato:
+        """Crea o devuelve la solicitud pendiente del usuario para ese contrato."""
+        ...
+
+    def listar_solicitudes_acceso(
+        self,
+        usuario_id: str,
+        es_coordinacion: bool = False,
+        solo_pendientes: bool = True,
+    ) -> tuple[SolicitudAccesoContrato, ...]:
+        """Lista solicitudes de acceso visibles para el propietario o coordinación."""
+        ...
+
+    def resolver_solicitud_acceso(
+        self,
+        solicitud_id: str,
+        estado: str,
+        revisado_por: str,
+    ) -> SolicitudAccesoContrato | None:
+        """Aprueba o rechaza una solicitud de acceso pendiente."""
+        ...
+
+    def registrar_documentos_indice(
+        self, analisis_id: str, entradas: Sequence[EntradaIndiceDocumento]
+    ) -> None:
+        """Registra o actualiza las huellas SHA-256 indexadas del contrato."""
+        ...
+
+    def buscar_contratos_por_sha256(
+        self, hashes: Sequence[str], numero_proceso: str = ""
+    ) -> tuple[dict[str, object], ...]:
+        """Busca contratos activos que coincidan por SHA-256 o por número de proceso."""
+        ...
+
+    def obtener_cache_lectura(
+        self, sha256: str, version_extractor: int
+    ) -> CacheLecturaDocumento | None:
+        """Recupera la lectura y clasificación persistida para un archivo."""
+        ...
+
+    def guardar_cache_lectura(self, entrada: CacheLecturaDocumento) -> None:
+        """Guarda la lectura y clasificación persistida de un archivo por SHA-256."""
+        ...
+
+    def fusionar_duplicados(self) -> ResultadoMigracionDuplicados:
+        """Fusiona contratos duplicados activos por número de proceso y archiva los sobrantes."""
         ...

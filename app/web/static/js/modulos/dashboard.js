@@ -3,6 +3,7 @@
 import { abrirAnalisis, analizar, aplicarResultado, contarSeveridad } from "./analizar.js";
 import { cargarSalud } from "./api.js";
 import { actualizarDestinoCarga } from "./cargar.js";
+import { cargarSolicitudesAcceso } from "./colaboracion.js";
 import { ROTULOS_GENERALES, agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, fechaYHora, formatearBytes, formatearPesos, mostrarAviso, pedir, plural, texto, urlArchivoExpediente, urlArchivoModificacion } from "./estado.js";
 import { eliminarSoporteModificacion } from "./informe.js";
 import { MAPA_SECCION_A_VISTA, confirmarAccion, iniciarNuevoContrato, irABloqueInforme } from "./navegacion.js";
@@ -875,6 +876,7 @@ export async function cargarHistorico() {
       if (!vigentes.has(clave)) estado.contratosSeleccionados.delete(clave);
     }
     pintarContratos();
+    cargarSolicitudesAcceso(cargarHistorico);
     actualizarResumenMenu();
   } catch (error) {
     if (turno !== secuenciaHistorico) return;

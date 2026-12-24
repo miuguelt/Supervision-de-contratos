@@ -270,15 +270,16 @@ def test_un_documento_comun_no_mezcla_dos_procesos(cliente) -> None:
 
 def test_el_contrato_de_otra_persona_no_se_toca(entorno_seguro) -> None:  # noqa: F811
     main = entorno_seguro
-    archivos = {"a.xml": _xml("a")}
     with TestClient(main.aplicacion) as a, TestClient(main.aplicacion) as b:
         _iniciar_sesion(a, "code_sup_a")
         _iniciar_sesion(b, "code_sup_b")
-        de_a = _cargar(a, archivos)
-        de_b = _cargar(b, archivos)
+        # Coincidencia débil (1 de 3 archivos): no revela ni toca el contrato de A, crea solicitud.
+        de_a = _cargar(a, {"a.xml": _xml("a"), "b.xml": _xml("b"), "c.xml": _xml("c")})
+        de_b = _cargar(b, {"a.xml": _xml("a")})
         assert de_b["reutilizado"] is False
-        assert de_b["ya_cargados"] == []
-        assert de_b["analisis"] != de_a["analisis"]
+        assert de_b["solicitud_creada"] is True
+        assert de_b["analisis"] == ""
+        assert b.get(f"/api/analisis/{de_a['analisis']}").status_code == 403
 
 
 def test_al_analizar_un_borrador_se_integra_a_su_contrato(cliente, servidor) -> None:  # noqa: F811

@@ -146,6 +146,7 @@ def _apartar_el_almacen_del_equipo() -> None:
     import tempfile
 
     base = tempfile.mkdtemp(prefix="supervision-pruebas-")
+    os.environ["SUPERVISION_MOTOR_BD"] = "sqlite"
     os.environ["SUPERVISION_SQLITE_RUTA"] = os.path.join(base, "datos", "supervision.db")
     os.environ["SUPERVISION_ALMACEN"] = os.path.join(base, "almacen")
     os.environ["SUPERVISION_RESPALDOS"] = os.path.join(base, "respaldos")

@@ -16,6 +16,7 @@ from app.dominio.modelos import BitacoraModificaciones, VerificacionEntrega, nom
 from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.precios import FuenteNoDisponible
 from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
+from app.servicios.acceso_compartido import indexar_documentos_contrato
 from app.servicios.carga_documentos import buscar_destino
 from app.servicios.ingesta import clasificar_documentos, rutas_admitidas
 from app.servicios.sincronia import CANDADO_ANALISIS
@@ -267,6 +268,13 @@ def crear_router_expedientes(
             )
             try:
                 clave = repositorio.guardar(guardado)
+                indexar_documentos_contrato(
+                    repositorio,
+                    clave,
+                    expedientes.archivos(carpeta_final),
+                    clasificados=clasificados,
+                    subido_por=usuario_actual_id(),
+                )
                 sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
             except RepositorioNoDisponible as error:
                 clave = memoria.guardar(guardado)
@@ -277,6 +285,7 @@ def crear_router_expedientes(
         gestion = cargar_gestion_desde_metadatos(guardado.metadatos)
         return {
             "analisis": clave, "carpeta": carpeta_final,
+            "version": int(guardado.version or 1),
             "documentos": resumen_clasificados(clasificados),
             "documentos_visuales": documentos_visuales(clasificados),
             "aviso_persistencia": aviso,

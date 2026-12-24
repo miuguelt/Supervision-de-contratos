@@ -5,6 +5,7 @@ export const estado = {
   carpeta: "",
   analisis: "",
   borradorId: "",
+  versionContrato: 1,
   informe: null,
   expedienteDatos: null,
   hallazgos: [],

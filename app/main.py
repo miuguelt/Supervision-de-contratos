@@ -219,6 +219,12 @@ from app.servicios.rutas_garantias import crear_router_garantias
 from app.servicios.rutas_informes import crear_router_informes
 from app.servicios.rutas_modificaciones import crear_router_modificaciones
 from app.servicios.rutas_modificaciones_archivos import crear_router_modificaciones_archivos
+from app.servicios.acceso_compartido import (
+    clasificar_con_cache,
+    evaluar_preflight_archivos,
+    indexar_documentos_contrato,
+)
+from app.servicios.rutas_colaboracion import crear_router_colaboracion
 from app.servicios.rutas_respaldos import crear_router_respaldos
 from app.servicios.rutas_usuarios import crear_router_usuarios
 from app.servicios.vista_previa import generar_vista_previa
@@ -750,6 +756,13 @@ def _registrar_borrador_expediente(
             )
         try:
             clave = repo.guardar(guardado)
+            indexar_documentos_contrato(
+                repo,
+                clave,
+                rutas or expedientes.archivos(carpeta),
+                clasificados=clasificados,
+                subido_por=_usuario_actual_id(),
+            )
             _sincronizar_respaldos(repo, crear_instantanea_zip=False)
             return clave
         except RepositorioNoDisponible:
@@ -1424,19 +1437,106 @@ def _procesar_carga_expediente(pares: list[tuple[str, bytes]]) -> dict[str, Any]
             raise HTTPException(status_code=400, detail=_SIN_DOCUMENTOS_ADMITIDOS)
 
         propietario = _usuario_actual_id()
+        usuario_actual = _USUARIO_ACTUAL.get()
+        es_coord = bool(usuario_actual is not None and usuario_actual.rol == "coordinacion")
+        archivos_meta = [
+            {
+                "nombre": os.path.basename(ruta),
+                "tamano_bytes": os.path.getsize(ruta),
+                "sha256": sha256_archivo(ruta),
+            }
+            for ruta in rutas
+        ]
         with CANDADO_ANALISIS:
             destino, completo = buscar_destino(
                 expedientes, _contratos_que_pueden_recibir(propietario), rutas
             )
             if completo:
                 return _reconocer_contrato_ya_cargado(destino, rutas)
+            if usuario_actual is not None:
+                repositorio, _ = _repositorio()
+                evaluacion = evaluar_preflight_archivos(
+                    repositorio=repositorio,
+                    archivos=archivos_meta,
+                    numero_proceso="",
+                    usuario_id=propietario,
+                    registrar_auditoria=_registrar_evento_auditoria,
+                    es_coordinacion=es_coord,
+                )
+                if evaluacion["estado"] == "solicitud_creada":
+                    return {
+                        "expediente": "",
+                        "analisis": "",
+                        "documentos": [],
+                        "reutilizado": False,
+                        "solicitud_creada": True,
+                        "solicitud_id": evaluacion["solicitud_id"],
+                        "agregados": 0,
+                        "ya_cargados": [],
+                        "rechazados": rechazados,
+                        "mensaje": evaluacion["mensaje"],
+                    }
+                if evaluacion["estado"] in {"existente_completo", "existente_parcial"}:
+                    destino_comp = str(evaluacion["analisis"])
+                    carpeta_comp = _carpeta_del_contrato(destino_comp)
+                    res_comp = replace(
+                        expedientes.incorporar(carpeta_comp, rutas), rechazados=rechazados
+                    )
+                    if not res_comp.guardados:
+                        guardado_comp = _buscar(destino_comp)
+                        docs_comp, _, pend_comp = _documentos_guardados(guardado_comp, carpeta_comp)
+                        return {
+                            "expediente": carpeta_comp,
+                            "analisis": destino_comp,
+                            "documentos": docs_comp,
+                            "inventario_pendiente": pend_comp,
+                            "reutilizado": True,
+                            "vinculado": bool(evaluacion.get("vinculado")),
+                            **respuesta_de_carga(res_comp),
+                            "mensaje": evaluacion["mensaje"],
+                        }
+                    datos_act = _actualizar_inventario_y_borrador(carpeta_comp, res_comp)
+                    return {
+                        **datos_act,
+                        "reutilizado": True,
+                        "vinculado": bool(evaluacion.get("vinculado")),
+                        "mensaje": f"{evaluacion['mensaje']} {datos_act['mensaje']}".strip(),
+                    }
 
-        clasificados = clasificar_documentos(rutas)
+        repo_cache, _ = _repositorio()
+        clasificados = clasificar_con_cache(repo_cache, rutas, clasificar_fn=clasificar_documentos)
         proceso = construir_expediente(clasificados)[0].numero_proceso or proceso_citado(clasificados)
         with CANDADO_ANALISIS:
             destino, _ = buscar_destino(
                 expedientes, _contratos_que_pueden_recibir(propietario), rutas, proceso
             )
+            vinculado_proceso = False
+            if not destino and usuario_actual is not None and proceso:
+                repositorio, _ = _repositorio()
+                evaluacion_proc = evaluar_preflight_archivos(
+                    repositorio=repositorio,
+                    archivos=archivos_meta,
+                    numero_proceso=proceso,
+                    usuario_id=propietario,
+                    registrar_auditoria=_registrar_evento_auditoria,
+                    es_coordinacion=es_coord,
+                )
+                if evaluacion_proc["estado"] == "solicitud_creada":
+                    return {
+                        "expediente": "",
+                        "analisis": "",
+                        "documentos": [],
+                        "reutilizado": False,
+                        "solicitud_creada": True,
+                        "solicitud_id": evaluacion_proc["solicitud_id"],
+                        "agregados": 0,
+                        "ya_cargados": [],
+                        "rechazados": rechazados,
+                        "mensaje": evaluacion_proc["mensaje"],
+                    }
+                if evaluacion_proc["estado"] in {"existente_completo", "existente_parcial"}:
+                    destino = str(evaluacion_proc["analisis"])
+                    vinculado_proceso = bool(evaluacion_proc.get("vinculado"))
             carpeta = _carpeta_del_contrato(destino) if destino else expedientes.crear()
             try:
                 resultado = replace(expedientes.incorporar(carpeta, rutas), rechazados=rechazados)
@@ -1449,6 +1549,7 @@ def _procesar_carga_expediente(pares: list[tuple[str, bytes]]) -> dict[str, Any]
     return {
         **_actualizar_inventario_y_borrador(carpeta, resultado),
         "reutilizado": bool(destino),
+        "vinculado": vinculado_proceso,
     }
 
 
@@ -2448,6 +2549,15 @@ def _verificar_acceso_analisis(guardado: AnalisisGuardado) -> None:
         return
     if guardado.usuario_id == usuario.identificador:
         return
+    repositorio, _ = _repositorio()
+    if hasattr(repositorio, "usuario_tiene_acceso"):
+        try:
+            if repositorio.usuario_tiene_acceso(guardado.identificador, usuario.identificador):
+                return
+        except RepositorioNoDisponible:
+            pass
+    if _MEMORIA.usuario_tiene_acceso(guardado.identificador, usuario.identificador):
+        return
     if usuario.rol == "coordinacion":
         _registrar_evento_auditoria(
             usuario_id=usuario.identificador,
@@ -2461,6 +2571,18 @@ def _verificar_acceso_analisis(guardado: AnalisisGuardado) -> None:
     raise HTTPException(
         status_code=403,
         detail="No tiene permiso para acceder a este contrato.",
+    )
+
+
+def _verificar_propietario_o_coordinacion(guardado: AnalisisGuardado) -> None:
+    usuario = _USUARIO_ACTUAL.get()
+    if usuario is None:
+        return
+    if guardado.usuario_id == usuario.identificador or usuario.rol == "coordinacion":
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Solo el propietario del contrato o coordinación pueden realizar esta acción.",
     )
 
 
@@ -2879,6 +3001,16 @@ aplicacion.include_router(
         fuentes_guardadas=_fuentes_guardadas,
         consultas_guardadas=_consultas_guardadas,
         carpetas_conocidas_repositorio=_carpetas_conocidas_repositorio,
+        verificar_propietario_o_coordinacion=_verificar_propietario_o_coordinacion,
+    )
+)
+aplicacion.include_router(
+    crear_router_colaboracion(
+        obtener_repositorio=lambda: _repositorio(),
+        obtener_usuario_actual=lambda: _USUARIO_ACTUAL.get(),
+        buscar_analisis=_buscar,
+        verificar_propietario_o_coordinacion=_verificar_propietario_o_coordinacion,
+        registrar_auditoria=_registrar_evento_auditoria,
     )
 )
 aplicacion.include_router(

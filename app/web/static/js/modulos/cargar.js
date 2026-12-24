@@ -2,6 +2,7 @@
 
 import { abrirAnalisis, aplicarResultado } from "./analizar.js";
 import { cargarSalud, pintarFaltantes } from "./api.js";
+import { preflightArchivos } from "./colaboracion.js";
 import { actualizarResumenMenu, cargarHistorico } from "./dashboard.js";
 import { agruparDocumentosPorEtapa, conProgreso, crearEnlaceDescarga, descargar, elemento, estado, etapaDeDocumento, mostrarAviso, pedir, recordarContratoActivo, texto, urlArchivoExpediente } from "./estado.js";
 import { abrirVisor, asegurarDocumentoVisual } from "./visor.js";
@@ -388,20 +389,49 @@ function conTiposElegidos(documentos) {
 }
 
 async function enviarDocumentos(entrada) {
-  const cuerpo = new FormData();
-  for (const archivo of entrada.files) {
-    cuerpo.append("archivos", archivo);
-  }
   const claveInicial = claveContratoAbierto();
   const habiaContrato = Boolean(claveInicial || estado.expediente);
   const botones = ["boton-cargar", "boton-agregar-documentos"].map(elemento).filter(Boolean);
   for (const boton of botones) boton.disabled = true;
   try {
+    let archivosParaSubir = Array.from(entrada.files || []);
+    let mensajePreflight = "";
+    let vinculadoPreflight = false;
+    if (!habiaContrato && archivosParaSubir.length) {
+      const pre = await preflightArchivos(archivosParaSubir);
+      if (pre && pre.estado === "solicitud_creada") {
+        entrada.value = "";
+        mostrarAvisoCarga(pre.mensaje || "Se envió una solicitud de acceso al propietario y a coordinación.");
+        return;
+      }
+      if (pre && pre.estado === "existente_completo" && pre.analisis) {
+        entrada.value = "";
+        await abrirAnalisis(pre.analisis, { desplazar: false });
+        await cargarHistorico();
+        cargarSalud();
+        mostrarAvisoCarga(pre.mensaje || "Este contrato ya estaba en el sistema: se abrió sin volver a subir archivos.");
+        return;
+      }
+      if (pre && pre.estado === "existente_parcial" && Array.isArray(pre.faltantes)) {
+        const faltantes = new Set(pre.faltantes);
+        archivosParaSubir = archivosParaSubir.filter((f) => faltantes.has(f.name));
+        mensajePreflight = pre.mensaje || "";
+        vinculadoPreflight = Boolean(pre.vinculado);
+      }
+    }
+    const cuerpo = new FormData();
+    for (const archivo of archivosParaSubir) {
+      cuerpo.append("archivos", archivo);
+    }
     const datos = await conProgresoCarga(
       "Leyendo y clasificando los documentos; la primera vez puede tardar un minuto",
       () => pedir(rutaDeCarga(), { method: "POST", body: cuerpo })
     );
     entrada.value = "";
+    if (datos.solicitud_creada) {
+      mostrarAvisoCarga(datos.mensaje || "Se envió una solicitud de acceso al propietario y a coordinación.");
+      return;
+    }
     if (claveContratoAbierto() !== claveInicial) {
       // Mientras se leían los archivos se abrió otro contrato: no se reemplaza lo que está en pantalla.
       await cargarHistorico();
@@ -422,7 +452,9 @@ async function enviarDocumentos(entrada) {
     await cargarHistorico();
     cargarSalud();
     const partes = [];
-    if (!habiaContrato && datos.reutilizado) {
+    if (mensajePreflight && vinculadoPreflight) {
+      partes.push(mensajePreflight);
+    } else if (!habiaContrato && datos.reutilizado) {
       partes.push("Este contrato ya estaba en el sistema: se abrió el que tenías guardado, sin crear otro.");
     }
     partes.push(datos.mensaje);

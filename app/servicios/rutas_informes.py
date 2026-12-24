@@ -47,6 +47,7 @@ def crear_router_informes(
     fuentes_guardadas: Callable[[Any], Any],
     consultas_guardadas: Callable[[Any], Any],
     carpetas_conocidas_repositorio: Callable[[Any, Any], set[str]],
+    verificar_propietario_o_coordinacion: Callable[[Any], None] | None = None,
 ) -> APIRouter:
     """Construye el router de exportación de informes Word y limpieza de análisis."""
     router = APIRouter()
@@ -68,6 +69,8 @@ def crear_router_informes(
     def _eliminar_individual(clave: str, repositorio: Any) -> bool:
         with CANDADO_ANALISIS:
             guardado = buscar_analisis(clave)
+            if verificar_propietario_o_coordinacion is not None:
+                verificar_propietario_o_coordinacion(guardado)
             expedientes = obtener_expedientes()
             carpeta = guardado.metadatos.get("carpeta", "")
             if carpeta and expedientes.existe(carpeta):

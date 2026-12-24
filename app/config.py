@@ -74,10 +74,7 @@ class Configuracion:
     host: str = field(default_factory=lambda: _texto("SUPERVISION_HOST", "127.0.0.1"))
     puerto: int = field(default_factory=lambda: _entero("SUPERVISION_PUERTO", 8065))
     motor_bd: str = field(
-        default_factory=lambda: _texto(
-            "SUPERVISION_MOTOR_BD",
-            "postgres" if _texto("DATABASE_URL") else "sqlite",
-        ).lower()
+        default_factory=lambda: _texto("SUPERVISION_MOTOR_BD", "postgres").lower()
     )
     bd_estricta: bool = field(
         default_factory=lambda: _booleano("SUPERVISION_BD_ESTRICTA", False)

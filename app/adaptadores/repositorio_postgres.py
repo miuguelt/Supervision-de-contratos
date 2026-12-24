@@ -21,6 +21,10 @@ import psycopg
 import psycopg.conninfo
 from psycopg.rows import dict_row
 
+from app.adaptadores.colaboracion_postgres import (
+    ESQUEMA_COLABORACION_POSTGRES,
+    ColaboracionPostgresMixin,
+)
 from app.adaptadores.serializacion import a_dict, desde_dict
 from app.dominio.modelos import (
     BitacoraModificaciones,
@@ -33,6 +37,7 @@ from app.dominio.tramite_pago import GestionPagosContrato
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 from app.puertos.repositorio import (
     AnalisisGuardado,
+    ConflictoVersion,
     PrecioHistorico,
     RepositorioNoDisponible,
     ResumenAnalisis,
@@ -220,7 +225,7 @@ class ConfiguracionPostgres:
         return psycopg.conninfo.make_conninfo(**argumentos)
 
 
-class RepositorioPostgres:
+class RepositorioPostgres(ColaboracionPostgresMixin):
     """Repositorio de análisis sobre PostgreSQL."""
 
     def __init__(self, configuracion: ConfiguracionPostgres | None = None) -> None:
@@ -247,6 +252,7 @@ class RepositorioPostgres:
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
                 cursor.execute(ESQUEMA)
+                cursor.execute(ESQUEMA_COLABORACION_POSTGRES)
             conexion.commit()
         return creada
 
@@ -281,7 +287,7 @@ class RepositorioPostgres:
 
     # ---------------------------------------------------------------- escritura
 
-    def guardar(self, analisis: AnalisisGuardado) -> str:
+    def guardar(self, analisis: AnalisisGuardado, version_esperada: int | None = None) -> str:
         identificador = analisis.identificador or str(uuid.uuid4())
         ahora = datetime.now(timezone.utc)
         token_entrega = (
@@ -293,12 +299,15 @@ class RepositorioPostgres:
         pagos_json = json.dumps(a_dict(analisis.gestion_pagos))
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
-                existente = self._buscar_fila(
-                    cursor, identificador, analisis.numero_proceso, analisis.usuario_id
-                )
+                clave_bloqueo = identificador or analisis.numero_proceso or "nuevo"
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (clave_bloqueo,))
+                existente = self._buscar_fila(cursor, identificador, analisis.numero_proceso)
                 if existente is not None:
                     identificador = str(existente["id"])
-                    usuario_final = analisis.usuario_id or str(existente.get("usuario_id") or "")
+                    version_actual = int(existente.get("version") or 1)
+                    if version_esperada is not None and version_actual != int(version_esperada):
+                        raise ConflictoVersion(identificador, version_actual, int(version_esperada))
+                    usuario_final = str(existente.get("usuario_id") or "") or analisis.usuario_id
                     cursor.execute(
                         """
                         UPDATE analisis
@@ -315,8 +324,10 @@ class RepositorioPostgres:
                                bitacora = %s,
                                verificacion_entrega = %s,
                                token_entrega = %s,
-                               gestion_pagos = %s
+                               gestion_pagos = %s,
+                               version = version + 1
                          WHERE id = %s
+                     RETURNING version
                         """,
                         (
                             usuario_final,
@@ -336,14 +347,18 @@ class RepositorioPostgres:
                             identificador,
                         ),
                     )
+                    fila_ver = cursor.fetchone()
+                    analisis.version = int(fila_ver["version"]) if fila_ver else version_actual + 1
                 else:
+                    analisis.version = 1
                     cursor.execute(
                         """
                         INSERT INTO analisis (id, usuario_id, numero_proceso, objeto, creado,
                                               actualizado, valor_adjudicado, expediente, informe,
                                               hallazgos, sintesis, metadatos, bitacora,
-                                              verificacion_entrega, token_entrega, gestion_pagos)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                              verificacion_entrega, token_entrega, gestion_pagos,
+                                              version)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)
                         """,
                         (
                             identificador,
@@ -366,19 +381,28 @@ class RepositorioPostgres:
                     )
                 self._reemplazar_items(cursor, identificador, analisis)
             conexion.commit()
+        analisis.identificador = identificador
         return identificador
 
     @staticmethod
-    def _buscar_fila(cursor, identificador: str, numero_proceso: str, usuario_id: str = ""):
-        cursor.execute("SELECT id, usuario_id FROM analisis WHERE id = %s", (identificador,))
+    def _buscar_fila(cursor, identificador: str, numero_proceso: str):
+        cursor.execute(
+            "SELECT id, usuario_id, version FROM analisis WHERE id = %s",
+            (_uuid_o_nulo(identificador),),
+        )
         fila = cursor.fetchone()
         if fila is not None:
             return fila
         if not numero_proceso:
             return None
         cursor.execute(
-            "SELECT id, usuario_id FROM analisis WHERE numero_proceso = %s AND usuario_id = %s",
-            (numero_proceso, usuario_id),
+            """
+            SELECT id, usuario_id, version FROM analisis
+             WHERE numero_proceso = %s AND archivado_en IS NULL
+             ORDER BY actualizado DESC
+             LIMIT 1
+            """,
+            (numero_proceso,),
         )
         return cursor.fetchone()
 
@@ -441,7 +465,7 @@ class RepositorioPostgres:
                 cursor.execute(
                     """
                     SELECT * FROM analisis
-                     WHERE metadatos->>'carpeta' = %s
+                     WHERE metadatos->>'carpeta' = %s AND archivado_en IS NULL
                      ORDER BY actualizado DESC
                      LIMIT 1
                     """,
@@ -476,23 +500,33 @@ class RepositorioPostgres:
     def contar(self) -> int:
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
-                cursor.execute("SELECT COUNT(*) AS total FROM analisis")
+                cursor.execute("SELECT COUNT(*) AS total FROM analisis WHERE archivado_en IS NULL")
                 fila = cursor.fetchone()
         return int(fila["total"]) if fila is not None else 0
 
     def listar(
         self, limite: int = 50, usuario_id: str | None = None
     ) -> tuple[ResumenAnalisis, ...]:
-        filtro = " WHERE usuario_id = %s" if usuario_id is not None else ""
-        params: list[object] = [usuario_id] if usuario_id is not None else []
+        condiciones = ["a.archivado_en IS NULL"]
+        params: list[object] = []
+        if usuario_id is not None:
+            condiciones.append(
+                "(a.usuario_id = %s OR EXISTS ("
+                "SELECT 1 FROM analisis_colaboradores c "
+                "WHERE c.analisis_id = a.id AND c.usuario_id = %s))"
+            )
+            params.extend((usuario_id, usuario_id))
         limite_sql = " LIMIT %s" if limite > 0 else ""
         if limite > 0:
             params.append(limite)
         sql = f"""
-            SELECT id, usuario_id, numero_proceso, objeto, actualizado, valor_adjudicado,
-                   hallazgos, expediente, informe, metadatos
-              FROM analisis{filtro}
-             ORDER BY actualizado DESC{limite_sql}
+            SELECT a.id, a.usuario_id, a.numero_proceso, a.objeto, a.actualizado,
+                   a.valor_adjudicado, a.hallazgos, a.expediente, a.informe, a.metadatos,
+                   COALESCE(a.version, 1) AS version,
+                   (SELECT COUNT(*) FROM analisis_colaboradores c WHERE c.analisis_id = a.id) AS extra_colab
+              FROM analisis a
+             WHERE {' AND '.join(condiciones)}
+             ORDER BY a.actualizado DESC{limite_sql}
         """
         with self._conectar() as conexion:
             with conexion.cursor() as cursor:
@@ -547,6 +581,13 @@ class RepositorioPostgres:
                     carpeta=str(metadatos.get("carpeta") or ""),
                     estado=estado,
                     usuario_id=str(fila.get("usuario_id") or ""),
+                    version=int(fila.get("version") or 1),
+                    rol_acceso=(
+                        "propietario"
+                        if usuario_id is None or str(fila.get("usuario_id") or "") == usuario_id
+                        else "colaborador"
+                    ),
+                    total_colaboradores=1 + int(fila.get("extra_colab") or 0),
                 )
             )
         return tuple(resumenes)
@@ -606,6 +647,7 @@ class RepositorioPostgres:
             gestion_pagos=desde_dict(
                 GestionPagosContrato, fila.get("gestion_pagos") or {}
             ),
+            version=int(fila.get("version") or 1),
         )
 
     def registrar_o_actualizar_usuario(

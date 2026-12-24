@@ -15,6 +15,10 @@ from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from app.adaptadores.colaboracion_sqlite import (
+    ColaboracionSqliteMixin,
+    asegurar_columnas_colaboracion_sqlite,
+)
 from app.adaptadores.serializacion import a_dict, desde_dict
 from app.dominio.modelos import (
     BitacoraModificaciones,
@@ -28,6 +32,7 @@ from app.dominio.normalizacion import sin_tildes
 from app.puertos.autenticacion import EventoAuditoria, RolUsuario, Usuario
 from app.puertos.repositorio import (
     AnalisisGuardado,
+    ConflictoVersion,
     PrecioHistorico,
     RepositorioNoDisponible,
     ResumenAnalisis,
@@ -115,7 +120,7 @@ CREATE INDEX IF NOT EXISTS item_precio_analisis_idx
 """
 
 
-class RepositorioSqlite:
+class RepositorioSqlite(ColaboracionSqliteMixin):
     """Repositorio persistente sobre SQLite local."""
 
     def __init__(self, ruta_archivo: str = os.path.join("datos", "supervision.db")) -> None:
@@ -196,6 +201,7 @@ class RepositorioSqlite:
         conexion.execute(
             "CREATE INDEX IF NOT EXISTS analisis_token_entrega_idx ON analisis (token_entrega)"
         )
+        asegurar_columnas_colaboracion_sqlite(conexion, existentes)
 
     def disponible(self) -> bool:
         """Indica si la base SQLite se puede abrir y consultar."""
@@ -206,7 +212,7 @@ class RepositorioSqlite:
         except RepositorioNoDisponible:
             return False
 
-    def guardar(self, analisis: AnalisisGuardado) -> str:
+    def guardar(self, analisis: AnalisisGuardado, version_esperada: int | None = None) -> str:
         identificador = (analisis.identificador or "").strip()
         ahora_dt = datetime.now(timezone.utc)
         ahora = ahora_dt.isoformat()
@@ -241,7 +247,11 @@ class RepositorioSqlite:
                 if existente is not None:
                     identificador = str(existente["id"])
                     creado = str(existente["creado"])
-                    usuario_final = analisis.usuario_id or str(existente["usuario_id"] or "")
+                    version_actual = int(existente["version"] or 1)
+                    if version_esperada is not None and version_actual != int(version_esperada):
+                        raise ConflictoVersion(identificador, version_actual, int(version_esperada))
+                    usuario_final = str(existente["usuario_id"] or "") or analisis.usuario_id
+                    version_nueva = version_actual + 1
                     conexion.execute(
                         """
                         UPDATE analisis
@@ -260,7 +270,8 @@ class RepositorioSqlite:
                                bitacora = ?,
                                verificacion_entrega = ?,
                                token_entrega = ?,
-                               gestion_pagos = ?
+                               gestion_pagos = ?,
+                               version = ?
                          WHERE id = ?
                         """,
                         (
@@ -280,6 +291,7 @@ class RepositorioSqlite:
                             verificacion_json,
                             token_entrega,
                             pagos_json,
+                            version_nueva,
                             identificador,
                         ),
                     )
@@ -291,15 +303,16 @@ class RepositorioSqlite:
                         if analisis.creado
                         else ahora
                     )
+                    version_nueva = 1
                     conexion.execute(
                         """
                         INSERT INTO analisis (
                             id, usuario_id, numero_proceso, objeto, estado, carpeta, creado,
                             actualizado, valor_adjudicado, expediente, informe, hallazgos,
                             sintesis, metadatos, bitacora, verificacion_entrega, token_entrega,
-                            gestion_pagos
+                            gestion_pagos, version
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                         """,
                         (
                             identificador,
@@ -327,6 +340,7 @@ class RepositorioSqlite:
         analisis.identificador = identificador
         analisis.creado = datetime.fromisoformat(creado)
         analisis.actualizado = ahora_dt
+        analisis.version = version_nueva
         return identificador
 
     @staticmethod
@@ -339,21 +353,24 @@ class RepositorioSqlite:
     ) -> sqlite3.Row | None:
         if identificador:
             fila = conexion.execute(
-                "SELECT id, creado, usuario_id FROM analisis WHERE id = ?", (identificador,)
+                "SELECT id, creado, usuario_id, COALESCE(version, 1) AS version FROM analisis WHERE id = ?",
+                (identificador,),
             ).fetchone()
             if fila is not None:
                 return fila
         if numero_proceso:
             fila = conexion.execute(
-                "SELECT id, creado, usuario_id FROM analisis WHERE numero_proceso = ? AND usuario_id = ?",
-                (numero_proceso, usuario_id),
+                "SELECT id, creado, usuario_id, COALESCE(version, 1) AS version FROM analisis "
+                "WHERE numero_proceso = ? AND archivado_en IS NULL ORDER BY actualizado DESC LIMIT 1",
+                (numero_proceso,),
             ).fetchone()
             if fila is not None:
                 return fila
         if carpeta:
             fila = conexion.execute(
-                "SELECT id, creado, usuario_id FROM analisis WHERE carpeta = ? AND usuario_id = ?",
-                (carpeta, usuario_id),
+                "SELECT id, creado, usuario_id, COALESCE(version, 1) AS version FROM analisis "
+                "WHERE carpeta = ? AND archivado_en IS NULL ORDER BY actualizado DESC LIMIT 1",
+                (carpeta,),
             ).fetchone()
             if fila is not None:
                 return fila
@@ -407,7 +424,7 @@ class RepositorioSqlite:
             return None
         with closing(self._conectar()) as conexion:
             fila = conexion.execute(
-                "SELECT * FROM analisis WHERE carpeta = ? ORDER BY actualizado DESC LIMIT 1",
+                "SELECT * FROM analisis WHERE carpeta = ? AND archivado_en IS NULL ORDER BY actualizado DESC LIMIT 1",
                 (carpeta,),
             ).fetchone()
         if fila is None:
@@ -449,22 +466,34 @@ class RepositorioSqlite:
 
     def contar(self) -> int:
         with closing(self._conectar()) as conexion:
-            fila = conexion.execute("SELECT COUNT(*) FROM analisis").fetchone()
+            fila = conexion.execute(
+                "SELECT COUNT(*) FROM analisis WHERE archivado_en IS NULL"
+            ).fetchone()
         return int(fila[0]) if fila is not None else 0
 
     def listar(
         self, limite: int = 50, usuario_id: str | None = None
     ) -> tuple[ResumenAnalisis, ...]:
-        filtro = " WHERE usuario_id = ?" if usuario_id is not None else ""
-        params: list[object] = [usuario_id] if usuario_id is not None else []
+        condiciones = ["a.archivado_en IS NULL"]
+        params: list[object] = []
+        if usuario_id is not None:
+            condiciones.append(
+                "(a.usuario_id = ? OR EXISTS ("
+                "SELECT 1 FROM analisis_colaboradores c "
+                "WHERE c.analisis_id = a.id AND c.usuario_id = ?))"
+            )
+            params.extend((usuario_id, usuario_id))
         limite_sql = " LIMIT ?" if limite > 0 else ""
         if limite > 0:
             params.append(limite)
         sql = f"""
-            SELECT id, usuario_id, numero_proceso, objeto, estado, carpeta, actualizado,
-                   valor_adjudicado, hallazgos, expediente, informe, metadatos
-              FROM analisis{filtro}
-             ORDER BY actualizado DESC{limite_sql}
+            SELECT a.id, a.usuario_id, a.numero_proceso, a.objeto, a.estado, a.carpeta,
+                   a.actualizado, a.valor_adjudicado, a.hallazgos, a.expediente, a.informe,
+                   a.metadatos, COALESCE(a.version, 1) AS version,
+                   (SELECT COUNT(*) FROM analisis_colaboradores c WHERE c.analisis_id = a.id) AS extra_colab
+              FROM analisis a
+             WHERE {' AND '.join(condiciones)}
+             ORDER BY a.actualizado DESC{limite_sql}
         """
         with closing(self._conectar()) as conexion:
             filas = conexion.execute(sql, tuple(params)).fetchall()
@@ -522,6 +551,13 @@ class RepositorioSqlite:
                     carpeta=str(fila["carpeta"] or metadatos.get("carpeta") or ""),
                     estado=estado,
                     usuario_id=str(fila["usuario_id"] or ""),
+                    version=int(fila["version"] or 1),
+                    rol_acceso=(
+                        "propietario"
+                        if usuario_id is None or str(fila["usuario_id"] or "") == usuario_id
+                        else "colaborador"
+                    ),
+                    total_colaboradores=1 + int(fila["extra_colab"] or 0),
                 )
             )
         return tuple(resumenes)
@@ -632,6 +668,7 @@ class RepositorioSqlite:
                 if "gestion_pagos" in fila.keys()
                 else {},
             ),
+            version=int(fila["version"] or 1) if "version" in fila.keys() else 1,
         )
 
     def registrar_o_actualizar_usuario(

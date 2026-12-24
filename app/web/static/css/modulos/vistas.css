@@ -865,4 +865,35 @@
   gap: 0.45rem;
 }
 
+.tarjeta--solicitudes {
+  margin-block-end: 0.75rem;
+  border-color: var(--borde);
+  background: var(--superficie-alterna);
+}
+
+.lista-solicitudes-acceso {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.solicitud-acceso-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-block: 0.45rem;
+  border-block-start: 1px solid var(--borde);
+}
+
+.solicitud-acceso-item:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+
+.solicitud-acceso-item .prosa {
+  margin: 0;
+  flex: 1 1 20rem;
+}
+
 

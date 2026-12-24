@@ -722,6 +722,7 @@ class ServicioRespaldos:
             "verificacion_entrega": a_dict(analisis.verificacion_entrega),
             "gestion_pagos": a_dict(analisis.gestion_pagos),
             "usuario_id": analisis.usuario_id,
+            "version": int(analisis.version or 1),
         }
 
     @staticmethod
@@ -745,4 +746,5 @@ class ServicioRespaldos:
             ),
             gestion_pagos=desde_dict(GestionPagosContrato, datos.get("gestion_pagos") or {}),
             usuario_id=str(datos.get("usuario_id") or ""),
+            version=max(1, int(datos.get("version") or 1)),
         )

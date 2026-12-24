@@ -84,6 +84,7 @@ export async function abrirAnalisis(clave, { desplazar = true } = {}) {
     datos.analisis = clave;
     estado.expediente = datos.carpeta || "";
     estado.carpeta = datos.carpeta || "";
+    estado.versionContrato = Number(datos.version) || 1;
     const esBorradorCargado =
       !(datos.hallazgos || []).length &&
       !(datos.expediente && datos.expediente.numero_proceso);
@@ -181,6 +182,9 @@ async function completarInventarioDocumentos(clave) {
 export function aplicarResultado(datos) {
   const analisisPrevio = estado.analisis;
   estado.analisis = datos.analisis;
+  if (datos.version) {
+    estado.versionContrato = Number(datos.version) || 1;
+  }
   if (analisisPrevio && analisisPrevio !== datos.analisis) {
     pintarResultadosExcelModificacion([]);
   }

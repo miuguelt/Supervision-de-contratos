@@ -25,7 +25,8 @@ from app.dominio.guias_hallazgos import (
 from app.dominio.modificaciones import analizar_viabilidad_modificacion, aplicar_modificacion_a_informe
 from app.dominio.modelos import AccionBitacora, EstadoResaltado, InformeSupervision, nombre_modalidad
 from app.dominio.reglas.catalogo import evaluar
-from app.puertos.repositorio import AnalisisGuardado, RepositorioNoDisponible
+from app.puertos.repositorio import AnalisisGuardado, ConflictoVersion, RepositorioNoDisponible
+from app.servicios.acceso_compartido import indexar_documentos_contrato
 from app.servicios.carga_documentos import respuesta_de_carga
 from app.servicios.ingesta import ResultadoCarga, clasificar_documentos
 from app.servicios.inventario_documentos import eliminar_inventario, resumen_con_inventario
@@ -141,6 +142,7 @@ def crear_router_analisis(
         documentos, visuales, pendiente = documentos_guardados(guardado, carpeta)
         return {
             "analisis": guardado.identificador, "carpeta": carpeta,
+            "version": int(guardado.version or 1),
             "documentos": documentos, "documentos_visuales": visuales,
             "inventario_pendiente": pendiente, "expediente": a_dict(guardado.expediente),
             "modalidad_legible": nombre_modalidad(guardado.expediente.modalidad),
@@ -244,6 +246,18 @@ def crear_router_analisis(
                 advertencias=guardado.bitacora.advertencias, fuentes=fuentes_documentos,
             )
             aviso = persistir(guardado)
+            repositorio_idx, _ = obtener_repositorio()
+            indexar_documentos_contrato(
+                repositorio_idx,
+                guardado.identificador,
+                expedientes.archivos(carpeta),
+                clasificados=clasificados,
+                subido_por=(
+                    obtener_usuario_actual().identificador
+                    if obtener_usuario_actual() is not None
+                    else ""
+                ),
+            )
             guardar_inventario(carpeta, clasificados)
             return {
                 "analisis": guardado.identificador, "carpeta": carpeta, **respuesta_de_carga(carga),
@@ -302,6 +316,17 @@ def crear_router_analisis(
         )
         try:
             clave_final = repositorio.guardar(actualizado)
+            indexar_documentos_contrato(
+                repositorio,
+                clave_final,
+                expedientes.archivos(carpeta),
+                clasificados=clasificados,
+                subido_por=(
+                    obtener_usuario_actual().identificador
+                    if obtener_usuario_actual() is not None
+                    else ""
+                ),
+            )
             sincronizar_respaldos(repositorio, crear_instantanea_zip=toca_instantanea_automatica())
         except RepositorioNoDisponible as error:
             clave_final = obtener_memoria().guardar(actualizado)
@@ -335,11 +360,18 @@ def crear_router_analisis(
         informe = desde_dict(InformeSupervision, datos.get("informe") or {})
         if informe is None:
             raise HTTPException(status_code=400, detail="El informe recibido no es interpretable.")
+        ver_raw = datos.get("version_esperada")
+        version_esperada = int(ver_raw) if ver_raw is not None and str(ver_raw).strip() != "" else None
         with CANDADO_ANALISIS:
-            return _guardar_informe_recibido(buscar_analisis(clave), informe)
+            return _guardar_informe_recibido(
+                buscar_analisis(clave), informe, version_esperada=version_esperada
+            )
 
     def _guardar_informe_recibido(
-        guardado: AnalisisGuardado, informe: InformeSupervision
+        guardado: AnalisisGuardado,
+        informe: InformeSupervision,
+        *,
+        version_esperada: int | None = None,
     ) -> dict[str, Any]:
         expediente_enriquecido = expediente_enriquecido_desde_informe(guardado.expediente, informe)
         previas = {(o.numero, o.texto): o for o in guardado.informe.obligaciones}
@@ -360,13 +392,17 @@ def crear_router_analisis(
         guardado.metadatos["estado"] = "informe_guardado"
         repositorio, aviso = obtener_repositorio()
         try:
-            repositorio.guardar(guardado)
+            repositorio.guardar(guardado, version_esperada=version_esperada)
             sincronizar_respaldos(repositorio, crear_instantanea_zip=False)
+        except ConflictoVersion as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except RepositorioNoDisponible as error:
             obtener_memoria().guardar(guardado)
             aviso = str(error)
         return {
-            "analisis": guardado.identificador, "aviso_persistencia": aviso,
+            "analisis": guardado.identificador,
+            "version": int(guardado.version or 1),
+            "aviso_persistencia": aviso,
             "informe": a_dict(informe),
             "hallazgos": serializar_hallazgos(hallazgos, guardado.metadatos),
             **resumen_hallazgos(hallazgos, guardado.metadatos),
