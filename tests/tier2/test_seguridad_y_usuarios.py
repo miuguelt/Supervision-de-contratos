@@ -272,11 +272,12 @@ def test_mismo_numero_proceso_no_colisiona_entre_usuarios(tmp_path, motor: str) 
     id_a = repo.guardar(analisis_a)
     id_b = repo.guardar(analisis_b)
 
-    assert id_a != id_b
-    assert len(repo.listar(usuario_id="user-a")) == 1
-    assert len(repo.listar(usuario_id="user-b")) == 1
-    assert repo.obtener(id_a).objeto == "Proceso del supervisor A"
-    assert repo.obtener(id_b).objeto == "Proceso del supervisor B"
+    # ADR-016: un solo contrato por número de proceso; se conserva el propietario original.
+    assert id_a == id_b
+    recuperado = repo.obtener(id_a)
+    assert recuperado is not None
+    assert recuperado.usuario_id == "user-a"
+    assert len(repo.listar()) == 1
 
 
 def test_registro_ingreso_local_y_gestion_usuarios(entorno_seguro) -> None:

@@ -8,19 +8,31 @@ mano.
 
 ## Qué hace
 
-1. **Carga.** Recibe PDF, Word y Excel, los guarda en una carpeta propia del expediente y
-   detecta el tipo de cada documento por su código de formato (`GCCON-F-0xx`), por su nombre
-   y por su contenido. La detección se puede corregir en pantalla.
+1. **Carga.** Recibe PDF, Word, Excel, XML (facturas electrónicas UBL 2.1 de la DIAN) e
+   imágenes (PNG, JPG y JPEG). Antes de transferir archivos repetidos, la verificación previa
+   por huella SHA-256 (`POST /api/expedientes/preflight`) reconoce contratos ya guardados y
+   aprovecha el índice `documentos_indice` para evitar duplicados. Guarda los documentos en
+   una carpeta propia del expediente y detecta el tipo de cada archivo por su código de
+   formato (`GCCON-F-0xx`), por su nombre y por su contenido. La detección se puede corregir
+   en pantalla.
 2. **Extrae.** Saca del expediente el número del proceso, el objeto, la modalidad, el
    presupuesto, el valor adjudicado, el adjudicatario, el plazo, el lugar, los códigos
    UNSPSC, el cronograma, las garantías exigidas, el certificado de disponibilidad
    presupuestal, los proponentes, las obligaciones de los estudios previos y la tabla
    completa del estudio de mercado. Cada dato recuerda de qué documento y de qué página salió.
-   En la mínima cuantía, donde no hay minuta, el contrato se arma con la carta de aceptación
-   de la oferta (GCCON-F-083) —contratista, documento con dígito de verificación, objeto
-   aceptado, supervisor designado y clasificación de la información—, con el certificado del
-   repositorio de datos —número del contrato, fecha de suscripción y valor— y con el
-   registro presupuestal del compromiso que descarga el SIIF Nación.
+   Para la etapa de ejecución y cierre (`app/servicios/extraccion_ejecucion.py`), lee pólizas
+   y aprobaciones de garantía, facturas en PDF y XML UBL 2.1 de la DIAN, planillas PILA,
+   certificados de antecedentes, actas de inicio y recibo, informes del contratista,
+   certificaciones bancarias, notas de entrada, soportes SST/ambientales y modificaciones
+   contractuales. En páginas escaneadas e imágenes aplica reconocimiento óptico local
+   (`rapidocr-onnxruntime` con respaldo en `Windows.Media.Ocr` y memoria persistente en
+   `datos/cache/ocr/`), lee códigos QR con `zxing-cpp` y ofrece lectura multimodal opcional
+   de carátulas de pólizas (`app/adaptadores/lector_poliza_ia.py`, desactivada de forma
+   predeterminada). En la mínima cuantía, donde no hay minuta, el contrato se arma con la
+   carta de aceptación de la oferta (GCCON-F-083) —contratista, documento con dígito de
+   verificación, objeto aceptado, supervisor designado y clasificación de la información—, con
+   el certificado del repositorio de datos —número del contrato, fecha de suscripción y valor—
+   y con el registro presupuestal del compromiso que descarga el SIIF Nación.
 3. **Analiza.** Corre 52 reglas deterministas con su fundamento normativo y, si hay un
    asistente configurado, agrega los riesgos que el catálogo no calcula. Contrasta los
    precios contra los datos abiertos del SECOP II, la Tienda Virtual del Estado y el IPC del
@@ -76,11 +88,21 @@ python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ```
 
-Ajuste en `.env` los parámetros opcionales si requiere PostgreSQL (`SUPERVISION_MOTOR_BD=postgres`)
-o asistente de IA. De manera predeterminada, la aplicación guarda cada expediente cargado, su
-histórico e ítems de precio en **SQLite local** (`datos/supervision.db`), organiza las
-carpetas de cada contrato en `almacen/<proceso>__<id>/` (separando `fuentes/` y `salidas/`)
-y mantiene una copia de seguridad automática verificada por SHA-256 en `respaldos/`.
+Conforme a **ADR-016**, el motor de base de datos predeterminado es **PostgreSQL**
+(`SUPERVISION_MOTOR_BD=postgres`, pensado para `127.0.0.1:5434` en el equipo local o el
+contenedor gestionado en VPS/Coolify). Para conectarse a PostgreSQL, defina en `.env` la
+cadena `DATABASE_URL` (que tiene prioridad) o las variables `SUPERVISION_PG_HOST`,
+`SUPERVISION_PG_PUERTO`, `SUPERVISION_PG_BASE`, `SUPERVISION_PG_USUARIO` y
+`SUPERVISION_PG_CLAVE`. Si PostgreSQL no responde o falta la contraseña y
+`SUPERVISION_BD_ESTRICTA` permanece en `false`, la aplicación utiliza **SQLite local**
+(`datos/supervision.db`) como respaldo de contingencia. Tenga en cuenta que `.env.example`
+incluye `SUPERVISION_MOTOR_BD=sqlite` para facilitar pruebas locales sin credenciales; ajuste
+ese valor a `postgres` y complete su clave real cuando desee operar contra PostgreSQL 5434.
+No guarde contraseñas en el código ni en archivos versionados.
+
+En cualquiera de los dos motores, los documentos de cada contrato se organizan en
+`almacen/<proceso>__<id>/` (separando `fuentes/` y `salidas/`) y se mantiene una copia de
+seguridad automática verificada por SHA-256 en `respaldos/`.
 
 ## Copias de seguridad y contenedores Docker
 
@@ -115,17 +137,65 @@ construye aparte y la pantalla lo dice mientras tanto, con el tiempo transcurrid
 Ese inventario queda guardado en `almacen/<carpeta>/salidas/`, así que la espera se paga una sola
 vez por contrato y no vuelve tras reiniciar el servidor.
 
-Lo mismo ocurre con la vista previa de cada documento: extraer el texto y reconstruir las tablas
-de un PDF cuesta segundos, así que el resultado queda guardado en `datos/cache/vistas-previas/`,
-indexado por el contenido del archivo. El mismo documento se abre al instante la segunda vez y
-después de reiniciar el servidor. Esa carpeta es reconstruible: se puede borrar en cualquier
-momento y la aplicación la rehace sola.
+Lo mismo ocurre con la vista previa de cada documento y con el reconocimiento óptico:
+extraer el texto y reconstruir las tablas de un PDF cuesta segundos, así que el resultado
+queda guardado en `datos/cache/vistas-previas/` y en la tabla persistente
+`cache_lectura_documento` (indexada por `sha256` y `version_extractor`), mientras que el texto
+reconocido de cada imagen escaneada se conserva en `datos/cache/ocr/` (`memoria_ocr.py`).
+El mismo documento se abre al instante la segunda vez, incluso después de reiniciar el
+servidor o en otro contrato que aporte el mismo archivo. Las carpetas de `datos/cache/` son
+reconstruibles: se pueden borrar en cualquier momento y la aplicación las rehace sola.
+
+## Contratos compartidos y migración de duplicados
+
+Según **ADR-016**, cada proceso contractual mantiene un único contrato activo por
+`numero_proceso`:
+
+- **Verificación previa por SHA-256 (`POST /api/expedientes/preflight`).** El navegador envía
+  únicamente `[nombre, tamano_bytes, sha256]` para identificar contratos ya cargados sin
+  transferir de nuevo archivos repetidos. Cada archivo guardado queda indexado en
+  `documentos_indice`.
+- **Acceso escalonado y solicitudes internas.** Cuando un segundo usuario aporta el mismo
+  número de proceso con al menos dos documentos coincidentes por SHA-256 (o el único archivo
+  si el contrato solo tiene uno), o al menos el 50 % de los archivos sin contradecir otro
+  proceso conocido, se vincula automáticamente como colaborador. Si la coincidencia es débil,
+  no se muestra el contenido y se registra una solicitud pendiente en la bandeja interna
+  (`GET /api/solicitudes-acceso` y `POST /api/solicitudes-acceso/{solicitud_id}/resolver`).
+- **Permisos de colaboración.** Un colaborador vinculado puede leer y editar el contrato
+  (documentos, informe, hallazgos, pagos, entregas y modificaciones). Solo el propietario o
+  la coordinación pueden eliminar el contrato, retirar colaboradores
+  (`GET /api/analisis/{clave}/colaboradores` y
+  `DELETE /api/analisis/{clave}/colaboradores/{colaborador_id}`) o resolver solicitudes.
+- **Concurrencia.** El campo `analisis.version` permite detectar ediciones simultáneas y
+  responder `HTTP 409` con aviso de recarga. En PostgreSQL, cada mutación adquiere además
+  `pg_advisory_xact_lock` sobre el identificador del contrato.
+- **Fusión idempotente de duplicados previos.** Para consolidar contratos repetidos que ya
+  existieran antes de ADR-016 y poblar `documentos_indice`, cree primero una copia de
+  seguridad de su base y ejecute:
+
+```powershell
+.venv\Scripts\python.exe -m herramientas.migrar_duplicados
+```
+
+Para ejecutarla de manera explícita sobre SQLite local:
+
+```powershell
+$env:SUPERVISION_MOTOR_BD = "sqlite"
+.venv\Scripts\python.exe -m herramientas.migrar_duplicados
+```
+
+La herramienta conserva el contrato principal, une colaboradores y huellas en
+`documentos_indice`, marca los duplicados con `archivado_en` y `fusionado_en_id` (sin borrar
+sus carpetas de `almacen/`) y deja asiento en `registro_auditoria`.
 
 ## Configuración
 
 | Variable | Para qué sirve | Valor predeterminado |
 |---|---|---|
 | `SUPERVISION_PUERTO` | Puerto del servidor local | `8065` |
+| `SUPERVISION_MOTOR_BD` | Motor principal (`postgres` o `sqlite`) | `postgres` |
+| `SUPERVISION_BD_ESTRICTA` | Con `true`, falla si PostgreSQL no responde en vez de caer a SQLite | `false` |
+| `SUPERVISION_SQLITE_RUTA` | Ruta de la base SQLite de contingencia o pruebas locales | `datos/supervision.db` |
 | `SUPERVISION_PRECALENTAR_CONTRATOS` | Contratos recientes que dejan listo su inventario de documentos al arrancar, en segundo plano; con `0` ninguno | `3` |
 | `SUPERVISION_PRECALENTAR_EJEMPLO` | Lee al arrancar, en segundo plano, el expediente de ejemplo de `doc/`; con `0` se lee cuando alguien lo abre | `true` |
 | `SUPERVISION_CACHE_VISTAS` | Carpeta donde se guarda la vista previa ya extraída de cada documento; vacía apaga la caché y cada apertura vuelve a leer el archivo | `datos/cache/vistas-previas` |
@@ -133,10 +203,15 @@ momento y la aplicación la rehace sola.
 | `SUPERVISION_RESPALDO_SINCRONO` | Con `1`, respalda dentro de la petición que mutó en vez de en segundo plano | sin valor |
 | `SUPERVISION_RECARGA_AUTOMATICA` | Con `1`, `start.py` arranca uvicorn con `--reload` para desarrollar | sin valor |
 | `DATABASE_URL` | Cadena única de conexión a PostgreSQL (toma prioridad sobre `SUPERVISION_PG_*`) | sin valor |
-| `SUPERVISION_PG_PUERTO` | PostgreSQL nativo del equipo | `5434` |
-| `SUPERVISION_PG_USUARIO` / `SUPERVISION_PG_CLAVE` | Credenciales de la base | sin valor |
+| `SUPERVISION_PG_HOST` | Servidor PostgreSQL nativo o remoto | `127.0.0.1` |
+| `SUPERVISION_PG_PUERTO` | Puerto de PostgreSQL nativo | `5434` |
+| `SUPERVISION_PG_BASE` | Nombre de la base de datos en PostgreSQL | `supervision_contratos` |
+| `SUPERVISION_PG_USUARIO` | Usuario de la base PostgreSQL | `postgres` |
+| `SUPERVISION_PG_CLAVE` | Contraseña de la base PostgreSQL (solo en `.env`, nunca versionada) | sin valor |
 | `SUPERVISION_IA_PROVEEDOR` | `anthropic`, `deepseek` o `ninguno` | `ninguno` |
 | `SUPERVISION_IA_CLAVE` | Credencial del asistente; si queda vacía se busca en el Administrador de credenciales de Windows | sin valor |
+| `SUPERVISION_VISION_PROVEEDOR` | Lector multimodal opcional de carátulas de pólizas (`gemini`, `anthropic`, `auto` o `ninguno`) | `ninguno` |
+| `SUPERVISION_VISION_MODELO` | Modelo opcional para la lectura multimodal de carátulas de pólizas | sin valor |
 | `SUPERVISION_FUENTES_HABILITADAS` | `secop`, `ipc`, `tienda_virtual` | `secop,ipc` |
 | `SUPERVISION_MENOR_CUANTIA` | Menor cuantía de la entidad para la vigencia; habilita la verificación del tope de la mínima cuantía | sin valor |
 | `SUPERVISION_CACHE_TTL_SEG` | Vigencia de la caché de datos abiertos; con `0` cada consulta sale a la red | `21600` |
@@ -270,12 +345,16 @@ actualiza el volcado dorado y los campos de la prueba. La huella nueva se regist
 - La Tienda Virtual del Estado no viene activada: su punto de consulta no es estable. Se deja
   declarada para cuando lo sea.
 - No firma ni publica el informe en el SECOP II.
-- No reconoce texto en PDF escaneados. Si un documento no trae capa de texto, lo dice en vez
-  de adivinar su contenido.
-- No extrae todavía los datos de las pólizas, las facturas ni las planillas de seguridad
-  social: los clasifica y los guarda en el expediente, pero esos campos se diligencian en el
-  formulario. De las garantías, la exportación del contrato alcanza para la aseguradora y
-  los amparos, no para el número de la póliza ni sus fechas de expedición y aprobación.
-  Escribir esa extracción sin un expediente real contra el cual comprobarla sería adivinar:
-  es la extensión natural del puerto de extracción cuando el Centro aporte un contrato con
-  facturas y planillas radicadas.
+- No reconoce texto sin motor de reconocimiento óptico disponible ni inventa datos en páginas
+  ilegibles: cuando el PDF o la imagen no traen capa de texto, la aplicación ejecuta OCR
+  local con `rapidocr-onnxruntime` (respaldo en `Windows.Media.Ocr`), guarda el resultado en
+  `datos/cache/ocr/` (`memoria_ocr.py`) y decodifica códigos QR con `zxing-cpp`. Además,
+  ofrece lectura multimodal opcional de carátulas de pólizas (`lector_poliza_ia.py`) si se
+  configura una credencial de visión. Si un campo no se logra leer con certeza, queda vacío
+  o marcado sin verificar.
+- Aunque sí extrae datos de pólizas, aprobaciones de garantía, facturas (PDF y XML UBL 2.1
+  de la DIAN) y planillas PILA mediante `app/servicios/extraccion_ejecucion.py`, no valida
+  en línea de forma automática la autenticidad de las pólizas en los portales de las
+  aseguradoras ni consulta facturas o planillas directamente en la DIAN o en los operadores
+  PILA: prepara la verificación asistida y deja sin verificar lo que el expediente no
+  acredite.

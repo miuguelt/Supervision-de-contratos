@@ -256,9 +256,10 @@ def test_analizar_no_reemplaza_el_contrato_de_otra_persona(entorno_seguro) -> No
     with TestClient(entorno_seguro.aplicacion) as a, TestClient(entorno_seguro.aplicacion) as b:
         _iniciar_sesion(a, "code_sup_a")
         _iniciar_sesion(b, "code_sup_b")
-        archivo = [("archivos", ("nota.xml", b"<nota/>", "text/xml"))]
-        ajeno = a.post("/api/expedientes", files=archivo).json()["analisis"]
-        propia = b.post("/api/expedientes", files=archivo).json()["expediente"]
+        archivo_a = [("archivos", ("nota.xml", b"<nota/>", "text/xml"))]
+        archivo_b = [("archivos", ("otra.xml", b"<otra/>", "text/xml"))]
+        ajeno = a.post("/api/expedientes", files=archivo_a).json()["analisis"]
+        propia = b.post("/api/expedientes", files=archivo_b).json()["expediente"]
         antes = _leer(entorno_seguro, ajeno).metadatos["carpeta"]
 
         r = b.post(f"/api/expedientes/{propia}/analizar", json={"analisis_id": ajeno})
